@@ -2,6 +2,7 @@ import type { Config } from '@react-router/dev/config';
 
 /** React Router's framework mode configuration. */
 const frameworkConfig: Config = {
+    'basename': process.env['BASE_PATH'] ?? '/',
     'appDirectory': './src',
     'buildDirectory': './out',
     'splitRouteModules': 'enforce',

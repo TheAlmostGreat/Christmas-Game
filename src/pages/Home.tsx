@@ -1,53 +1,294 @@
-import { BarcodeScannerRegular, PeopleSettingsRegular } from '@fluentui/react-icons';
-import { Card, CardHeader, CardPreview, Subtitle1, Text, Title1, tokens } from '@fluentui/react-components';
-import { Layout, LayoutItem } from '@/components/LayoutSystem';
-import { useNavigate } from 'react-router';
-import { useStyleList } from '@/styles/pages/Home';
+import { useEffect, useRef, useState } from 'react';
+import { useDispatch, useSelector } from 'react-redux';
+import type { RootState } from '@/store/store';
+import { games, getGame, randomGame } from '@/tournament/games';
+import { LobbyConnection } from '@/tournament/network';
+import { clearLobby, setError, setLobby, setStatus, setTournament } from '@/tournament/slice';
+import { getIdentity, loadScores, saveName, saveScores } from '@/tournament/storage';
+import type { Player, Tournament } from '@/tournament/types';
 
-/**
- * Renders the main/home page of the application.
- * @returns Rendered main page for the application.
- */
-export default function Home(): React.ReactNode {
-    /** Compiled CSS styles for the page. */
-    const computedStyles = useStyleList();
+function message(error: unknown): string {
+    return error instanceof Error ? error.message : 'Something went wrong.';
+}
 
-    /** Router used to navigate to the selected page. */
-    const router = useNavigate();
-
-    /** Navigates to the check-in page while keeping state in memory. */
-    function checkInNavigation(): void { void router('/Check-In'); }
-
-    /** Navigates to the member management page while keeping state in memory. */
-    function memberManagerLandingNavigation(): void { void router('/Member/Manage'); }
-
-    // Render the home page
+function ScoreEditor({ player, onSave }: { player: Player; onSave: (id: string, value: number) => void }): React.ReactNode {
+    const [value, setValue] = useState(String(player.score));
     return (
-        <Layout align="center" justify="center" direction="column">
-            <LayoutItem>
-                <Title1>Welcome to the Check-in Software</Title1>
-                <Subtitle1>Please select an option below to get started.</Subtitle1>
-                <LayoutItem justify="center">
-                    <Card className={ computedStyles.card } onClick={ checkInNavigation }>
-                        <CardPreview><BarcodeScannerRegular color={ tokens.colorBrandForegroundLink } /></CardPreview>
-                        <CardHeader
-                            header={ <Subtitle1>Check-In</Subtitle1> }
-                            description={ <Text>Validates the member</Text> }
-                        />
-                        <CardPreview>
-                        </CardPreview>
-                    </Card>
-                    <Card className={ computedStyles.card } onClick={ memberManagerLandingNavigation }>
-                        <CardPreview><PeopleSettingsRegular color={ tokens.colorBrandForegroundLink } /></CardPreview>
-                        <CardHeader
-                            header={ <Subtitle1>Manage Member List</Subtitle1> }
-                            description={ <Text>Add, remove or sync users.</Text> }
-                        />
-                        <CardPreview>
-                        </CardPreview>
-                    </Card>
-                </LayoutItem>
-            </LayoutItem>
-        </Layout>
+        <form className="score-editor" onSubmit={(event) => {
+            event.preventDefault();
+            const score = Number(value);
+            if (value.trim() && Number.isSafeInteger(score)) onSave(player.id, score);
+        }}>
+            <label className="sr-only" htmlFor={`score-${player.id}`}>Score for {player.name}</label>
+            <input id={`score-${player.id}`} type="number" step="1" value={value} onChange={(event) => { setValue(event.target.value); }} required />
+            <button type="submit" className="secondary">Save</button>
+        </form>
+    );
+}
+
+export default function Home(): React.ReactNode {
+    const dispatch = useDispatch();
+    const lobby = useSelector((state: RootState) => state.lobby);
+    const [identity, setIdentity] = useState<{ id: string; name: string } | null>(null);
+    const [name, setName] = useState('');
+    const [code, setCode] = useState('');
+    const [saved, setSaved] = useState<Player[] | null>(null);
+    const [restore, setRestore] = useState(true);
+    const [busy, setBusy] = useState(false);
+    const session = useRef<LobbyConnection | null>(null);
+    const tournament = useRef<Tournament | null>(null);
+    const peers = useRef(new Map<string, string>());
+
+    useEffect(() => {
+        try {
+            const current = getIdentity();
+            // Browser storage is only available after the static shell has hydrated.
+            // eslint-disable-next-line react-hooks/set-state-in-effect
+            setIdentity(current);
+            setName(current.name);
+            setSaved(loadScores());
+        } catch (error) {
+            setIdentity(null);
+            dispatch(setError(`Browser storage is unavailable or invalid: ${message(error)}`));
+        }
+        return () => {
+            const current = session.current;
+            session.current = null;
+            if (current) void current.close().catch((error: unknown) => { console.error('Unable to close lobby:', error); });
+        };
+    }, [dispatch]);
+
+    function commit(next: Tournament): void {
+        saveScores(next.players);
+        tournament.current = next;
+        setSaved(next.players.map((player) => ({ ...player, connected: false })));
+        dispatch(setTournament(next));
+        session.current?.broadcast({ type: 'state', tournament: next });
+    }
+
+    function callbacks(role: 'host' | 'player') {
+        return {
+            onOpen: (peerId: string, playerId?: string, displayName?: string): void => {
+                if (role === 'player') {
+                    dispatch(setStatus('Connected to the host.'));
+                    return;
+                }
+                if (!playerId || !displayName || !tournament.current) return;
+                if ([...peers.current.values()].includes(playerId)) {
+                    session.current?.disconnect(peerId);
+                    dispatch(setError(`${displayName} is already connected on another tab or device.`));
+                    return;
+                }
+                peers.current.set(peerId, playerId);
+                const current = tournament.current;
+                const existing = current.players.find((player) => player.id === playerId);
+                const players = existing
+                    ? current.players.map((player) => player.id === playerId ? { ...player, name: displayName, connected: true } : player)
+                    : [...current.players, { id: playerId, name: displayName, score: 0, connected: true }];
+                try {
+                    const round = current.round ? getGame(current.round.gameId).addPlayer(current.round, playerId) : null;
+                    commit({ ...current, players, round });
+                }
+                catch (error) {
+                    peers.current.delete(peerId);
+                    session.current?.disconnect(peerId);
+                    dispatch(setError(`Could not save scores: ${message(error)}`));
+                }
+            },
+            onClose: (peerId: string): void => {
+                if (role === 'player') {
+                    dispatch(setStatus('Disconnected from the host. Leave and join again to reconnect.'));
+                    return;
+                }
+                const playerId = peers.current.get(peerId);
+                peers.current.delete(peerId);
+                const current = tournament.current;
+                if (playerId && current) {
+                    try { commit({ ...current, players: current.players.map((player) => player.id === playerId ? { ...player, connected: false } : player) }); }
+                    catch (error) { dispatch(setError(`Could not save scores: ${message(error)}`)); }
+                }
+            },
+            onData: (peerId: string, data: unknown): void => {
+                if (typeof data !== 'object' || data === null || !('type' in data)) throw new Error('Invalid game message.');
+                if (role === 'player' && data.type === 'state' && 'tournament' in data) {
+                    const value = data.tournament;
+                    if (typeof value !== 'object' || value === null || !('players' in value) || !Array.isArray(value.players)
+                        || !('gameId' in value) || typeof value.gameId !== 'string' || !('round' in value)) throw new Error('Invalid tournament state from host.');
+                    dispatch(setTournament(value as Tournament));
+                } else if (role === 'host' && data.type === 'action' && 'roundId' in data && 'action' in data) {
+                    const current = tournament.current;
+                    const playerId = peers.current.get(peerId);
+                    if (!current?.round || !playerId || data.roundId !== current.round.id) return;
+                    const result = getGame(current.round.gameId).play(current.round, playerId, data.action);
+                    if (!result) return;
+                    if (!Number.isSafeInteger(result.points)) throw new Error('The game produced an invalid score.');
+                    const players = current.players.map((player) => player.id === playerId ? { ...player, score: player.score + result.points } : player);
+                    if (!players.every((player) => Number.isSafeInteger(player.score))) throw new Error('Score is outside the supported range.');
+                    commit({ ...current, players, round: result.round });
+                }
+            },
+            onError: (error: string): void => { dispatch(setError(error)); }
+        };
+    }
+
+    async function host(): Promise<void> {
+        setBusy(true);
+        dispatch(setError(''));
+        let connection: LobbyConnection | null = null;
+        try {
+            const initial: Tournament = { players: restore && saved ? saved : [], gameId: randomGame().id, round: null };
+            connection = await LobbyConnection.host(callbacks('host'));
+            saveScores(initial.players);
+            session.current = connection;
+            tournament.current = initial;
+            peers.current.clear();
+            setSaved(initial.players);
+            dispatch(setLobby({ role: 'host', code: connection.code }));
+            dispatch(setStatus('Lobby is open. Keep this page open while everyone plays.'));
+            dispatch(setTournament(initial));
+        } catch (error) {
+            if (connection) await connection.close().catch((closeError: unknown) => { console.error('Unable to close lobby:', closeError); });
+            dispatch(setError(message(error)));
+        } finally { setBusy(false); }
+    }
+
+    async function join(event: React.SubmitEvent<HTMLFormElement>): Promise<void> {
+        event.preventDefault();
+        const cleanName = name.trim();
+        const cleanCode = code.trim().toUpperCase();
+        if (!identity || !cleanName || cleanName.length > 40 || !/^[A-Z2-9]{8}$/.test(cleanCode)) {
+            dispatch(setError('Enter your name and the eight-character lobby code.'));
+            return;
+        }
+        setBusy(true);
+        dispatch(setError(''));
+        try {
+            saveName(cleanName);
+            const connection = await LobbyConnection.join(cleanCode, identity.id, cleanName, callbacks('player'));
+            session.current = connection;
+            dispatch(setLobby({ role: 'player', code: cleanCode }));
+            dispatch(setStatus('Connecting to the host…'));
+        } catch (error) { dispatch(setError(message(error))); }
+        finally { setBusy(false); }
+    }
+
+    async function leave(): Promise<void> {
+        setBusy(true);
+        const connection = session.current;
+        session.current = null;
+        tournament.current = null;
+        peers.current.clear();
+        try {
+            if (connection) await connection.close();
+            dispatch(clearLobby());
+        } catch (error) {
+            dispatch(clearLobby());
+            dispatch(setError(`The lobby was closed locally, but the server could not be reached: ${message(error)}`));
+        } finally { setBusy(false); }
+    }
+
+    function startRound(): void {
+        const current = tournament.current;
+        if (!current || current.round) return;
+        try {
+            const game = getGame(current.gameId);
+            commit({ ...current, round: game.createRound(current.players.filter((player) => player.connected).map((player) => player.id)) });
+        } catch (error) { dispatch(setError(message(error))); }
+    }
+
+    function endRound(): void {
+        const current = tournament.current;
+        if (!current?.round) return;
+        try { commit({ ...current, round: null, gameId: randomGame().id }); }
+        catch (error) { dispatch(setError(message(error))); }
+    }
+
+    function shuffleGame(): void {
+        const current = tournament.current;
+        if (!current || current.round) return;
+        try { commit({ ...current, gameId: randomGame(current.gameId).id }); }
+        catch (error) { dispatch(setError(message(error))); }
+    }
+
+    function overrideScore(id: string, score: number): void {
+        const current = tournament.current;
+        if (!current || current.round) return;
+        try { commit({ ...current, players: current.players.map((player) => player.id === id ? { ...player, score } : player) }); }
+        catch (error) { dispatch(setError(`Could not save scores: ${message(error)}`)); }
+    }
+
+    function sendAction(action: unknown): void {
+        try {
+            if (!lobby.tournament?.round || !session.current) return;
+            session.current.send('host', { type: 'action', roundId: lobby.tournament.round.id, action });
+        } catch (error) { dispatch(setError(message(error))); }
+    }
+
+    const state = lobby.tournament;
+    const game = state ? games.find((item) => item.id === state.gameId) : undefined;
+    const PlayerView = game?.PlayerView;
+    return (
+        <main className="app">
+            <header className="header"><p className="eyebrow">A LITTLE FRIENDLY COMPETITION</p><h1>Christmas Game Night</h1><p>Bring your favorite people together, one game at a time.</p></header>
+            {lobby.error && <div className="notice error" role="alert">{lobby.error}</div>}
+            {!lobby.role ? (
+                <div className="landing-grid">
+                    <section className="card">
+                        <span className="badge">FOR THE ORGANIZER</span>
+                        <h2>Host a game night</h2>
+                        <p>Create a lobby, share its code, and keep everyone’s scores on this device.</p>
+                        {saved && <fieldset><legend>Previous scores found</legend>
+                            <label><input type="radio" name="scores" checked={restore} onChange={() => { setRestore(true); }} /> Restore saved scores</label>
+                            <label><input type="radio" name="scores" checked={!restore} onChange={() => { setRestore(false); }} /> Start fresh</label>
+                        </fieldset>}
+                        <button disabled={busy || !identity} onClick={() => void host()}>Create lobby</button>
+                        <p className="hint">Keep the host page open during the party. Scores stay in this browser.</p>
+                    </section>
+                    <section className="card">
+                        <span className="badge green">FOR PLAYERS</span>
+                        <h2>Join the party</h2>
+                        <p>Ask your host for the lobby code, then enter your name.</p>
+                        <form onSubmit={(event) => void join(event)} className="join-form">
+                            <label htmlFor="name">Your display name</label>
+                            <input id="name" autoComplete="nickname" maxLength={40} value={name} onChange={(event) => { setName(event.target.value); }} required />
+                            <label htmlFor="code">Lobby code</label>
+                            <input id="code" autoCapitalize="characters" autoComplete="off" maxLength={8} value={code} onChange={(event) => { setCode(event.target.value.toUpperCase()); }} required />
+                            <button disabled={busy || !identity}>Join lobby</button>
+                        </form>
+                    </section>
+                </div>
+            ) : (
+                <>
+                    <section className="lobby-bar card">
+                        <div><span className="eyebrow">LOBBY CODE</span><strong className="code">{lobby.code}</strong><p aria-live="polite">{lobby.status}</p></div>
+                        <button className="secondary" disabled={busy} onClick={() => void leave()}>{lobby.role === 'host' ? 'Close lobby' : 'Leave lobby'}</button>
+                    </section>
+                    <div className="landing-grid">
+                        <section className="card">
+                            <span className="badge">{state?.round ? 'GAME IN PROGRESS' : 'UP NEXT'}</span>
+                            <h2>{game?.name ?? 'Waiting for the host'}</h2>
+                            {state?.round ? <>
+                                {lobby.role === 'player' && PlayerView && identity && <PlayerView round={state.round} playerId={identity.id} send={sendAction} />}
+                                {lobby.role === 'host' && <><p>Players are playing on their devices. End the game when everyone is ready.</p><button onClick={endRound}>End game</button></>}
+                            </> : lobby.role === 'host' ? <>
+                                <p>A game is chosen at random from the registered games. Start when everyone is ready.</p>
+                                <div className="game-actions"><button onClick={startRound}>Start game</button>
+                                    {games.length > 1 && <button className="secondary" onClick={shuffleGame}>Shuffle game</button>}</div>
+                            </> : <p>The host will start the next game when everyone is ready.</p>}
+                        </section>
+                        <section className="card">
+                            <span className="badge green">THE LEADERBOARD</span><h2>Scores</h2>
+                            {lobby.role === 'host' && <p className="hint">You can edit scores between games.</p>}
+                            {!state?.players.length ? <p>Players will appear here when they connect.</p> :
+                                <ol className="leaderboard">{[...state.players].sort((a, b) => b.score - a.score).map((player) =>
+                                    <li key={player.id}><div><strong>{player.name}</strong><span className="hint">{player.connected ? 'Connected' : 'Offline'}</span></div>
+                                        {lobby.role === 'host' && !state.round ? <ScoreEditor key={`${player.id}:${player.score}`} player={player} onSave={overrideScore} /> : <strong>{player.score}</strong>}
+                                    </li>)}</ol>}
+                        </section>
+                    </div>
+                </>
+            )}
+            <footer>Made for good company and a little holiday cheer.</footer>
+        </main>
     );
 }

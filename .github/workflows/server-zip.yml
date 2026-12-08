@@ -1,0 +1,41 @@
+name: Build lobby server ZIP
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - server/**
+      - .github/workflows/server-zip.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+      - name: Set up Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: 26.14.0
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+      - name: Install server dependencies
+        run: npm ci
+      - name: Test server
+        run: npm test
+      - name: Create deployment ZIP
+        run: zip -r "$RUNNER_TEMP/christmas-game-lobby-server.zip" package.json package-lock.json src/
+      - name: Upload deployment ZIP
+        uses: actions/upload-artifact@v7
+        with:
+          path: ${{ runner.temp }}/christmas-game-lobby-server.zip
+          archive: false
+          if-no-files-found: error
+          retention-days: 30
