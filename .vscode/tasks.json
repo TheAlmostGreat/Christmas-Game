@@ -1,0 +1,27 @@
+{
+    "version": "2.0.0",
+    "tasks": [
+        {
+            "label": "Start UI Dev Server",
+            "detail": "Starts the hot-reload compatible UI development server for live debugging and dev support.",
+            "icon": {
+                "id": "server-process",
+                "color": "terminal.ansiYellow"
+            },
+            "isBackground": true,
+            "type": "npm",
+            "script": "start",
+            "problemMatcher": {
+                "owner": "custom",
+                "pattern": {
+                    "regexp": "^$"
+                },
+                "background": {
+                    "activeOnStart": true,
+                    "beginsPattern": "[restart] Relaunching with",
+                    "endsPattern": "press h \\+ enter to show help"
+                }
+            }
+        }
+    ]
+}

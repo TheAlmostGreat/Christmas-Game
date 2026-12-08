@@ -1,3 +1,7 @@
+public/UI-LicenseList.txt
+.react-router/
+out/
+
 # Logs
 logs
 *.log
