@@ -1,0 +1,27 @@
+.flash-game { max-width: 430px; margin: auto; font-size: 1rem; }
+.flash-game p { margin: .6rem 0; overflow-wrap: anywhere; }
+.flash-board { display: block; width: min(100%, 300px); margin: .5rem auto; }
+.flash-directions { display: grid; grid-template-columns: repeat(3, 48px); gap: 8px; justify-content: center; margin: .75rem 0; }
+.flash-directions button { min-width: 48px; padding: 0; font-size: 1.4rem; }
+.flash-directions button:nth-child(5) { grid-column: 3; }
+.flash-row { display: flex; flex-wrap: wrap; gap: 8px; margin: .75rem 0; }
+.flash-row button { flex: 1; padding-inline: .5rem; }
+.flash-game button.flash-selected { background: var(--gold); color: var(--ink); }
+.flash-hex-grid { display: grid; grid-template-columns: repeat(5, minmax(48px, 1fr)); gap: 8px; width: min(100%, 360px); margin: 1rem auto; }
+.flash-hex-grid .flash-hex { position: relative; isolation: isolate; display: grid; place-items: center; padding: 0; min-width: 48px; min-height: 48px; aspect-ratio: 1; border: 0; border-radius: 0; color: var(--ink); background: transparent; box-shadow: none; font-size: 1.3rem; }
+.flash-hex-grid .flash-hex::before, .flash-hex-grid .flash-hex::after { content: ''; position: absolute; clip-path: polygon(25% 0, 75% 0, 100% 50%, 75% 100%, 25% 100%, 0 50%); }
+.flash-hex-grid .flash-hex::before { z-index: -2; inset: 0; background: var(--ink); }
+.flash-hex-grid .flash-hex::after { z-index: -1; inset: 3px; background: var(--ice); }
+.flash-hex-grid .flash-hex:disabled { opacity: 1; }
+.flash-hex-grid .flash-hex.flash-current::after { background: var(--gold); }
+.flash-hex-grid .flash-hex.flash-occupied::after { background: var(--pine); }
+.flash-hex-grid .flash-hex.flash-occupied { color: var(--snow); }
+.flash-hex-grid .flash-hex.flash-fallen { color: var(--snow); }
+.flash-hex-grid .flash-hex.flash-fallen::after { background: var(--night); }
+.flash-hex svg { width: 75%; height: 75%; }
+.flash-request { display: grid; gap: .3rem; padding: .8rem; border: 3px solid var(--ink); border-radius: 12px; background: var(--ice); text-align: center; }
+.flash-request > span { font-size: 2rem; line-height: 1; }
+.flash-request small { font-size: .9rem; }
+.flash-gifts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.flash-gifts button { display: grid; justify-items: center; gap: .3rem; min-width: 0; padding: .5rem; background: var(--cream); color: var(--ink); }
+.flash-gifts .party-icon { width: min(100%, 64px); }

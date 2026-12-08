@@ -9,6 +9,7 @@ import type { Player, Tournament } from '@/tournament/types';
 import GamePreview from '@/components/GamePreview';
 import HomeArtwork from '@/components/HomeArtwork';
 import { avatarName, avatars, isAvatarId, type AvatarId } from '@/tournament/avatars';
+import { applyGameScores } from '@/tournament/scoring';
 
 function message(error: unknown): string {
     return error instanceof Error ? error.message : 'Something went wrong.';
@@ -132,9 +133,7 @@ export default function Home(): React.ReactNode {
                     if (!current?.round || !playerId || data.roundId !== current.round.id) return;
                     const result = getGame(current.round.gameId).play(current.round, playerId, data.action);
                     if (!result) return;
-                    if (!Number.isSafeInteger(result.points)) throw new Error('The game produced an invalid score.');
-                    const players = current.players.map((player) => player.id === playerId ? { ...player, score: player.score + result.points } : player);
-                    if (!players.every((player) => Number.isSafeInteger(player.score))) throw new Error('Score is outside the supported range.');
+                    const players = applyGameScores(current.players, playerId, result);
                     commit({ ...current, players, round: result.round });
                 }
             },
@@ -204,7 +203,9 @@ export default function Home(): React.ReactNode {
         if (!current || current.round) return;
         try {
             const game = getGame(current.gameId);
-            commit({ ...current, round: game.createRound(current.players.filter((player) => player.connected).map((player) => player.id)) });
+            const playerIds = current.players.filter((player) => player.connected).map((player) => player.id);
+            if (game.playerCount !== undefined && playerIds.length !== game.playerCount) throw new Error(`${game.name} needs exactly ${game.playerCount} connected players. Shuffle to choose another game.`);
+            commit({ ...current, round: game.createRound(playerIds) });
         } catch (error) { dispatch(setError(message(error))); }
     }
 
@@ -306,11 +307,13 @@ export default function Home(): React.ReactNode {
                         <section className="card">
                             <span className="badge">{state?.round ? 'GAME IN PROGRESS' : 'UP NEXT'}</span>
                             <h2>{game?.name ?? 'Waiting for the host'}</h2>
+                            {game && <p><strong>{game.mode ?? 'Free-for-all'}</strong></p>}
                             {state?.round ? <>
-                                {lobby.role === 'player' && PlayerView && identity && <PlayerView round={state.round} playerId={identity.id} send={sendAction} {...(localPlayer ? { player: localPlayer } : {})} />}
+                                {lobby.role === 'player' && PlayerView && identity && <PlayerView key={state.round.id} round={state.round} playerId={identity.id} players={state.players} send={sendAction} {...(localPlayer ? { player: localPlayer } : {})} />}
                                 {lobby.role === 'host' && <><p>Players are playing on their devices. End the game when everyone is ready.</p><button onClick={endRound}>End game</button></>}
                             </> : lobby.role === 'host' ? <>
                                 <p>A game is chosen at random from the registered games. Start when everyone is ready.</p>
+                                {game?.playerCount && <p>{game.name} requires exactly {game.playerCount} connected players. Shuffle if your group is a different size.</p>}
                                 <div className="game-actions"><button onClick={startRound}>Start game</button>
                                     {games.length > 1 && <button className="secondary" onClick={shuffleGame}>Shuffle game</button>}</div>
                             </> : <p>The host will start the next game when everyone is ready.</p>}
