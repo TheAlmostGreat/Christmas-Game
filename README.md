@@ -10,11 +10,13 @@ The original party games take inspiration from the color-platform, cooperation a
 - **Present Relay (2v2)**: two pairs alternate turns packing presents. The winning team earns five points each; a tie earns two each.
 - **Lantern Lookout (1v3)**: a lookout chooses a lantern color while travelers try to avoid it. After four rounds the lookout wins if everyone is caught; otherwise all three travelers win. Each winner earns five points.
 
-- **Ice Bump**: aim and set power to slide penguins off a shared, shrinking rink. The last penguin standing wins.
+- **Ice Bump**: drag and release to set a penguin's direction and power on a 3D rink. Every 15 seconds the host resolves all launches together; players who did not lock a move stay still. The rink shrinks after each slide and the last penguin standing wins. Use the sliders and **Lock move** as a keyboard alternative.
 - **Hex Hops**: hop across a shared field of falling hexes. Trapped penguins are eliminated; the last standing wins.
 - **Sleigh Sort**: plan gift deliveries and build matching-color streaks to earn points.
 
 Present Relay, Lantern Lookout, Ice Bump, and Hex Hops require exactly four connected players. Teams, roles, and turn order are assigned randomly when the host starts a game. Players joining after one of these games starts wait for the next game. If the selected game needs a different player count, use **Shuffle game**. If a participant disconnects, they can rejoin with their original browser identity; otherwise the host can end the round.
+
+Ice Bump's countdown and collisions run on the host. Clients estimate the host's clock from received messages, so network delay can affect the displayed countdown; the host decides when moves close. Keep its browser tab open: background throttling can delay the countdown, and a disconnected player submits no new move. A WebGL-capable browser is required for the arena.
 
 To try any registered game without a lobby server, open the app and choose **Try games**. Select a game to play locally, restart it, or choose another. Four-player game previews fill the other seats with computer players. Test scores are temporary and never modify the saved tournament scoreboard. The selection covers are temporary code-drawn art, not approved generated assets.
 

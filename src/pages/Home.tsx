@@ -41,6 +41,7 @@ export default function Home(): React.ReactNode {
     const [restore, setRestore] = useState(true);
     const [busy, setBusy] = useState(false);
     const [previewOpen, setPreviewOpen] = useState(false);
+    const [hostClockOffset, setHostClockOffset] = useState(0);
     const session = useRef<LobbyConnection | null>(null);
     const tournament = useRef<Tournament | null>(null);
     const peers = useRef(new Map<string, string>());
@@ -70,8 +71,26 @@ export default function Home(): React.ReactNode {
         tournament.current = next;
         setSaved(next.players.map((player) => ({ ...player, connected: false })));
         dispatch(setTournament(next));
-        session.current?.broadcast({ type: 'state', tournament: next });
+        session.current?.broadcast({ type: 'state', tournament: next, hostTime: Date.now() });
     }
+
+    useEffect(() => {
+        if (lobby.role !== 'host' || !lobby.tournament?.round) return;
+        const timer = window.setInterval(() => {
+            const current = tournament.current;
+            if (!current?.round) return;
+            try {
+                const result = getGame(current.round.gameId).tick?.(current.round, Date.now());
+                if (!result) return;
+                const players = applyGameScores(current.players, null, { points: 0, ...(result.awards ? { awards: result.awards } : {}) });
+                commit({ ...current, players, round: result.round });
+            } catch (error) {
+                clearInterval(timer);
+                dispatch(setError(`Game clock stopped: ${message(error)}`));
+            }
+        }, 100);
+        return () => { clearInterval(timer); };
+    }, [lobby.role, lobby.tournament?.round?.id]);
 
     function callbacks(role: 'host' | 'player') {
         return {
@@ -126,6 +145,8 @@ export default function Home(): React.ReactNode {
                     const value = data.tournament;
                     if (typeof value !== 'object' || value === null || !('players' in value) || !Array.isArray(value.players)
                         || !('gameId' in value) || typeof value.gameId !== 'string' || !('round' in value)) throw new Error('Invalid tournament state from host.');
+                    if (!('hostTime' in data) || typeof data.hostTime !== 'number' || !Number.isFinite(data.hostTime)) throw new Error('Invalid host clock.');
+                    setHostClockOffset(Date.now() - data.hostTime);
                     dispatch(setTournament(value as Tournament));
                 } else if (role === 'host' && data.type === 'action' && 'roundId' in data && 'action' in data) {
                     const current = tournament.current;
@@ -309,7 +330,7 @@ export default function Home(): React.ReactNode {
                             <h2>{game?.name ?? 'Waiting for the host'}</h2>
                             {game && <p><strong>{game.mode ?? 'Free-for-all'}</strong></p>}
                             {state?.round ? <>
-                                {lobby.role === 'player' && PlayerView && identity && <PlayerView key={state.round.id} round={state.round} playerId={identity.id} players={state.players} send={sendAction} {...(localPlayer ? { player: localPlayer } : {})} />}
+                                {lobby.role === 'player' && PlayerView && identity && <PlayerView key={state.round.id} round={state.round} playerId={identity.id} players={state.players} send={sendAction} hostClockOffset={hostClockOffset} {...(localPlayer ? { player: localPlayer } : {})} />}
                                 {lobby.role === 'host' && <><p>Players are playing on their devices. End the game when everyone is ready.</p><button onClick={endRound}>End game</button></>}
                             </> : lobby.role === 'host' ? <>
                                 <p>A game is chosen at random from the registered games. Start when everyone is ready.</p>

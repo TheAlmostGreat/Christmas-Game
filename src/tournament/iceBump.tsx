@@ -1,134 +1,113 @@
-import { useState } from 'react';
 import { fourPlayers } from './partyArt';
-import type { GamePlugin, PlayerGameProps, Round } from './types';
-import '../styles/flash-games.css';
+import { IceArena } from './iceArena';
+import type { GamePlugin, Round } from './types';
 
-interface Penguin { x: number; y: number; alive: boolean }
-interface IceState {
+export interface Vector { x: number; z: number }
+export interface Penguin extends Vector { alive: boolean }
+export interface IceState {
     order: string[];
     players: Record<string, Penguin>;
-    current: number;
+    moves: Record<string, Vector>;
     turn: number;
+    radius: number;
+    phase: 'aim' | 'slide' | 'finished';
+    deadline: number;
+    frames: Record<string, Penguin>[];
+    contenders: string[];
     winners: string[];
-    finished: boolean;
 }
-const directions = [
-    { label: 'North', x: 0, y: -1 }, { label: 'North-east', x: 1, y: -1 },
-    { label: 'East', x: 1, y: 0 }, { label: 'South-east', x: 1, y: 1 },
-    { label: 'South', x: 0, y: 1 }, { label: 'South-west', x: -1, y: 1 },
-    { label: 'West', x: -1, y: 0 }, { label: 'North-west', x: -1, y: -1 }
-];
-const arrows = ['↑', '↗', '→', '↘', '↓', '↙', '←', '↖'];
-const starts = [{ x: 50, y: 28 }, { x: 72, y: 50 }, { x: 50, y: 72 }, { x: 28, y: 50 }];
-const radius = (turn: number): number => Math.max(0, 44 - Math.floor(turn / 2) * 2);
-const outside = (p: Penguin, r: number): boolean => Math.hypot(p.x - 50, p.y - 50) > r;
-const state = (round: Round): IceState => round.data as IceState;
 
-function newRound(order: string[]): Round {
+const STARTS: Vector[] = [{ x: 0, z: -3 }, { x: 3, z: 0 }, { x: 0, z: 3 }, { x: -3, z: 0 }];
+export const AIM_MS = 15_000;
+export const SLIDE_MS = 2_400;
+export const iceState = (round: Round): IceState => round.data as IceState;
+
+function create(order: string[]): Round {
     return {
         id: crypto.randomUUID(), gameId: 'ice-bump',
-        data: { order, players: Object.fromEntries(order.map((id, i) => [id, { ...starts[i]!, alive: true }])), current: 0, turn: 0, winners: [], finished: false }
+        data: { order, players: Object.fromEntries(order.map((id, i) => [id, { ...STARTS[i]!, alive: true }])),
+            moves: {}, turn: 0, radius: 5, phase: 'aim', deadline: Date.now() + AIM_MS, frames: [], contenders: [], winners: [] }
     };
 }
 
-function IceBumpView({ round, playerId, players, send, preview }: PlayerGameProps): React.ReactNode {
-    const [direction, setDirection] = useState(0);
-    const [power, setPower] = useState(2);
-    const data = state(round);
-    const me = Object.hasOwn(data.players, playerId) ? data.players[playerId] : undefined;
-    if (!me) return <p>This contest is underway. You can play in the next game.</p>;
-    const active = !data.finished && me.alive && data.order[data.current] === playerId;
-    const playerNumber = (id: string): number => data.order.indexOf(id) + 1;
-    return <section className="flash-game">
-        <p><strong>Ice Bump · Turn {data.turn + 1} · {Object.values(data.players).filter((p) => p.alive).length} left</strong></p>
-        <p>Take turns sliding! Knock rivals off the shrinking rink, but stay on the ice yourself. Last penguin standing wins 5 points; others earn 1.</p>
-        <svg className="flash-board" viewBox="0 0 100 100" role="img" aria-label="Shared ice rink with remaining penguins">
-            <circle cx="50" cy="50" r="46" fill="var(--night)" />
-            <circle cx="50" cy="50" r={radius(data.turn)} fill="var(--ice)" stroke="var(--ink)" strokeWidth="2" />
-            {data.order.map((id, i) => {
-                const p = data.players[id]!;
-                return p.alive ? <g key={id} transform={`translate(${p.x} ${p.y})`}>
-                    <ellipse ry="5.5" rx="4.5" fill={id === playerId ? 'var(--candy)' : 'var(--pine)'} stroke="var(--ink)" strokeWidth="1.3" />
-                    <ellipse cy="1" rx="2.5" ry="3" fill="var(--snow)" />
-                    <text y="3" textAnchor="middle" fontSize="5" fontWeight="bold" fill="var(--ink)">{i + 1}</text>
-                </g> : null;
-            })}
-        </svg>
-        <p>You are penguin {playerNumber(playerId)} (red). {data.order.map((id, i) => `${i + 1}: ${players?.find((player) => player.id === id)?.name ?? 'Player'} (${data.players[id]!.alive ? 'on ice' : 'out'})`).join(' · ')}</p>
-        {data.finished ? <p role="status">{data.winners.includes(playerId) ? data.winners.length === 1 ? 'You win!' : 'It is a tie!' : `Penguin${data.winners.length === 1 ? '' : 's'} ${data.winners.map(playerNumber).join(', ')} ${data.winners.length === 1 ? 'wins' : 'tie'}.`}</p>
-            : !me.alive ? <p role="status">You fell off! Watch the remaining penguins finish.</p>
-                : !active ? <p role="status">{preview ? 'Waiting for a computer penguin.' : `Waiting for penguin ${data.current + 1}.`}</p>
-                    : <>
-                        <p><strong>Your turn · {directions[direction]!.label} · Power {power}</strong></p>
-                        <div className="flash-directions" aria-label="Choose slide direction">
-                            {[7, 0, 1, 6, 2, 5, 4, 3].map((i) => <button key={i} type="button" className={direction === i ? 'flash-selected' : ''} aria-label={directions[i]!.label} aria-pressed={direction === i} onClick={() => { setDirection(i); }}>{arrows[i]}</button>)}
-                        </div>
-                        <div className="flash-row" aria-label="Choose power">
-                            {[1, 2, 3].map((n) => <button key={n} type="button" className={power === n ? 'flash-selected' : ''} aria-pressed={power === n} onClick={() => { setPower(n); }}>Power {n}</button>)}
-                        </div>
-                        <button type="button" onClick={() => { send({ turn: data.turn, direction, power }); }}>Slide!</button>
-                    </>}
-    </section>;
+function simulate(data: IceState): { players: Record<string, Penguin>; frames: Record<string, Penguin>[] } {
+    const players = Object.fromEntries(data.order.map((id) => [id, { ...data.players[id]! }]));
+    const velocities = Object.fromEntries(data.order.map((id) => [id, { x: (data.moves[id]?.x ?? 0) * 5, z: (data.moves[id]?.z ?? 0) * 5 }]));
+    const frames: Record<string, Penguin>[] = [];
+    for (let frame = 0; frame <= 72; frame++) {
+        if (frame % 2 === 0) frames.push(Object.fromEntries(data.order.map((id) => [id, { ...players[id]! }])));
+        if (frame === 72) break;
+        for (const id of data.order) {
+            const p = players[id]!, v = velocities[id]!;
+            if (!p.alive) continue;
+            p.x += v.x / 30; p.z += v.z / 30;
+            v.x *= .976; v.z *= .976;
+            if (Math.hypot(p.x, p.z) > data.radius) p.alive = false;
+        }
+        for (let i = 0; i < data.order.length; i++) for (let j = i + 1; j < data.order.length; j++) {
+            const a = players[data.order[i]!]!, b = players[data.order[j]!]!;
+            if (!a.alive || !b.alive) continue;
+            const dx = b.x - a.x, dz = b.z - a.z, distance = Math.hypot(dx, dz);
+            if (distance >= 1) continue;
+            const nx = distance > .0001 ? dx / distance : 1, nz = distance > .0001 ? dz / distance : 0;
+            const overlap = (1 - distance) / 2;
+            a.x -= nx * overlap; a.z -= nz * overlap; b.x += nx * overlap; b.z += nz * overlap;
+            const va = velocities[data.order[i]!]!, vb = velocities[data.order[j]!]!;
+            const relative = (vb.x - va.x) * nx + (vb.z - va.z) * nz;
+            if (relative < 0) {
+                const impulse = -relative * .9;
+                va.x -= impulse * nx; va.z -= impulse * nz;
+                vb.x += impulse * nx; vb.z += impulse * nz;
+            }
+        }
+    }
+    return { players, frames };
 }
 
 export const iceBump: GamePlugin = {
     id: 'ice-bump',
     name: 'Ice Bump',
     playerCount: 4,
-    createRound: (ids) => newRound(fourPlayers(ids)),
-    createPreviewRound: (ids) => newRound(fourPlayers(ids, false)),
+    createRound: (ids) => create(fourPlayers(ids)),
+    createPreviewRound: (ids) => create(fourPlayers(ids, false)),
     addPlayer: (round) => round,
     play: (round, id, action) => {
-        const data = state(round);
-        if (data.finished || data.order[data.current] !== id || !data.players[id]?.alive
-            || typeof action !== 'object' || action === null || !('turn' in action) || action.turn !== data.turn
-            || !('direction' in action) || typeof action.direction !== 'number' || !Number.isInteger(action.direction) || action.direction < 0 || action.direction >= directions.length
-            || !('power' in action) || typeof action.power !== 'number' || !Number.isInteger(action.power) || action.power < 1 || action.power > 3) return null;
-        const players = Object.fromEntries(data.order.map((key) => [key, { ...data.players[key]! }]));
-        const shooter = players[id]!;
-        const vector = directions[action.direction]!;
-        const length = Math.hypot(vector.x, vector.y);
-        const dx = vector.x / length, dy = vector.y / length;
-        const hit = new Set<string>();
-        const originalRadius = radius(data.turn);
-        for (let step = 0; step < action.power * 9; step++) {
-            shooter.x += dx; shooter.y += dy;
-            if (outside(shooter, originalRadius)) { shooter.alive = false; break; }
-            for (const otherId of data.order) {
-                const other = players[otherId]!;
-                if (otherId === id || !other.alive || hit.has(otherId) || Math.hypot(shooter.x - other.x, shooter.y - other.y) >= 9) continue;
-                hit.add(otherId);
-                other.x += dx * action.power * 12; other.y += dy * action.power * 12;
-                if (outside(other, originalRadius)) other.alive = false;
-            }
+        const data = iceState(round);
+        if (data.phase !== 'aim' || Date.now() >= data.deadline || !Object.hasOwn(data.players, id) || !data.players[id]!.alive
+            || Object.hasOwn(data.moves, id) || typeof action !== 'object' || action === null
+            || !('turn' in action) || action.turn !== data.turn || !('x' in action) || typeof action.x !== 'number'
+            || !('z' in action) || typeof action.z !== 'number' || !Number.isFinite(action.x) || !Number.isFinite(action.z)
+            || Math.hypot(action.x, action.z) > 1.001) return null;
+        return { round: { ...round, data: { ...data, moves: { ...data.moves, [id]: { x: action.x, z: action.z } } } }, points: 0 };
+    },
+    tick: (round, now) => {
+        const data = iceState(round);
+        if (data.phase === 'finished' || now < data.deadline) return null;
+        if (data.phase === 'aim') {
+            const { players, frames } = simulate(data);
+            return { round: { ...round, data: { ...data, players, frames, contenders: data.order.filter((id) => data.players[id]!.alive), phase: 'slide', deadline: now + SLIDE_MS } } };
         }
-        const turn = data.turn + 1;
-        for (const player of Object.values(players)) if (player.alive && outside(player, radius(turn))) player.alive = false;
-        const alive = data.order.filter((key) => players[key]!.alive);
+        const radius = Math.max(.5, data.radius - .4);
+        const players = Object.fromEntries(data.order.map((id) => {
+            const p = data.players[id]!;
+            return [id, { ...p, alive: p.alive && Math.hypot(p.x, p.z) <= radius }];
+        }));
+        const alive = data.order.filter((id) => players[id]!.alive);
         const finished = alive.length <= 1;
-        const winners = alive.length === 1 ? alive : finished ? data.order.filter((key) => data.players[key]!.alive) : [];
-        let current = data.current;
-        if (!finished) do { current = (current + 1) % data.order.length; } while (!players[data.order[current]!]!.alive);
-        const next: IceState = { ...data, players, current, turn, winners, finished };
-        const awards = finished ? Object.fromEntries(data.order.map((key) => [key, winners.includes(key) ? winners.length === 1 ? 5 : 2 : 1])) : undefined;
-        return { round: { ...round, data: next }, points: 0, ...(awards ? { awards } : {}) };
+        const winners = alive.length ? alive : data.order.filter((id) => data.players[id]!.alive).length
+            ? data.order.filter((id) => data.players[id]!.alive) : data.contenders;
+        const next: IceState = { ...data, players, radius, turn: data.turn + 1, moves: {}, frames: [],
+            phase: finished ? 'finished' : 'aim', deadline: now + AIM_MS, winners: finished ? winners : [] };
+        const awards = finished ? Object.fromEntries(data.order.map((id) => [id, winners.includes(id) ? winners.length === 1 ? 5 : 2 : 1])) : undefined;
+        return { round: { ...round, data: next }, ...(awards ? { awards } : {}) };
     },
     previewBotAction: (round, id) => {
-        const data = state(round);
-        if (data.finished || data.order[data.current] !== id) return null;
-        let best: { turn: number; direction: number; power: number } | null = null;
-        let bestScore = -Infinity;
-        for (let direction = 0; direction < 8; direction++) for (let power = 1; power <= 3; power++) {
-            const action = { turn: data.turn, direction, power };
-            const result = iceBump.play(round, id, action);
-            if (!result) continue;
-            const next = state(result.round);
-            const p = next.players[id]!;
-            const score = (p.alive ? 100 : 0) + (data.order.filter((key) => key !== id && data.players[key]!.alive && !next.players[key]!.alive).length * 40)
-                - Math.hypot(p.x - 50, p.y - 50) * .1;
-            if (score > bestScore) { bestScore = score; best = action; }
-        }
-        return best;
+        const data = iceState(round), p = data.players[id];
+        if (data.phase !== 'aim' || !p?.alive || Object.hasOwn(data.moves, id)) return null;
+        const target = data.order.map((key) => data.players[key]!).find((other) => other !== p && other.alive);
+        if (!target) return null;
+        const x = target.x - p.x, z = target.z - p.z, length = Math.hypot(x, z) || 1;
+        return { turn: data.turn, x: x / length * .7, z: z / length * .7 };
     },
-    PlayerView: IceBumpView
+    PlayerView: IceArena
 };

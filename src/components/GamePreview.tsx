@@ -1,8 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import { store, type RootState } from '@/store/store';
 import { games, getGame } from '@/tournament/games';
-import { clearPreview, playPreview, PREVIEW_BOT_IDS, PREVIEW_PLAYER_ID, setPreview, startPreview } from '@/tournament/preview';
+import { clearPreview, playPreview, PREVIEW_BOT_IDS, PREVIEW_PLAYER_ID, setPreview, startPreview, tickPreview } from '@/tournament/preview';
 import GamePoster from './GamePoster';
 
 export default function GamePreview({ onExit }: { onExit: () => void }): React.ReactNode {
@@ -11,6 +11,20 @@ export default function GamePreview({ onExit }: { onExit: () => void }): React.R
     const [error, setError] = useState('');
     const game = preview.round ? getGame(preview.round.gameId) : null;
     const PlayerView = game?.PlayerView;
+    useEffect(() => {
+        if (!game?.tick) return;
+        const timer = window.setInterval(() => {
+            try {
+                const current = store.getState().preview;
+                const next = tickPreview(current, Date.now());
+                if (next !== current) dispatch(setPreview(next));
+            } catch (caught) {
+                clearInterval(timer);
+                setError(caught instanceof Error ? caught.message : 'The game clock stopped.');
+            }
+        }, 100);
+        return () => { clearInterval(timer); };
+    }, [dispatch, game]);
     const previewPlayers = [
         { id: PREVIEW_PLAYER_ID, name: 'You', avatarId: null, connected: true, score: preview.score },
         ...PREVIEW_BOT_IDS.map((id, index) => ({ id, name: `Computer ${index + 1}`, avatarId: null, connected: true, score: 0 }))

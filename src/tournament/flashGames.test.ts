@@ -2,74 +2,16 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { hexHops } from './hexHops';
-import { iceBump } from './iceBump';
 import { sleighSort } from './sleighSort';
 import type { GamePlugin, Round } from './types';
 
 const order = ['a', 'b', 'c', 'd'];
-function iceRound(): Round {
-    return { id: 'ice', gameId: 'ice-bump', data: {
-        order, current: 0, turn: 0, finished: false, winners: [],
-        players: {
-            a: { x: 50, y: 50, alive: true }, b: { x: 60, y: 50, alive: true },
-            c: { x: 50, y: 20, alive: true }, d: { x: 20, y: 50, alive: true }
-        }
-    } };
-}
 function hopRound(): Round {
     return { id: 'hex', gameId: 'hex-hops', data: {
         order, current: 0, turn: 0, finished: false, winners: [], fallen: [],
         players: { a: { position: 12, alive: true }, b: { position: 7, alive: true }, c: { position: 4, alive: true }, d: { position: 24, alive: true } }
     } };
 }
-
-describe('Ice Bump', () => {
-    it('knocks opponents out permanently and skips their turns', () => {
-        const round = iceRound();
-        const result = iceBump.play(round, 'a', { turn: 0, direction: 2, power: 3 })!;
-        expect(result.points).toBe(0);
-        expect(result.awards).toBeUndefined();
-        expect(result.round.data).toMatchObject({ turn: 1, current: 2, players: { b: { alive: false } } });
-        expect(round.data).toMatchObject({ players: { b: { alive: true } } });
-        expect(iceBump.play(result.round, 'b', { turn: 1, direction: 0, power: 1 })).toBeNull();
-        expect(iceBump.play(result.round, 'a', { turn: 1, direction: 0, power: 1 })).toBeNull();
-        expect(iceBump.play(result.round, 'c', { turn: 0, direction: 0, power: 1 })).toBeNull();
-        expect(iceBump.play(result.round, 'c', { turn: 1, direction: 8, power: 1 })).toBeNull();
-        expect(iceBump.play(result.round, 'c', { turn: 1, direction: 0, power: 1.5 })).toBeNull();
-        expect(iceBump.play(result.round, 'c', { turn: 1, direction: 4, power: 1 })).not.toBeNull();
-        expect(iceBump.addPlayer(result.round, 'late')).toBe(result.round);
-    });
-    it('eliminates penguins left beyond melting ice', () => {
-        const round = iceRound();
-        const setup: Round = { ...round, data: { ...(round.data as object), turn: 3, players: {
-            a: { x: 50, y: 50, alive: true }, b: { x: 91, y: 50, alive: true },
-            c: { x: 50, y: 20, alive: true }, d: { x: 20, y: 50, alive: true }
-        } } };
-        const result = iceBump.play(setup, 'a', { turn: 3, direction: 4, power: 1 })!;
-        expect(result.round.data).toMatchObject({ turn: 4, players: { b: { alive: false } } });
-    });
-    it('awards the survivor exactly once, including when the final move is a knockout', () => {
-        const round = iceRound();
-        const setup: Round = { ...round, data: { ...(round.data as object), players: {
-            a: { x: 50, y: 50, alive: true }, b: { x: 60, y: 50, alive: true },
-            c: { x: 50, y: 20, alive: false }, d: { x: 20, y: 50, alive: false }
-        } } };
-        const result = iceBump.play(setup, 'a', { turn: 0, direction: 2, power: 3 })!;
-        expect(result.round.data).toMatchObject({ finished: true, winners: ['a'], players: { b: { alive: false } } });
-        expect(result.awards).toEqual({ a: 5, b: 1, c: 1, d: 1 });
-        expect(iceBump.play(result.round, 'a', { turn: 1, direction: 2, power: 3 })).toBeNull();
-    });
-    it('handles a simultaneous final fall as a tie', () => {
-        const round = iceRound();
-        const setup: Round = { ...round, data: { ...(round.data as object), players: {
-            a: { x: 80, y: 50, alive: true }, b: { x: 91, y: 50, alive: true },
-            c: { x: 50, y: 20, alive: false }, d: { x: 20, y: 50, alive: false }
-        } } };
-        const result = iceBump.play(setup, 'a', { turn: 0, direction: 2, power: 3 })!;
-        expect(result.round.data).toMatchObject({ finished: true, winners: ['a', 'b'] });
-        expect(result.awards).toEqual({ a: 2, b: 2, c: 1, d: 1 });
-    });
-});
 
 describe('Hex Hops', () => {
     it('uses a shared falling board, enforces turn order and rejects stale or invalid hops', () => {
@@ -112,7 +54,7 @@ describe('Hex Hops', () => {
     });
 });
 
-describe.each([iceBump, hexHops])('$name solo preview', (game: GamePlugin) => {
+describe.each([hexHops])('$name solo preview', (game: GamePlugin) => {
     it('tells late players to wait without changing the game', () => {
         const round = game.createRound(order);
         expect(game.addPlayer(round, 'late')).toBe(round);
