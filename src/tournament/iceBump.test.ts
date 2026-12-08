@@ -1,10 +1,21 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { wingFlapsPerSecond } from './iceArena';
 import { AIM_MS, iceBump, iceState, SLIDE_MS } from './iceBump';
 import { PREVIEW_PLAYER_ID, playPreview, startPreview, tickPreview } from './preview';
 
 afterEach(() => { vi.useRealTimers(); });
 
 describe('simultaneous penguin slides', () => {
+    it('flaps faster near the current rink edge and caps the speed outside it', () => {
+        const center = wingFlapsPerSecond(0, 0, 5);
+        const halfway = wingFlapsPerSecond(3, 4, 10);
+        const edge = wingFlapsPerSecond(3, 4, 5);
+        expect(halfway).toBeGreaterThan(center);
+        expect(edge).toBeGreaterThan(halfway);
+        expect(wingFlapsPerSecond(6, 8, 5)).toBe(edge);
+        expect(wingFlapsPerSecond(3, 4, 10)).toBeLessThan(wingFlapsPerSecond(3, 4, 6));
+    });
+
     it('locks each valid move only once and waits for the host deadline', () => {
         vi.useFakeTimers(); vi.setSystemTime(1000);
         const round = iceBump.createPreviewRound!(['a', 'b', 'c', 'd']);

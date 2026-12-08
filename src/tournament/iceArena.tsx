@@ -5,6 +5,11 @@ import '../styles/ice-arena.css';
 
 const COLORS = ['#D7263D', '#1F7A4D', '#F2B134', '#8FD3E8'];
 
+export function wingFlapsPerSecond(x: number, z: number, radius: number): number {
+    const proximity = Math.min(1, Math.hypot(x, z) / radius);
+    return .8 + 4.2 * proximity * proximity;
+}
+
 export function IceArena({ round, playerId, players, send, hostClockOffset = 0 }: PlayerGameProps): React.ReactNode {
     const data = iceState(round);
     const latest = useRef<IceState>(data);
@@ -56,9 +61,10 @@ export function IceArena({ round, playerId, players, send, hostClockOffset = 0 }
             };
             const rink = mesh(new THREE.CylinderGeometry(1, 1, .45, 64), 0x8fd3e8);
             rink.position.y = -.25; scene.add(rink);
-            const pieces = new Map<string, import('three').Group>();
+            const pieces = new Map<string, { group: import('three').Group; wings: import('three').Group[]; phase: number }>();
             for (const [index, id] of latest.current.order.entries()) {
                 const group = new THREE.Group();
+                const wings: import('three').Group[] = [];
                 const color = Number.parseInt(COLORS[index]!.slice(1), 16);
                 const block = (width: number, height: number, depth: number, tint: number, x: number, y: number, z: number): import('three').Mesh => {
                     const part = mesh(new THREE.BoxGeometry(width, height, depth), tint);
@@ -74,11 +80,14 @@ export function IceArena({ round, playerId, players, send, hostClockOffset = 0 }
                 }
                 block(.19, .12, .2, 0xf2b134, 0, 1.08, .45);
                 for (const side of [-1, 1]) {
-                    const wing = block(.19, .62, .46, color, side * .48, .67, 0);
-                    wing.rotation.z = side * .18;
+                    const wing = new THREE.Group();
+                    wing.position.set(side * .48, .98, 0);
+                    const wingMesh = mesh(new THREE.BoxGeometry(.19, .62, .46), color);
+                    wingMesh.position.y = -.31; wing.add(wingMesh); group.add(wing);
+                    wings.push(wing);
                     block(.3, .15, .4, 0xf2b134, side * .22, .08, .16);
                 }
-                scene.add(group); pieces.set(id, group);
+                scene.add(group); pieces.set(id, { group, wings, phase: index * Math.PI / 2 });
             }
             const resize = (): void => {
                 const width = container.clientWidth, height = container.clientHeight;
@@ -86,8 +95,12 @@ export function IceArena({ round, playerId, players, send, hostClockOffset = 0 }
                 renderer.setSize(width, height, false); camera.aspect = width / height; camera.updateProjectionMatrix();
             };
             const observer = new ResizeObserver(resize); observer.observe(container); resize();
+            const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
             let animation = 0;
-            const draw = (): void => {
+            let previousTime: number | undefined;
+            const draw = (timestamp: number): void => {
+                const elapsed = previousTime === undefined ? 0 : Math.min((timestamp - previousTime) / 1000, .1);
+                previousTime = timestamp;
                 const current = latest.current;
                 rink.scale.set(current.radius, 1, current.radius);
                 let display = current.players;
@@ -97,8 +110,14 @@ export function IceArena({ round, playerId, players, send, hostClockOffset = 0 }
                 }
                 for (const [id, piece] of pieces) {
                     const p = display[id];
-                    piece.visible = !!p?.alive;
-                    if (p) piece.position.set(p.x, 0, p.z);
+                    piece.group.visible = !!p?.alive;
+                    if (p?.alive) {
+                        piece.group.position.set(p.x, 0, p.z);
+                        if (!reducedMotion.matches) piece.phase += elapsed * 2 * Math.PI * wingFlapsPerSecond(p.x, p.z, current.radius);
+                        const flap = reducedMotion.matches ? 0 : .5 * Math.sin(piece.phase);
+                        piece.wings[0]!.rotation.z = -.18 - flap;
+                        piece.wings[1]!.rotation.z = .18 + flap;
+                    }
                 }
                 const own = display[playerId];
                 if (own && arrow.current) {
@@ -109,7 +128,7 @@ export function IceArena({ round, playerId, players, send, hostClockOffset = 0 }
                 renderer.render(scene, camera);
                 animation = requestAnimationFrame(draw);
             };
-            draw();
+            animation = requestAnimationFrame(draw);
             cleanup = () => {
                 cancelAnimationFrame(animation); observer.disconnect();
                 geometries.forEach((g) => { g.dispose(); }); materials.forEach((m) => { m.dispose(); });
