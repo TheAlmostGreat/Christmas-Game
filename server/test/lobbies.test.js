@@ -1,0 +1,179 @@
+import { after, before, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { createApp } from '../src/app.js';
+
+let server;
+let base;
+let clock = 1000000;
+
+before(async () => {
+  server = createApp({ allowedOrigins: ['https://party.example'], now: () => clock }).listen(0);
+  await new Promise((resolve) => server.once('listening', resolve));
+  base = `http://127.0.0.1:${server.address().port}/api`;
+});
+after(() => server.close());
+
+async function call(path, { method = 'GET', token, body, origin } = {}) {
+  const headers = {};
+  if (token) headers.Authorization = `Bearer ${token}`;
+  if (body) headers['Content-Type'] = 'application/json';
+  if (origin) headers.Origin = origin;
+  return fetch(base + path, { method, headers, body: body && JSON.stringify(body) });
+}
+
+test('host and players exchange signaling without sharing credentials', async () => {
+  const created = await call('/lobbies', { method: 'POST' });
+  assert.equal(created.status, 201);
+  const host = await created.json();
+  const joined = await call(`/lobbies/${host.code}/players`, {
+    method: 'POST', body: { playerId: randomUUID(), displayName: '  Holly  ' }
+  });
+  const player = await joined.json();
+  const join = await (await call(`/lobbies/${host.code}/messages`, { token: host.token })).json();
+  assert.equal(join.messages[0].displayName, 'Holly');
+  assert.equal(join.messages[0].from, player.peerId);
+  assert.equal(JSON.stringify(join).includes(player.token), false);
+
+  assert.equal((await call(`/lobbies/${host.code}/messages`, {
+    method: 'POST', token: host.token, body: { to: player.peerId, description: { type: 'offer', sdp: 'offer' } }
+  })).status, 204);
+  const offer = await (await call(`/lobbies/${host.code}/messages`, { token: player.token })).json();
+  assert.equal(offer.messages[0].description.sdp, 'offer');
+  assert.equal((await call(`/lobbies/${host.code}/messages`, {
+    method: 'POST', token: player.token, body: { to: 'host', description: { type: 'answer', sdp: 'answer' } }
+  })).status, 204);
+  const answer = await (await call(`/lobbies/${host.code}/messages`, { token: host.token })).json();
+  assert.equal(answer.messages[0].from, player.peerId);
+  assert.equal(answer.messages[0].description.sdp, 'answer');
+  assert.deepEqual((await (await call(`/lobbies/${host.code}/messages`, { token: host.token })).json()).messages, []);
+
+  assert.equal((await call(`/lobbies/${host.code}`, { method: 'DELETE', token: player.token })).status, 403);
+  assert.equal((await call(`/lobbies/${host.code}/messages`, { token: 'wrong' })).status, 401);
+  assert.equal((await call(`/lobbies/${host.code}`, { method: 'DELETE', token: host.token })).status, 204);
+  assert.equal((await call(`/lobbies/${host.code}/messages`, { token: host.token })).status, 404);
+});
+
+test('validates input, CORS, and expires abandoned lobbies', async () => {
+  const host = await (await call('/lobbies', { method: 'POST', origin: 'https://party.example' })).json();
+  const invalid = await call(`/lobbies/${host.code}/players`, { method: 'POST', body: { playerId: 'bad', displayName: 'X' } });
+  assert.equal(invalid.status, 400);
+  const preflight = await call('/lobbies', { method: 'OPTIONS', origin: 'https://party.example' });
+  assert.equal(preflight.status, 204);
+  assert.equal(preflight.headers.get('access-control-allow-origin'), 'https://party.example');
+  assert.equal((await call('/lobbies', { method: 'OPTIONS', origin: 'https://untrusted.example' })).status, 403);
+  clock += 120001;
+  assert.equal((await call(`/lobbies/${host.code}/messages`, { token: host.token })).status, 404);
+});
+
+async function createLobby() {
+  return (await call('/lobbies', { method: 'POST' })).json();
+}
+
+async function joinLobby(host) {
+  const response = await call(`/lobbies/${host.code}/players`, {
+    method: 'POST', body: { playerId: randomUUID(), displayName: 'Player' }
+  });
+  assert.equal(response.status, 201);
+  return response.json();
+}
+
+test('only authenticated player polling renews presence; expiration and deletion notify once', async () => {
+  const host = await createLobby();
+  const idle = await joinLobby(host);
+  const active = await joinLobby(host);
+  const path = `/lobbies/${host.code}/messages`;
+  await call(path, { token: host.token });
+  clock += 119000;
+  assert.equal((await call(path, { token: active.token })).status, 200);
+  assert.equal((await call(path, { token: host.token })).status, 200);
+  // Sending a message does not renew the idle player's polling lease.
+  assert.equal((await call(path, { method: 'POST', token: idle.token, body: {
+    to: 'host', description: { type: 'answer', sdp: 'answer' }
+  } })).status, 204);
+  clock += 1001;
+  assert.equal((await call(path, { token: idle.token })).status, 401);
+  const messages = (await (await call(path, { token: host.token })).json()).messages;
+  assert.deepEqual(messages.filter((message) => message.type === 'leave'), [{ type: 'leave', from: idle.peerId }]);
+  assert.equal((await call(path, { token: active.token })).status, 200);
+  const replacement = await joinLobby(host);
+  assert.equal((await call(`/lobbies/${host.code}/players/${active.peerId}`, { method: 'DELETE', token: replacement.token })).status, 403);
+  assert.equal((await call(`/lobbies/${host.code}/players/${active.peerId}`, { method: 'DELETE', token: active.token })).status, 204);
+  assert.equal((await call(`/lobbies/${host.code}/players/${active.peerId}`, { method: 'DELETE', token: host.token })).status, 204);
+  assert.equal((await call(path, { token: active.token })).status, 401);
+  const remaining = (await (await call(path, { token: host.token })).json()).messages;
+  assert.equal(remaining.filter((message) => message.type === 'leave' && message.from === active.peerId).length, 1);
+  await call(`/lobbies/${host.code}`, { method: 'DELETE', token: host.token });
+});
+
+test('reserved mailbox capacity delivers every leave even when the host is busy', async () => {
+  const host = await createLobby();
+  const players = [];
+  for (let i = 0; i < 50; i++) players.push(await joinLobby(host));
+  const path = `/lobbies/${host.code}/messages`;
+  assert.equal((await call(path, { method: 'POST', token: players[0].token, body: {
+    to: 'host', description: { type: 'answer', sdp: 'answer' }
+  } })).status, 429);
+  clock += 119000;
+  // The host drains its first messages and continues polling while players go idle.
+  assert.equal((await (await call(path, { token: host.token })).json()).messages.length, 50);
+  for (const player of players) {
+    assert.equal((await call(path, { method: 'POST', token: player.token, body: {
+      to: 'host', description: { type: 'answer', sdp: 'answer' }
+    } })).status, 204);
+  }
+  assert.equal((await call(path, { method: 'POST', token: players[0].token, body: {
+    to: 'host', description: { type: 'answer', sdp: 'answer' }
+  } })).status, 429);
+  clock += 1001;
+  assert.equal((await call(`/lobbies/${host.code}/players`, {
+    method: 'POST', body: { playerId: randomUUID(), displayName: 'Waiting' }
+  })).status, 429);
+  const messages = (await (await call(path, { token: host.token })).json()).messages;
+  const leaves = messages.filter((message) => message.type === 'leave');
+  assert.equal(messages.length, 100);
+  assert.equal(leaves.length, 50);
+  assert.deepEqual(new Set(leaves.map((message) => message.from)), new Set(players.map((player) => player.peerId)));
+  await joinLobby(host);
+  await call(`/lobbies/${host.code}`, { method: 'DELETE', token: host.token });
+});
+
+test('host errors are validated, isolated and bounded', async () => {
+  const host = await createLobby();
+  const player = await joinLobby(host);
+  const other = await joinLobby(host);
+  const path = `/lobbies/${host.code}/messages`;
+  const post = (token, body) => call(path, { method: 'POST', token, body });
+  for (const body of [
+    { to: player.peerId, error: '' }, { to: player.peerId, error: '  ' },
+    { to: player.peerId, error: 1 }, { to: player.peerId, error: 'x'.repeat(1001) },
+    { to: player.peerId, error: 'failure', description: { type: 'offer', sdp: 'x' } },
+    { to: player.peerId, error: 'failure', from: 'host' }
+  ]) assert.equal((await post(host.token, body)).status, 400);
+  assert.equal((await post(player.token, { to: other.peerId, error: 'spoof' })).status, 404);
+  assert.equal((await post(player.token, { to: other.peerId, description: { type: 'offer', sdp: 'spoof' } })).status, 404);
+  assert.equal((await post(host.token, { to: 'host', error: 'failure' })).status, 404);
+  assert.equal((await post(host.token, { to: 'missing', error: 'failure' })).status, 404);
+  assert.equal((await post(host.token, { to: player.peerId, error: 'connection failed' })).status, 204);
+  assert.deepEqual((await (await call(path, { token: player.token })).json()).messages,
+    [{ type: 'error', from: 'host', error: 'connection failed' }]);
+  assert.deepEqual((await (await call(path, { token: other.token })).json()).messages, []);
+  for (let i = 0; i < 100; i++) assert.equal((await post(host.token, { to: player.peerId, error: 'x' })).status, 204);
+  assert.equal((await post(host.token, { to: player.peerId, error: 'x' })).status, 429);
+  assert.equal((await (await call(path, { token: player.token })).json()).messages.length, 100);
+  assert.equal((await post(host.token, { to: player.peerId, description: { type: 'offer', sdp: 'x'.repeat(100000) } })).status, 204);
+  assert.equal((await post(host.token, { to: player.peerId, description: { type: 'offer', sdp: 'x'.repeat(100000) } })).status, 429);
+  await call(`/lobbies/${host.code}`, { method: 'DELETE', token: host.token });
+});
+
+test('lobby creation is capped and expired lobbies are reclaimed', async () => {
+  const hosts = [];
+  for (let i = 0; i < 100; i++) {
+    const response = await call('/lobbies', { method: 'POST' });
+    assert.equal(response.status, 201);
+    hosts.push(await response.json());
+  }
+  assert.equal((await call('/lobbies', { method: 'POST' })).status, 429);
+  clock += 120001;
+  assert.equal((await call('/lobbies', { method: 'POST' })).status, 201);
+});

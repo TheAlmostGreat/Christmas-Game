@@ -8,6 +8,7 @@ import { resolve } from 'node:path';
 
 // Configure Vite.js
 export default defineConfig(({ command }) => ({
+    'base': process.env['BASE_PATH'] ?? '/',
     'optimizeDeps': { 'exclude': ['react-router'] },
     'plugins': [
         // eslint-disable-next-line new-cap
