@@ -10,7 +10,7 @@ The original party games take inspiration from the color-platform, cooperation a
 - **Present Relay (2v2)**: two pairs alternate turns packing presents. The winning team earns five points each; a tie earns two each.
 - **Lantern Lookout (1v3)**: a lookout chooses a lantern color while travelers try to avoid it. After four rounds the lookout wins if everyone is caught; otherwise all three travelers win. Each winner earns five points.
 
-- **Ice Bump**: drag and release to set a penguin's direction and power on a 3D rink. Every 15 seconds the host resolves all launches together; players who did not lock a move stay still. The rink shrinks after each slide and the last penguin standing wins. Use the sliders and **Lock move** as a keyboard alternative.
+- **Ice Bump**: a 3D rink seen from behind your own penguin, with ice floes and igloos in the background. Pull back like a slingshot (drag away from where you want to go) and release to lock in your direction and power. Every 15 seconds the host resolves all launches together; players who did not lock a move stay still. Penguins flap their wings faster the closer they are to the edge. The rink shrinks after each slide and the last penguin standing wins. Use the sliders and **Lock move** as a keyboard alternative.
 - **Hex Hops**: hop across a shared field of falling hexes. Trapped penguins are eliminated; the last standing wins.
 - **Sleigh Sort**: plan gift deliveries and build matching-color streaks to earn points.
 
