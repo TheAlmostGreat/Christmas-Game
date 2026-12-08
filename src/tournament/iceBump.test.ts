@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { wingFlapsPerSecond } from './iceArena';
+import { aimToWorld, limitAim, pullToAim, wingFlapsPerSecond } from './iceMath';
 import { AIM_MS, iceBump, iceState, SLIDE_MS } from './iceBump';
 import { PREVIEW_PLAYER_ID, playPreview, startPreview, tickPreview } from './preview';
 
@@ -14,6 +14,22 @@ describe('simultaneous penguin slides', () => {
         expect(edge).toBeGreaterThan(halfway);
         expect(wingFlapsPerSecond(6, 8, 5)).toBe(edge);
         expect(wingFlapsPerSecond(3, 4, 10)).toBeLessThan(wingFlapsPerSecond(3, 4, 6));
+    });
+
+    it('launches opposite to the drag, relative to the camera', () => {
+        const near = (actual: { x: number; z: number }, x: number, z: number): void => {
+            expect(actual.x).toBeCloseTo(x); expect(actual.z).toBeCloseTo(z);
+        };
+        near(pullToAim(0, 50), 0, .5);
+        near(pullToAim(-100, 0), 1, 0);
+        near(pullToAim(300, -400), -.6, -.8);
+        near(pullToAim(0, 0), 0, 0);
+        near(limitAim({ x: 1, z: 1 }), Math.SQRT1_2, Math.SQRT1_2);
+        // Camera looks toward -z, so forward is -z and right is +x.
+        near(aimToWorld({ x: 0, z: -1 }, { x: 0, z: 1 }), 0, -1);
+        near(aimToWorld({ x: 0, z: -1 }, { x: 1, z: 0 }), 1, 0);
+        // Camera looks toward +x, so right is +z.
+        near(aimToWorld({ x: 1, z: 0 }, { x: 1, z: 0 }), 0, 1);
     });
 
     it('locks each valid move only once and waits for the host deadline', () => {

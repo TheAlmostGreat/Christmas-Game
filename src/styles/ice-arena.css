@@ -1,10 +1,14 @@
 .ice-arena { max-width: 600px; margin: auto; }
 .app:has(.ice-arena) .header { display: none; }
 .ice-status { display: flex; justify-content: space-between; gap: .5rem; border: 3px solid var(--ink); border-radius: 12px; padding: .75rem; background: var(--night); color: var(--snow); }
-.ice-stage { position: relative; width: 100%; aspect-ratio: 1 / 1; border: 3px solid var(--ink); border-radius: 12px; overflow: hidden; background: var(--night); touch-action: none; }
+.ice-stage { position: relative; width: 100%; aspect-ratio: 4 / 5; max-height: 70vh; border: 3px solid var(--ink); border-radius: 12px; overflow: hidden; background: var(--night); touch-action: none; }
 .ice-stage canvas { display: block; width: 100%; height: 100%; }
 .ice-drag-label { position: absolute; bottom: .75rem; left: 50%; transform: translateX(-50%); padding: .4rem .8rem; border: 2px solid var(--ink); border-radius: 12px; background: var(--gold); color: var(--ink); font-weight: 600; white-space: nowrap; pointer-events: none; }
-.ice-aim { position: absolute; left: 50%; top: 50%; height: 6px; border-radius: 6px; background: var(--gold); transform-origin: left center; pointer-events: none; }
+.ice-sling { position: absolute; left: 50%; top: 50%; width: 0; height: 0; pointer-events: none; }
+.ice-aim, .ice-pull { position: absolute; left: 0; top: 0; height: 6px; border-radius: 6px; transform-origin: left center; pointer-events: none; }
+.ice-aim { background: var(--gold); }
+.ice-pull { background: var(--candy); }
+.ice-pull::after { content: ''; position: absolute; right: -9px; top: -6px; width: 18px; height: 18px; border: 3px solid var(--ink); border-radius: 50%; background: var(--candy); }
 .ice-aim::after { content: ''; position: absolute; right: -2px; top: -6px; border-left: 14px solid var(--gold); border-top: 9px solid transparent; border-bottom: 9px solid transparent; }
 .ice-roster { display: flex; flex-wrap: wrap; gap: .5rem 1rem; margin-top: .75rem; overflow-wrap: anywhere; }
 .ice-roster span { display: inline-flex; align-items: center; gap: .35rem; }
