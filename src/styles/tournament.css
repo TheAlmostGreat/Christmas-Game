@@ -28,7 +28,7 @@ h3 { font-size: 1.25rem; }
 p { line-height: 1.55; }
 .eyebrow { font-size: .875rem; font-weight: 600; letter-spacing: .08em; }
 .landing-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); align-items: start; gap: 1rem; }
-.card { background: var(--cream); border: 3px solid var(--ink); border-radius: 12px; padding: clamp(1.2rem, 3vw, 2rem); box-shadow: 0 4px 8px #1a142340; }
+.card { background: var(--cream); border: 3px solid var(--ink); border-radius: 12px; padding: clamp(1.2rem, 3vw, 2rem); box-shadow: 0 4px 8px #1a142340; overflow-wrap: anywhere; }
 .try-card { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; gap: 1rem; background: var(--ice); }
 .try-card h2 { margin: .6rem 0 .25rem; }
 .try-card p { margin: 0; }
@@ -73,6 +73,20 @@ legend { font-weight: 600; }
 .score-editor { display: flex; gap: .4rem; width: min(180px, 50%); }
 .score-editor input { width: 100%; }
 .notice { padding: 1rem; margin-bottom: 1rem; border-radius: .5rem; }
+.party-prompt { border: 3px solid var(--ink); border-radius: 12px; background: var(--ice); padding: 1rem; text-align: center; font-size: 1.15rem; }
+.party-choices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; margin-top: 1rem; }
+.party-choice { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .4rem; min-height: 100px; background: var(--cream); color: var(--ink); }
+.party-choice:hover { background: var(--snow); }
+.party-icon { width: 64px; height: 64px; }
+.snow-path { display: flex; flex-wrap: wrap; gap: .5rem; margin: 1rem 0; }
+.snow-path > div { display: grid; justify-items: center; gap: .25rem; font-size: .875rem; }
+.snowflake, .lantern { display: grid; place-items: center; width: 56px; height: 56px; border: 3px solid var(--ink); color: var(--ink); font-size: 2rem; line-height: 1; }
+.snowflake { border-radius: 50%; }
+.lantern { border-radius: 12px; }
+.snowflake-candy, .lantern-candy { background: var(--candy); color: var(--snow); }
+.snowflake-pine, .lantern-pine { background: var(--pine); color: var(--snow); }
+.snowflake-gold, .lantern-gold { background: var(--gold); }
+.snowflake-ice, .lantern-ice { background: var(--ice); }
 .error { color: #74212a; background: #fbe4e3; border: 1px solid #e9b9b6; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
 footer { color: var(--snow); text-align: center; font-size: .875rem; padding: 3rem 0 1rem; }

@@ -3,6 +3,7 @@ import { getGame } from './games';
 import type { Round } from './types';
 
 export const PREVIEW_PLAYER_ID = 'local-preview-player';
+export const PREVIEW_BOT_IDS = ['preview-bot-1', 'preview-bot-2', 'preview-bot-3'];
 
 export interface PreviewState {
     round: Round | null;
@@ -12,20 +13,48 @@ export interface PreviewState {
 const initialState: PreviewState = { round: null, score: 0 };
 
 export function startPreview(gameId: string): PreviewState {
-    return { round: getGame(gameId).createRound([PREVIEW_PLAYER_ID]), score: 0 };
+    const game = getGame(gameId);
+    if (game.playerCount !== undefined && (game.playerCount > PREVIEW_BOT_IDS.length + 1
+        || (game.playerCount > 1 && !game.previewBotAction))) throw new Error('This game cannot be tested locally without enough computer players.');
+    const playerIds = game.playerCount ? [PREVIEW_PLAYER_ID, ...PREVIEW_BOT_IDS.slice(0, game.playerCount - 1)] : [PREVIEW_PLAYER_ID];
+    return advanceBots({ round: (game.createPreviewRound ?? game.createRound)(playerIds), score: 0 });
 }
 
-export function playPreview(state: PreviewState, action: unknown): PreviewState {
+function applyAction(state: PreviewState, playerId: string, action: unknown): PreviewState {
     if (!state.round) return state;
-    const result = getGame(state.round.gameId).play(state.round, PREVIEW_PLAYER_ID, action);
+    const result = getGame(state.round.gameId).play(state.round, playerId, action);
     if (!result) return state;
-    const score = state.score + result.points;
+    const score = state.score + (playerId === PREVIEW_PLAYER_ID ? result.points : 0) + (result.awards?.[PREVIEW_PLAYER_ID] ?? 0);
     if (!Number.isSafeInteger(result.points) || !Number.isSafeInteger(score)) {
         throw new Error('The game produced an invalid score.');
     }
     return { round: result.round, score };
 }
 
+function advanceBots(state: PreviewState): PreviewState {
+    let next = state;
+    for (let moves = 0; moves < 100; moves++) {
+        if (!next.round) return next;
+        const game = getGame(next.round.gameId);
+        let moved = false;
+        for (const id of PREVIEW_BOT_IDS) {
+            const action = game.previewBotAction?.(next.round, id);
+            if (action === null || action === undefined) continue;
+            const updated = applyAction(next, id, action);
+            if (updated === next) throw new Error('The preview bot made an invalid move.');
+            next = updated;
+            moved = true;
+            break;
+        }
+        if (!moved) return next;
+    }
+    throw new Error('The preview bots made too many moves.');
+}
+
+export function playPreview(state: PreviewState, action: unknown): PreviewState {
+    const next = applyAction(state, PREVIEW_PLAYER_ID, action);
+    return next === state ? state : advanceBots(next);
+}
 export const previewSlice = createSlice({
     name: 'preview',
     initialState,

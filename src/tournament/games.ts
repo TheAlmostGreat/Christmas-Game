@@ -1,9 +1,15 @@
 import type { GamePlugin } from './types';
 import { holidayQuiz } from './quiz';
 import { game2048 } from './game2048';
+import { snowflakeSteps } from './snowflakeSteps';
+import { presentRelay } from './presentRelay';
+import { lanternLookout } from './lanternLookout';
+import { iceBump } from './iceBump';
+import { hexHops } from './hexHops';
+import { sleighSort } from './sleighSort';
 
 /** Register new games here. Game-specific assets, rendering, and scoring belong in their plugin. */
-export const games: readonly GamePlugin[] = [holidayQuiz, game2048];
+export const games: readonly GamePlugin[] = [holidayQuiz, game2048, snowflakeSteps, presentRelay, lanternLookout, iceBump, hexHops, sleighSort];
 
 export function randomGame(excludeId?: string): GamePlugin {
     if (games.length === 0) throw new Error('No games are registered.');

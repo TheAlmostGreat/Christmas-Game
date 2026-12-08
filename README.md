@@ -2,9 +2,21 @@
 
 A browser-only tournament app with host-owned scores. The host opens a lobby and shares its code. Players join using a display name and character avatar; their browser remembers both and creates a persistent random UUID. The two Julia placeholders are identified as Julia 1 and Julia 2. Character art will be added later. The host randomly picks a registered game, starts and ends each game, and can edit scores between games.
 
-The included games are Holiday Quiz and 2048. In 2048, each player gets a separate board: use the arrow keys, the on-screen arrows, or swipe the board. Merge equal tiles to score their combined value; after reaching 2048 you can keep playing. The host ends the game when everyone is ready. Different games award points according to their own rules; the total is cumulative.
+The included games include Holiday Quiz and 2048. In 2048, each player gets a separate board: use the arrow keys, the on-screen arrows, or swipe the board. Merge equal tiles to score their combined value; after reaching 2048 you can keep playing. The host ends the game when everyone is ready. Different games award points according to their own rules; the total is cumulative.
 
-To try any registered game without a lobby server, open the app and choose **Try games**. Select a game to play locally, restart it, or choose another. Test scores are temporary and never modify the saved tournament scoreboard.
+The original party games take inspiration from the color-platform, cooperation and one-versus-three ideas in [Digital Trends' selection of Mario Party minigames](https://www.digitaltrends.com/gaming/best-mario-party-mini-games/):
+
+- **Snowflake Steps**: memorize and repeat a five-color path; earn one point for each correct step.
+- **Present Relay (2v2)**: two pairs alternate turns packing presents. The winning team earns five points each; a tie earns two each.
+- **Lantern Lookout (1v3)**: a lookout chooses a lantern color while travelers try to avoid it. After four rounds the lookout wins if everyone is caught; otherwise all three travelers win. Each winner earns five points.
+
+- **Ice Bump**: aim and set power to slide penguins off a shared, shrinking rink. The last penguin standing wins.
+- **Hex Hops**: hop across a shared field of falling hexes. Trapped penguins are eliminated; the last standing wins.
+- **Sleigh Sort**: plan gift deliveries and build matching-color streaks to earn points.
+
+Present Relay, Lantern Lookout, Ice Bump, and Hex Hops require exactly four connected players. Teams, roles, and turn order are assigned randomly when the host starts a game. Players joining after one of these games starts wait for the next game. If the selected game needs a different player count, use **Shuffle game**. If a participant disconnects, they can rejoin with their original browser identity; otherwise the host can end the round.
+
+To try any registered game without a lobby server, open the app and choose **Try games**. Select a game to play locally, restart it, or choose another. Four-player game previews fill the other seats with computer players. Test scores are temporary and never modify the saved tournament scoreboard. The selection covers are temporary code-drawn art, not approved generated assets.
 
 ## Run locally
 
@@ -52,11 +64,11 @@ Lobby codes grant access to a casual party room; they are not user authenticatio
 
 ## Add a game
 
-Implement `GamePlugin` from `src/tournament/types.ts` and register it in `src/tournament/games.ts`. A plugin creates a serializable round, adds players who join during a round, validates and applies player actions on the host, returns the points to add to the tournament score, and supplies its player-facing React component. Keep game-specific art and assets with the plugin. State and actions travel over an ordered WebRTC data channel; never trust a player to submit their own score.
+Implement `GamePlugin` from `src/tournament/types.ts` and register it in `src/tournament/games.ts`. A plugin creates a serializable round, adds or handles players who join during a round, validates and applies player actions on the host, returns points for the actor and optionally awards for other players, and supplies its player-facing React component. Keep game-specific art and assets with the plugin. State and actions travel over an ordered WebRTC data channel; never trust a player to submit their own score. Round state is broadcast to players, so it must not contain secrets.
 
 Player-facing game components receive the lobby player, including the selected `avatarId`, when available. The ID is stable across reconnects; restored scores created before avatars were introduced may have a null avatar until the player joins again.
 
-Registered games automatically appear in local test mode. The test mode uses the plugin's normal round creation, player view, and action/scoring logic with one local player; games should support a single player if they are to be playable there.
+Registered games automatically appear in local test mode. The test mode uses the plugin's normal round creation, player view, and action/scoring logic. Games declaring a fixed `playerCount` must also provide `previewBotAction` so the local player can test with computer opponents.
 
 Follow the [shared art style guide](docs/art/style-guide.md) for future home page and game visuals.
 

@@ -2,7 +2,8 @@ import { useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import { store, type RootState } from '@/store/store';
 import { games, getGame } from '@/tournament/games';
-import { clearPreview, playPreview, PREVIEW_PLAYER_ID, setPreview, startPreview } from '@/tournament/preview';
+import { clearPreview, playPreview, PREVIEW_BOT_IDS, PREVIEW_PLAYER_ID, setPreview, startPreview } from '@/tournament/preview';
+import GamePoster from './GamePoster';
 
 export default function GamePreview({ onExit }: { onExit: () => void }): React.ReactNode {
     const dispatch = useDispatch();
@@ -10,6 +11,10 @@ export default function GamePreview({ onExit }: { onExit: () => void }): React.R
     const [error, setError] = useState('');
     const game = preview.round ? getGame(preview.round.gameId) : null;
     const PlayerView = game?.PlayerView;
+    const previewPlayers = [
+        { id: PREVIEW_PLAYER_ID, name: 'You', avatarId: null, connected: true, score: preview.score },
+        ...PREVIEW_BOT_IDS.map((id, index) => ({ id, name: `Computer ${index + 1}`, avatarId: null, connected: true, score: 0 }))
+    ];
 
     function start(gameId: string): void {
         try {
@@ -38,15 +43,19 @@ export default function GamePreview({ onExit }: { onExit: () => void }): React.R
         <span className="badge green">LOCAL TEST MODE</span>
         <h2>{game ? game.name : 'Try a game'}</h2>
         <p>Play on this device without a lobby. Test scores are temporary and do not affect tournament scores.</p>
+        {game?.playerCount && <p>Computer players fill the other seats for this local test.</p>}
         {error && <div className="notice error" role="alert">{error}</div>}
         {!game ? (
-            <div className="game-actions">
-                {games.map((item) => <button key={item.id} onClick={() => { start(item.id); }}>{item.name}</button>)}
+            <div className="game-poster-grid">
+                {games.map((item) => <button className="game-poster-button" key={item.id} onClick={() => { start(item.id); }}>
+                    <GamePoster gameId={item.id} name={item.name} mode={item.mode ?? 'Free-for-all'} />
+                </button>)}
                 {games.length === 0 && <p>No games are registered yet.</p>}
             </div>
         ) : preview.round && PlayerView && <>
+            <p><strong>{game.mode ?? 'Free-for-all'}</strong></p>
             <p aria-live="polite"><strong>Test score: {preview.score}</strong></p>
-            <PlayerView round={preview.round} playerId={PREVIEW_PLAYER_ID} send={send} preview />
+            <PlayerView key={preview.round.id} round={preview.round} playerId={PREVIEW_PLAYER_ID} players={previewPlayers} send={send} preview />
             <div className="game-actions preview-actions">
                 <button className="secondary" onClick={() => { start(game.id); }}>Restart game</button>
                 <button className="secondary" onClick={() => { dispatch(clearPreview()); }}>Choose another game</button>

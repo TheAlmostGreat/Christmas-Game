@@ -27,14 +27,19 @@ export interface PlayerGameProps {
     send: (action: unknown) => void;
     preview?: boolean;
     player?: Player;
+    players?: readonly Player[];
 }
 
 export interface GamePlugin {
     id: string;
     name: string;
+    mode?: '2v2' | '1v3';
+    playerCount?: number;
     createRound: (playerIds: string[]) => Round;
+    createPreviewRound?: (playerIds: string[]) => Round;
     addPlayer: (round: Round, playerId: string) => Round;
-    play: (round: Round, playerId: string, action: unknown) => { round: Round; points: number } | null;
+    play: (round: Round, playerId: string, action: unknown) => { round: Round; points: number; awards?: Record<string, number> } | null;
+    previewBotAction?: (round: Round, playerId: string) => unknown;
     PlayerView: ComponentType<PlayerGameProps>;
 }
 
