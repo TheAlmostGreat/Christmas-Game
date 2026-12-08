@@ -1,0 +1,15 @@
+.ice-arena { max-width: 600px; margin: auto; }
+.app:has(.ice-arena) .header { display: none; }
+.ice-status { display: flex; justify-content: space-between; gap: .5rem; border: 3px solid var(--ink); border-radius: 12px; padding: .75rem; background: var(--night); color: var(--snow); }
+.ice-stage { position: relative; width: 100%; aspect-ratio: 1 / 1; border: 3px solid var(--ink); border-radius: 12px; overflow: hidden; background: var(--night); touch-action: none; }
+.ice-stage canvas { display: block; width: 100%; height: 100%; }
+.ice-drag-label { position: absolute; bottom: .75rem; left: 50%; transform: translateX(-50%); padding: .4rem .8rem; border: 2px solid var(--ink); border-radius: 12px; background: var(--gold); color: var(--ink); font-weight: 600; white-space: nowrap; pointer-events: none; }
+.ice-aim { position: absolute; left: 50%; top: 50%; height: 6px; border-radius: 6px; background: var(--gold); transform-origin: left center; pointer-events: none; }
+.ice-aim::after { content: ''; position: absolute; right: -2px; top: -6px; border-left: 14px solid var(--gold); border-top: 9px solid transparent; border-bottom: 9px solid transparent; }
+.ice-roster { display: flex; flex-wrap: wrap; gap: .5rem 1rem; margin-top: .75rem; overflow-wrap: anywhere; }
+.ice-roster span { display: inline-flex; align-items: center; gap: .35rem; }
+.ice-roster i { flex: 0 0 16px; height: 16px; border: 2px solid var(--ink); border-radius: 50%; }
+.ice-keyboard { display: grid; gap: .5rem; margin-top: .75rem; }
+.ice-keyboard p { margin: 0; }
+.ice-keyboard label { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+.ice-keyboard input { width: 60%; min-height: 48px; }

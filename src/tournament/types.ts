@@ -28,6 +28,7 @@ export interface PlayerGameProps {
     preview?: boolean;
     player?: Player;
     players?: readonly Player[];
+    hostClockOffset?: number;
 }
 
 export interface GamePlugin {
@@ -39,6 +40,7 @@ export interface GamePlugin {
     createPreviewRound?: (playerIds: string[]) => Round;
     addPlayer: (round: Round, playerId: string) => Round;
     play: (round: Round, playerId: string, action: unknown) => { round: Round; points: number; awards?: Record<string, number> } | null;
+    tick?: (round: Round, now: number) => { round: Round; awards?: Record<string, number> } | null;
     previewBotAction?: (round: Round, playerId: string) => unknown;
     PlayerView: ComponentType<PlayerGameProps>;
 }

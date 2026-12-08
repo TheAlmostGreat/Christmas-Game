@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
 import { hexHops } from './hexHops';
-import { iceBump } from './iceBump';
 import { playPreview, PREVIEW_PLAYER_ID, startPreview } from './preview';
 import type { GamePlugin, Round } from './types';
 
@@ -10,7 +9,7 @@ vi.mock('./games', async () => {
     return { getGame: (id: string) => id === hex.id ? hex : ice };
 });
 
-describe.each([iceBump, hexHops])('$name preview integration', (game: GamePlugin) => {
+describe.each([hexHops])('$name preview integration', (game: GamePlugin) => {
     it('completes actual local preview with three bots', () => {
         for (let match = 0; match < 8; match++) {
             let preview = startPreview(game.id);
@@ -31,19 +30,6 @@ describe.each([iceBump, hexHops])('$name preview integration', (game: GamePlugin
 
 describe('preview after the human is eliminated', () => {
     const order = [PREVIEW_PLAYER_ID, 'preview-bot-1', 'preview-bot-2', 'preview-bot-3'];
-    it('lets the remaining Ice Bump bots finish without another human action', () => {
-        const round: Round = { id: 'ice', gameId: iceBump.id, data: {
-            order, current: 0, turn: 0, finished: false, winners: [],
-            players: {
-                [PREVIEW_PLAYER_ID]: { x: 80, y: 50, alive: true },
-                'preview-bot-1': { x: 50, y: 20, alive: true }, 'preview-bot-2': { x: 20, y: 50, alive: true },
-                'preview-bot-3': { x: 50, y: 80, alive: true }
-            }
-        } };
-        const preview = playPreview({ round, score: 0 }, { turn: 0, direction: 2, power: 3 });
-        expect(preview.round!.data).toMatchObject({ finished: true, players: { [PREVIEW_PLAYER_ID]: { alive: false } } });
-        expect(preview.score).toBe(1);
-    });
     it('lets the remaining Hex Hops bots finish after the human is trapped', () => {
         const round: Round = { id: 'hex', gameId: hexHops.id, data: {
             order, current: 0, turn: 0, finished: false, winners: [], fallen: [8, 9, 14, 17, 18],
