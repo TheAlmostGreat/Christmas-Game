@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { getIdentity, loadScores, saveScores } from './storage';
+import { getIdentity, loadScores, saveAvatar, saveScores } from './storage';
 
 const items = new Map<string, string>();
 vi.stubGlobal('localStorage', {
@@ -14,8 +14,22 @@ describe('browser persistence', () => {
         expect(getIdentity().id).toBe(getIdentity().id);
     });
     it('restores scores with all players offline', () => {
-        saveScores([{ id: 'a', name: 'Holly', score: 3, connected: true }]);
-        expect(loadScores()).toEqual([{ id: 'a', name: 'Holly', score: 3, connected: false }]);
+        saveScores([{ id: 'a', name: 'Holly', score: 3, connected: true, avatarId: 'julia-2' }]);
+        expect(loadScores()).toEqual([{ id: 'a', name: 'Holly', score: 3, connected: false, avatarId: 'julia-2' }]);
+    });
+    it('remembers the chosen avatar with the player identity', () => {
+        saveAvatar('julia-1');
+        expect(getIdentity().avatarId).toBe('julia-1');
+    });
+    it('restores scores saved before avatar selection was added', () => {
+        items.set('christmas-game.scores.v1', JSON.stringify([{ id: 'a', name: 'Holly', score: 3 }]));
+        expect(loadScores()).toEqual([{ id: 'a', name: 'Holly', score: 3, connected: false, avatarId: null }]);
+    });
+    it('rejects invalid stored avatars without replacing saved scores', () => {
+        const stored = JSON.stringify([{ id: 'a', name: 'Holly', score: 3, avatarId: 'invalid' }]);
+        items.set('christmas-game.scores.v1', stored);
+        expect(() => loadScores()).toThrow('invalid');
+        expect(items.get('christmas-game.scores.v1')).toBe(stored);
     });
     it('rejects damaged saved scores without replacing them', () => {
         items.set('christmas-game.scores.v1', '{"bad":true}');

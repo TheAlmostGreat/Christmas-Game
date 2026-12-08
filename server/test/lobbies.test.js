@@ -27,11 +27,12 @@ test('host and players exchange signaling without sharing credentials', async ()
   assert.equal(created.status, 201);
   const host = await created.json();
   const joined = await call(`/lobbies/${host.code}/players`, {
-    method: 'POST', body: { playerId: randomUUID(), displayName: '  Holly  ' }
+    method: 'POST', body: { playerId: randomUUID(), displayName: '  Holly  ', avatarId: 'julia-2' }
   });
   const player = await joined.json();
   const join = await (await call(`/lobbies/${host.code}/messages`, { token: host.token })).json();
   assert.equal(join.messages[0].displayName, 'Holly');
+  assert.equal(join.messages[0].avatarId, 'julia-2');
   assert.equal(join.messages[0].from, player.peerId);
   assert.equal(JSON.stringify(join).includes(player.token), false);
 
@@ -58,6 +59,8 @@ test('validates input, CORS, and expires abandoned lobbies', async () => {
   const host = await (await call('/lobbies', { method: 'POST', origin: 'https://party.example' })).json();
   const invalid = await call(`/lobbies/${host.code}/players`, { method: 'POST', body: { playerId: 'bad', displayName: 'X' } });
   assert.equal(invalid.status, 400);
+  const invalidAvatar = await call(`/lobbies/${host.code}/players`, { method: 'POST', body: { playerId: randomUUID(), displayName: 'X', avatarId: '../invalid' } });
+  assert.equal(invalidAvatar.status, 400);
   const preflight = await call('/lobbies', { method: 'OPTIONS', origin: 'https://party.example' });
   assert.equal(preflight.status, 204);
   assert.equal(preflight.headers.get('access-control-allow-origin'), 'https://party.example');

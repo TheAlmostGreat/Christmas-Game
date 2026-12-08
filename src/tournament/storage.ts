@@ -1,10 +1,12 @@
 import type { Player } from './types';
+import { isAvatarId, type AvatarId } from './avatars';
 
 const ID_KEY = 'christmas-game.player-id';
 const NAME_KEY = 'christmas-game.display-name';
+const AVATAR_KEY = 'christmas-game.avatar-id';
 const SCORES_KEY = 'christmas-game.scores.v1';
 
-export function getIdentity(): { id: string; name: string } {
+export function getIdentity(): { id: string; name: string; avatarId: AvatarId | null } {
     // Older or insecure browser contexts may lack this API despite the DOM types.
     // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
     if (!globalThis.crypto?.randomUUID) throw new Error('A secure connection (HTTPS or localhost) is required to create a player ID.');
@@ -13,11 +15,17 @@ export function getIdentity(): { id: string; name: string } {
         id = crypto.randomUUID();
         localStorage.setItem(ID_KEY, id);
     }
-    return { id, name: localStorage.getItem(NAME_KEY) ?? '' };
+    const avatarId = localStorage.getItem(AVATAR_KEY);
+    if (avatarId !== null && !isAvatarId(avatarId)) throw new Error('The saved avatar is invalid.');
+    return { id, name: localStorage.getItem(NAME_KEY) ?? '', avatarId };
 }
 
 export function saveName(name: string): void {
     localStorage.setItem(NAME_KEY, name);
+}
+
+export function saveAvatar(avatarId: AvatarId): void {
+    localStorage.setItem(AVATAR_KEY, avatarId);
 }
 
 export function loadScores(): Player[] | null {
@@ -28,12 +36,13 @@ export function loadScores(): Player[] | null {
         typeof player === 'object' && player !== null &&
         typeof (player as Player).id === 'string' &&
         typeof (player as Player).name === 'string' &&
-        Number.isSafeInteger((player as Player).score))) {
+        Number.isSafeInteger((player as Player).score) &&
+        (!('avatarId' in player) || player.avatarId === null || isAvatarId(player.avatarId)))) {
         throw new Error('Saved scores are invalid. They have not been overwritten.');
     }
-    return value.map((player: Player) => ({ id: player.id, name: player.name, score: player.score, connected: false }));
+    return value.map((player: Player) => ({ id: player.id, name: player.name, score: player.score, avatarId: player.avatarId ?? null, connected: false }));
 }
 
 export function saveScores(players: Player[]): void {
-    localStorage.setItem(SCORES_KEY, JSON.stringify(players.map(({ id, name, score }) => ({ id, name, score }))));
+    localStorage.setItem(SCORES_KEY, JSON.stringify(players.map(({ id, name, score, avatarId }) => ({ id, name, score, avatarId }))));
 }

@@ -26,12 +26,12 @@ jobs:
           node-version: 26.14.0
           cache: npm
           cache-dependency-path: server/package-lock.json
-      - name: Install server dependencies
-        run: npm ci
+      - name: Install production dependencies
+        run: npm ci --omit=dev
       - name: Test server
         run: npm test
       - name: Create deployment ZIP
-        run: zip -r "$RUNNER_TEMP/christmas-game-lobby-server.zip" package.json package-lock.json src/
+        run: zip -q -r "$RUNNER_TEMP/christmas-game-lobby-server.zip" package.json package-lock.json src/ node_modules/
       - name: Upload deployment ZIP
         uses: actions/upload-artifact@v7
         with:

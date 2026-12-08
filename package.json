@@ -49,6 +49,8 @@
         }
     },
     "dependencies": {
+        "@fontsource/fredoka": "5.3.1",
+        "@fontsource/luckiest-guy": "5.3.1",
         "@fluentui/react-components": "~9.75.3",
         "@fluentui/react-icons": "~2.0.347",
         "@react-router/node": "~8.5.3",
