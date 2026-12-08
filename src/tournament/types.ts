@@ -1,8 +1,12 @@
+import type { ComponentType } from 'react';
+import type { AvatarId } from './avatars';
+
 export interface Player {
     id: string;
     name: string;
     score: number;
     connected: boolean;
+    avatarId: AvatarId | null;
 }
 
 export interface Round {
@@ -21,6 +25,8 @@ export interface PlayerGameProps {
     round: Round;
     playerId: string;
     send: (action: unknown) => void;
+    preview?: boolean;
+    player?: Player;
 }
 
 export interface GamePlugin {
@@ -31,5 +37,4 @@ export interface GamePlugin {
     play: (round: Round, playerId: string, action: unknown) => { round: Round; points: number } | null;
     PlayerView: ComponentType<PlayerGameProps>;
 }
-import type { ComponentType } from 'react';
 

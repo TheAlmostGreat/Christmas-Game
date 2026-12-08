@@ -97,15 +97,16 @@ export function createApp({ allowedOrigins = [], now = Date.now } = {}) {
   });
 
   app.post('/api/lobbies/:code/players', getLobby, (req, res) => {
-    const { playerId, displayName } = req.body ?? {};
+    const { playerId, displayName, avatarId } = req.body ?? {};
     if (typeof playerId !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(playerId)
-      || typeof displayName !== 'string' || !displayName.trim() || displayName.trim().length > 40) {
-      return res.status(400).json({ error: 'A valid player ID and display name are required.' });
+      || typeof displayName !== 'string' || !displayName.trim() || displayName.trim().length > 40
+      || (avatarId !== undefined && (typeof avatarId !== 'string' || !/^[a-z0-9-]{1,32}$/.test(avatarId)))) {
+      return res.status(400).json({ error: 'A valid player ID, display name and avatar are required.' });
     }
     const lobby = req.lobby;
     if (lobby.players.size >= MAX_PLAYERS) return res.status(429).json({ error: 'This lobby is full.' });
     const id = randomUUID();
-    const join = { from: id, type: 'join', playerId, displayName: displayName.trim() };
+    const join = { from: id, type: 'join', playerId, displayName: displayName.trim(), ...(avatarId !== undefined && { avatarId }) };
     if (!mailboxFits(lobby.hostMessages, join, lobby.players.size + 1)) {
       return res.status(429).json({ error: 'Host is busy. Try again.' });
     }

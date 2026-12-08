@@ -1,12 +1,14 @@
+import type { AvatarId } from './avatars';
+
 interface Description { type: 'offer' | 'answer'; sdp: string }
 type SignalMessage =
-    | { type: 'join'; from: string; playerId: string; displayName: string }
+    | { type: 'join'; from: string; playerId: string; displayName: string; avatarId?: string }
     | { type: 'signal'; from: string; description: Description }
     | { type: 'leave'; from: string }
     | { type: 'error'; from: string; error: string };
 
 interface Callbacks {
-    onOpen: (peerId: string, playerId?: string, displayName?: string) => void;
+    onOpen: (peerId: string, playerId?: string, displayName?: string, avatarId?: string) => void;
     onClose: (peerId: string) => void;
     onData: (peerId: string, data: unknown) => void;
     onError: (message: string) => void;
@@ -99,10 +101,10 @@ export class LobbyConnection {
         return lobby;
     }
 
-    static async join(code: string, playerId: string, displayName: string, callbacks: Callbacks): Promise<LobbyConnection> {
+    static async join(code: string, playerId: string, displayName: string, avatarId: AvatarId, callbacks: Callbacks): Promise<LobbyConnection> {
         iceServers();
         const result = await request<{ peerId: string; token: string }>(`/api/lobbies/${encodeURIComponent(code)}/players`, {
-            method: 'POST', body: JSON.stringify({ playerId, displayName })
+            method: 'POST', body: JSON.stringify({ playerId, displayName, avatarId })
         });
         const lobby = new LobbyConnection(code, result.token, 'player', result.peerId, callbacks);
         lobby.joinTimeout = window.setTimeout(() => {
@@ -143,7 +145,7 @@ export class LobbyConnection {
         this.removePeer(id, false);
     }
 
-    private makePeer(id: string, playerId?: string, displayName?: string): Peer {
+    private makePeer(id: string, playerId?: string, displayName?: string, avatarId?: string): Peer {
         const connection = new RTCPeerConnection({ iceServers: iceServers() });
         const peer: Peer = { connection };
         this.peers.set(id, peer);
@@ -153,7 +155,7 @@ export class LobbyConnection {
             channel.onopen = () => {
                 if (peer.timeout !== undefined) clearTimeout(peer.timeout);
                 if (this.joinTimeout !== undefined) clearTimeout(this.joinTimeout);
-                this.callbacks.onOpen(id, playerId, displayName);
+                this.callbacks.onOpen(id, playerId, displayName, avatarId);
             };
             channel.onmessage = (event: MessageEvent<unknown>) => {
                 try {
@@ -197,7 +199,7 @@ export class LobbyConnection {
             this.removePeer('host');
             if (!hadPeer) this.callbacks.onClose('host');
         } else if (message.type === 'join' && this.role === 'host') {
-            const peer = this.makePeer(message.from, message.playerId, message.displayName);
+            const peer = this.makePeer(message.from, message.playerId, message.displayName, message.avatarId);
             await peer.connection.setLocalDescription(await peer.connection.createOffer());
             const description = await localDescription(peer.connection);
             await this.signal(message.from, description);

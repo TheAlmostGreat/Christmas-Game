@@ -4,8 +4,11 @@ import type { RootState } from '@/store/store';
 import { games, getGame, randomGame } from '@/tournament/games';
 import { LobbyConnection } from '@/tournament/network';
 import { clearLobby, setError, setLobby, setStatus, setTournament } from '@/tournament/slice';
-import { getIdentity, loadScores, saveName, saveScores } from '@/tournament/storage';
+import { getIdentity, loadScores, saveAvatar, saveName, saveScores } from '@/tournament/storage';
 import type { Player, Tournament } from '@/tournament/types';
+import GamePreview from '@/components/GamePreview';
+import HomeArtwork from '@/components/HomeArtwork';
+import { avatarName, avatars, isAvatarId, type AvatarId } from '@/tournament/avatars';
 
 function message(error: unknown): string {
     return error instanceof Error ? error.message : 'Something went wrong.';
@@ -29,12 +32,14 @@ function ScoreEditor({ player, onSave }: { player: Player; onSave: (id: string, 
 export default function Home(): React.ReactNode {
     const dispatch = useDispatch();
     const lobby = useSelector((state: RootState) => state.lobby);
-    const [identity, setIdentity] = useState<{ id: string; name: string } | null>(null);
+    const [identity, setIdentity] = useState<{ id: string; name: string; avatarId: AvatarId | null } | null>(null);
     const [name, setName] = useState('');
+    const [avatarId, setAvatarId] = useState<AvatarId | null>(null);
     const [code, setCode] = useState('');
     const [saved, setSaved] = useState<Player[] | null>(null);
     const [restore, setRestore] = useState(true);
     const [busy, setBusy] = useState(false);
+    const [previewOpen, setPreviewOpen] = useState(false);
     const session = useRef<LobbyConnection | null>(null);
     const tournament = useRef<Tournament | null>(null);
     const peers = useRef(new Map<string, string>());
@@ -46,6 +51,7 @@ export default function Home(): React.ReactNode {
             // eslint-disable-next-line react-hooks/set-state-in-effect
             setIdentity(current);
             setName(current.name);
+            setAvatarId(current.avatarId);
             setSaved(loadScores());
         } catch (error) {
             setIdentity(null);
@@ -68,12 +74,17 @@ export default function Home(): React.ReactNode {
 
     function callbacks(role: 'host' | 'player') {
         return {
-            onOpen: (peerId: string, playerId?: string, displayName?: string): void => {
+            onOpen: (peerId: string, playerId?: string, displayName?: string, selectedAvatar?: string): void => {
                 if (role === 'player') {
                     dispatch(setStatus('Connected to the host.'));
                     return;
                 }
                 if (!playerId || !displayName || !tournament.current) return;
+                if (selectedAvatar !== undefined && !isAvatarId(selectedAvatar)) {
+                    session.current?.disconnect(peerId);
+                    dispatch(setError(`${displayName} selected an unknown avatar.`));
+                    return;
+                }
                 if ([...peers.current.values()].includes(playerId)) {
                     session.current?.disconnect(peerId);
                     dispatch(setError(`${displayName} is already connected on another tab or device.`));
@@ -83,8 +94,8 @@ export default function Home(): React.ReactNode {
                 const current = tournament.current;
                 const existing = current.players.find((player) => player.id === playerId);
                 const players = existing
-                    ? current.players.map((player) => player.id === playerId ? { ...player, name: displayName, connected: true } : player)
-                    : [...current.players, { id: playerId, name: displayName, score: 0, connected: true }];
+                    ? current.players.map((player) => player.id === playerId ? { ...player, name: displayName, avatarId: selectedAvatar ?? player.avatarId, connected: true } : player)
+                    : [...current.players, { id: playerId, name: displayName, avatarId: selectedAvatar ?? null, score: 0, connected: true }];
                 try {
                     const round = current.round ? getGame(current.round.gameId).addPlayer(current.round, playerId) : null;
                     commit({ ...current, players, round });
@@ -156,15 +167,16 @@ export default function Home(): React.ReactNode {
         event.preventDefault();
         const cleanName = name.trim();
         const cleanCode = code.trim().toUpperCase();
-        if (!identity || !cleanName || cleanName.length > 40 || !/^[A-Z2-9]{8}$/.test(cleanCode)) {
-            dispatch(setError('Enter your name and the eight-character lobby code.'));
+        if (!identity || !cleanName || cleanName.length > 40 || !/^[A-Z2-9]{8}$/.test(cleanCode) || !avatarId) {
+            dispatch(setError('Enter your name, choose an avatar, and enter the eight-character lobby code.'));
             return;
         }
         setBusy(true);
         dispatch(setError(''));
         try {
             saveName(cleanName);
-            const connection = await LobbyConnection.join(cleanCode, identity.id, cleanName, callbacks('player'));
+            saveAvatar(avatarId);
+            const connection = await LobbyConnection.join(cleanCode, identity.id, cleanName, avatarId, callbacks('player'));
             session.current = connection;
             dispatch(setLobby({ role: 'player', code: cleanCode }));
             dispatch(setStatus('Connecting to the host…'));
@@ -227,13 +239,29 @@ export default function Home(): React.ReactNode {
     const state = lobby.tournament;
     const game = state ? games.find((item) => item.id === state.gameId) : undefined;
     const PlayerView = game?.PlayerView;
+    const localPlayer = state?.players.find((player) => player.id === identity?.id);
     return (
         <main className="app">
-            <header className="header"><p className="eyebrow">A LITTLE FRIENDLY COMPETITION</p><h1>Christmas Game Night</h1><p>Bring your favorite people together, one game at a time.</p></header>
-            {lobby.error && <div className="notice error" role="alert">{lobby.error}</div>}
-            {!lobby.role ? (
+            <header className="header">
+                <div className="header-copy">
+                    <p className="eyebrow">A LITTLE FRIENDLY COMPETITION</p>
+                    <h1>Christmas<br />{' '}Game Night</h1>
+                    <p>Bring your favorite people together, one game at a time.</p>
+                </div>
+                <HomeArtwork />
+            </header>
+            {!previewOpen && lobby.error && <div className="notice error" role="alert">{lobby.error}</div>}
+            {previewOpen ? <GamePreview onExit={() => { setPreviewOpen(false); }} /> : !lobby.role ? (
                 <div className="landing-grid">
-                    <section className="card">
+                    <section className="card try-card">
+                        <div>
+                            <span className="badge green">NO LOBBY NEEDED</span>
+                            <h2>Try a game locally</h2>
+                            <p>Test any registered game on this device without a server or other players.</p>
+                        </div>
+                        <button className="secondary" onClick={() => { setPreviewOpen(true); }}>Try games</button>
+                    </section>
+                    <section className="card host-card">
                         <span className="badge">FOR THE ORGANIZER</span>
                         <h2>Host a game night</h2>
                         <p>Create a lobby, share its code, and keep everyone’s scores on this device.</p>
@@ -244,13 +272,24 @@ export default function Home(): React.ReactNode {
                         <button disabled={busy || !identity} onClick={() => void host()}>Create lobby</button>
                         <p className="hint">Keep the host page open during the party. Scores stay in this browser.</p>
                     </section>
-                    <section className="card">
+                    <section className="card join-card">
                         <span className="badge green">FOR PLAYERS</span>
                         <h2>Join the party</h2>
                         <p>Ask your host for the lobby code, then enter your name.</p>
                         <form onSubmit={(event) => void join(event)} className="join-form">
                             <label htmlFor="name">Your display name</label>
                             <input id="name" autoComplete="nickname" maxLength={40} value={name} onChange={(event) => { setName(event.target.value); }} required />
+                            <fieldset className="avatar-fieldset">
+                                <legend>Choose your character</legend>
+                                <p className="hint">Character art is coming later.</p>
+                                <div className="avatar-gallery">
+                                    {avatars.map((avatar) => <label key={avatar.id} className="avatar-choice">
+                                        <input type="radio" name="avatar" value={avatar.id} checked={avatarId === avatar.id} onChange={() => { setAvatarId(avatar.id); }} required />
+                                        <span className="avatar-placeholder" aria-hidden="true">{avatar.name.charAt(0)}</span>
+                                        <span>{avatar.name}</span>
+                                    </label>)}
+                                </div>
+                            </fieldset>
                             <label htmlFor="code">Lobby code</label>
                             <input id="code" autoCapitalize="characters" autoComplete="off" maxLength={8} value={code} onChange={(event) => { setCode(event.target.value.toUpperCase()); }} required />
                             <button disabled={busy || !identity}>Join lobby</button>
@@ -268,7 +307,7 @@ export default function Home(): React.ReactNode {
                             <span className="badge">{state?.round ? 'GAME IN PROGRESS' : 'UP NEXT'}</span>
                             <h2>{game?.name ?? 'Waiting for the host'}</h2>
                             {state?.round ? <>
-                                {lobby.role === 'player' && PlayerView && identity && <PlayerView round={state.round} playerId={identity.id} send={sendAction} />}
+                                {lobby.role === 'player' && PlayerView && identity && <PlayerView round={state.round} playerId={identity.id} send={sendAction} {...(localPlayer ? { player: localPlayer } : {})} />}
                                 {lobby.role === 'host' && <><p>Players are playing on their devices. End the game when everyone is ready.</p><button onClick={endRound}>End game</button></>}
                             </> : lobby.role === 'host' ? <>
                                 <p>A game is chosen at random from the registered games. Start when everyone is ready.</p>
@@ -281,7 +320,7 @@ export default function Home(): React.ReactNode {
                             {lobby.role === 'host' && <p className="hint">You can edit scores between games.</p>}
                             {!state?.players.length ? <p>Players will appear here when they connect.</p> :
                                 <ol className="leaderboard">{[...state.players].sort((a, b) => b.score - a.score).map((player) =>
-                                    <li key={player.id}><div><strong>{player.name}</strong><span className="hint">{player.connected ? 'Connected' : 'Offline'}</span></div>
+                                    <li key={player.id}><div><strong>{player.name}</strong><span className="hint">{avatarName(player.avatarId)} · {player.connected ? 'Connected' : 'Offline'}</span></div>
                                         {lobby.role === 'host' && !state.round ? <ScoreEditor key={`${player.id}:${player.score}`} player={player} onSave={overrideScore} /> : <strong>{player.score}</strong>}
                                     </li>)}</ol>}
                         </section>

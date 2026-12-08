@@ -22,10 +22,10 @@ function dataFor(round: Round): QuizData {
     return { questionId: data.questionId, question: data.question, choices: data.choices, answered: data.answered };
 }
 
-function QuizView({ round, playerId, send }: PlayerGameProps): React.ReactNode {
+function QuizView({ round, playerId, send, preview = false }: PlayerGameProps): React.ReactNode {
     const data = dataFor(round);
     return <><h3>{data.question}</h3><div className="choices">
-        {data.answered.includes(playerId) ? <p>Answer received! Waiting for the host.</p> :
+        {data.answered.includes(playerId) ? <p>{preview ? 'Answer received! Restart to try another question.' : 'Answer received! Waiting for the host.'}</p> :
             data.choices.map((choice, index) => <button key={choice} onClick={() => { send(index); }}>{choice}</button>)}
     </div></>;
 }

@@ -1,8 +1,10 @@
 # Christmas Game Night
 
-A browser-only tournament app with host-owned scores. The host opens a lobby and shares its code. Players join using a display name; their browser creates and remembers a random UUID. The host randomly picks a registered game, starts and ends each game, and can edit scores between games.
+A browser-only tournament app with host-owned scores. The host opens a lobby and shares its code. Players join using a display name and character avatar; their browser remembers both and creates a persistent random UUID. The two Julia placeholders are identified as Julia 1 and Julia 2. Character art will be added later. The host randomly picks a registered game, starts and ends each game, and can edit scores between games.
 
 The included games are Holiday Quiz and 2048. In 2048, each player gets a separate board: use the arrow keys, the on-screen arrows, or swipe the board. Merge equal tiles to score their combined value; after reaching 2048 you can keep playing. The host ends the game when everyone is ready. Different games award points according to their own rules; the total is cumulative.
+
+To try any registered game without a lobby server, open the app and choose **Try games**. Select a game to play locally, restart it, or choose another. Test scores are temporary and never modify the saved tournament scoreboard.
 
 ## Run locally
 
@@ -38,9 +40,9 @@ Publish the contents of `out/client/` to GitHub Pages. Use `/` as `BASE_PATH` fo
 
 ### Azure lobby server
 
-The **Build lobby server ZIP** workflow runs on server changes to `main` and can also be started manually from the **Actions** tab. Open a successful run and download the `christmas-game-lobby-server.zip` artifact. The ZIP contains `package.json`, `package-lock.json`, and `src/` at its root; it does not contain `node_modules` or deploy anything automatically.
+The **Build lobby server ZIP** workflow runs on server changes to `main` and can also be started manually from the **Actions** tab. Open a successful run and download the `christmas-game-lobby-server.zip` artifact. The ZIP contains `package.json`, `package-lock.json`, `src/`, and production `node_modules/` at its root; it does not deploy anything automatically.
 
-Deploy that ZIP as a Node application to Azure App Service. The configured production endpoint is `https://alex-christmas-game-fbbvfeevhzcngeg2.westcentralus-01.azurewebsites.net`. Set `SCM_DO_BUILD_DURING_DEPLOYMENT=true` so App Service installs the dependencies, and set `FRONTEND_ORIGINS` to the exact HTTPS origin of the GitHub Pages site, for example `https://thealmostgreat.github.io`. Separate multiple allowed origins with commas; do not include paths or trailing slashes. The app starts with `npm start` and listens on App Service's `PORT`.
+Deploy that ZIP as a Node application to Azure App Service. The configured production endpoint is `https://alex-christmas-game-fbbvfeevhzcngeg2.westcentralus-01.azurewebsites.net`. If `SCM_DO_BUILD_DURING_DEPLOYMENT` was previously enabled, set it to `false` to use the packaged dependencies without rebuilding. Set `FRONTEND_ORIGINS` to the exact HTTPS origin of the GitHub Pages site, for example `https://thealmostgreat.github.io`. Separate multiple allowed origins with commas; do not include paths or trailing slashes. The app starts with `npm start` and listens on App Service's `PORT`.
 
 The server is an **in-memory signaling service**, not a scoreboard database. Use one App Service instance: restarts, deployments, or scaling out interrupt open lobbies. A host must create a new lobby after interruption; saved scores can be restored on the same browser and device, or explicitly discarded by choosing **Start fresh**. Host scores and player IDs are stored in browser local storage, which can be cleared or unavailable in private browsing; it is not a backup. Keep the host tab open during play.
 
@@ -51,6 +53,12 @@ Lobby codes grant access to a casual party room; they are not user authenticatio
 ## Add a game
 
 Implement `GamePlugin` from `src/tournament/types.ts` and register it in `src/tournament/games.ts`. A plugin creates a serializable round, adds players who join during a round, validates and applies player actions on the host, returns the points to add to the tournament score, and supplies its player-facing React component. Keep game-specific art and assets with the plugin. State and actions travel over an ordered WebRTC data channel; never trust a player to submit their own score.
+
+Player-facing game components receive the lobby player, including the selected `avatarId`, when available. The ID is stable across reconnects; restored scores created before avatars were introduced may have a null avatar until the player joins again.
+
+Registered games automatically appear in local test mode. The test mode uses the plugin's normal round creation, player view, and action/scoring logic with one local player; games should support a single player if they are to be playable there.
+
+Follow the [shared art style guide](docs/art/style-guide.md) for future home page and game visuals.
 
 The host randomly selects a game when creating a lobby and after each game; **Shuffle game** picks another registered game before play starts. Each game is responsible for defining its own scoring and what constitutes completion.
 
