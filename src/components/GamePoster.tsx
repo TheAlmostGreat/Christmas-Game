@@ -53,6 +53,63 @@ function Penguin({ x, y, color = 'var(--pine)' }: { x: number; y: number; color?
 
 function PosterScene({ gameId }: { gameId: string }): React.ReactNode {
     switch (gameId) {
+        case 'penguin-parade':
+            return <>
+                <path d="M14 174 Q120 146 226 174 V207 H14 Z" fill="var(--snow)" />
+                <Penguin x={55} y={79} color="var(--pine)" /><Penguin x={121} y={64} color="var(--candy)" /><Penguin x={186} y={79} />
+                <path d="M21 90 L9 84 M217 90 L230 84" fill="none" stroke="var(--gold)" strokeWidth="5" />
+                <Snowflake x={37} y={34} size={11} />
+            </>;
+        case 'garland-gauntlet':
+            return <>
+                <ellipse cx="120" cy="167" rx="99" ry="26" fill="var(--ice)" />
+                <path d="M114 44 H126 V162 H114 Z" fill="var(--cocoa)" />
+                <circle cx="120" cy="44" r="13" fill="var(--gold)" />
+                <path d="M23 119 Q120 161 217 119" fill="none" stroke="var(--pine)" strokeWidth="10" />
+                <Elf x={66} y={76} color="var(--candy)" /><Elf x={174} y={76} flip />
+            </>;
+        case 'workshop-wander':
+            return <>
+                <path d="M37 181 V41 H172 V181 Z" fill="var(--pine)" />
+                <path d="M58 62 H150 V159 H58 Z" fill="var(--cream)" />
+                <path d="M70 109 H140 M105 62 V159" fill="none" stroke="var(--ink)" strokeWidth="4" />
+                <Present x={86} y={91} /><Elf x={182} y={122} color="var(--candy)" flip />
+                <Snowflake x={205} y={31} size={11} />
+            </>;
+        case 'jingle-jump':
+            return <>
+                <path d="M15 167 Q120 142 225 167 V205 H15 Z" fill="var(--snow)" />
+                <Elf x={120} y={91} color="var(--candy)" />
+                <path d="M20 95 Q120 13 220 95" fill="none" stroke="var(--pine)" strokeWidth="9" />
+                <circle cx="69" cy="65" r="6" fill="var(--gold)" /><circle cx="171" cy="65" r="6" fill="var(--gold)" />
+                <Snowflake x={206} y={30} size={11} />
+            </>;
+        case 'solstice-sled':
+            return <>
+                <path d="M22 171 Q75 113 128 133 Q170 145 222 77 V205 H22 Z" fill="var(--snow)" />
+                <path d="M52 150 H148 Q145 173 125 173 H76 Q57 173 52 150 Z" fill="var(--candy)" />
+                <path d="M58 177 Q63 190 80 190 H140 Q155 190 159 177" fill="none" stroke="var(--gold)" strokeWidth="6" />
+                <Elf x={99} y={91} /><Snowflake x={198} y={32} size={14} />
+            </>;
+        case 'gingerbread-slice':
+            return <>
+                <path d="M56 42 H180 L200 102 L174 166 H65 L40 103 Z" fill="var(--cocoa)" />
+                <path d="M119 29 V179" fill="none" stroke="var(--snow)" strokeWidth="5" strokeDasharray="9 7" />
+                <Elf x={29} y={127} /><Elf x={212} y={127} color="var(--candy)" flip />
+                <Snowflake x={198} y={32} size={11} />
+            </>;
+        case 'present-pop':
+            return <>
+                <Present x={94} y={72} /><Present x={27} y={125} color="var(--pine)" /><Present x={163} y={125} color="var(--ice)" />
+                <path d="M120 45 V20 M99 51 L81 34 M141 51 L159 34" fill="none" stroke="var(--gold)" strokeWidth="6" />
+                <Snowflake x={37} y={42} size={11} /><Snowflake x={202} y={42} size={11} />
+            </>;
+        case 'merry-mug-match':
+            return <>
+                <Elf x={73} y={91} /><Elf x={167} y={91} color="var(--candy)" flip />
+                <path d="M107 48 L120 34 L133 48 M108 157 L120 171 L132 157" fill="none" stroke="var(--gold)" strokeWidth="5" />
+                <Snowflake x={37} y={37} size={11} /><Snowflake x={203} y={37} size={11} />
+            </>;
         case 'holiday-rooms':
             return <HolidayRoomsScene />;
         case 'holiday-quiz':
@@ -142,7 +199,7 @@ function PosterScene({ gameId }: { gameId: string }): React.ReactNode {
 }
 
 /**
- * Temporary code-drawn covers, not approved Tier 2 generated assets.
+ * Code-drawn covers.
  * Render inside a suitably sized button, e.g.
  * <button type="button"><GamePoster gameId={game.id} name={game.name} mode="Free-for-all" /></button>
  * The button owns interaction, focus styling, and its minimum 48px touch target.

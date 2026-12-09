@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import { lanternLookout } from './lanternLookout';
 import { presentRelay } from './presentRelay';
 import { snowflakeSteps } from './snowflakeSteps';
-import { playPreview, startPreview } from './preview';
 
 const players = ['one', 'two', 'three', 'four'];
 
@@ -82,17 +81,4 @@ describe('Christmas party games', () => {
         expect(awards).toEqual(Object.fromEntries(data.travelers.map((id) => [id, 5])));
     });
 
-    it.each(['present-relay', 'lantern-lookout'])('completes %s in local preview with computer players', (gameId) => {
-        let preview = startPreview(gameId);
-        for (let iteration = 0; iteration < 20; iteration++) {
-            const data = preview.round!.data as { finished: boolean; round?: number; teams?: { players: string[]; turn: number }[] };
-            if (data.finished) break;
-            const turn = data.teams?.find((team) => team.players.includes('local-preview-player'))?.turn;
-            const action = gameId === 'present-relay' ? { turn, color: 'candy' } : { round: data.round, color: 'candy' };
-            const next = playPreview(preview, action);
-            expect(next).not.toBe(preview);
-            preview = next;
-        }
-        expect(preview.round!.data).toHaveProperty('finished', true);
-    });
 });

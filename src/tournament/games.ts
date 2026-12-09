@@ -1,17 +1,18 @@
 import type { GamePlugin } from './types';
-import { holidayQuiz } from './quiz';
-import { game2048 } from './game2048';
-import { snowflakeSteps } from './snowflakeSteps';
-import { presentRelay } from './presentRelay';
-import { lanternLookout } from './lanternLookout';
 import { iceBump } from './iceBump';
-import { hexHops } from './hexHops';
-import { sleighSort } from './sleighSort';
 import { holidayRooms } from './holidayRooms';
 import { chameleon } from './chameleon';
+import { merryMugMatch } from './merryMugMatch';
+import { presentPop } from './presentPop';
+import { gingerbreadSlice } from './gingerbreadSlice';
+import { solsticeSled } from './solsticeSled';
+import { jingleJump } from './jingleJump';
+import { workshopWander } from './workshopWander';
+import { garlandGauntlet } from './garlandGauntlet';
+import { penguinParade } from './penguinParade';
 
 /** Register new games here. Game-specific assets, rendering, and scoring belong in their plugin. */
-export const games: readonly GamePlugin[] = [holidayQuiz, game2048, snowflakeSteps, presentRelay, lanternLookout, iceBump, hexHops, sleighSort, holidayRooms, chameleon];
+export const games: readonly GamePlugin[] = [iceBump, holidayRooms, chameleon, merryMugMatch, presentPop, gingerbreadSlice, solsticeSled, jingleJump, workshopWander, garlandGauntlet, penguinParade];
 
 export function randomGame(excludeId?: string): GamePlugin {
     if (games.length === 0) throw new Error('No games are registered.');

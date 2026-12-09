@@ -2,20 +2,22 @@
 
 A browser-only tournament app with host-owned scores. The host opens a lobby and shares its code. Players join using a display name and character avatar; their browser remembers both and creates a persistent random UUID. The two Julia placeholders are identified as Julia 1 and Julia 2. Character art will be added later. The host randomly picks a registered game, starts and ends each game, and can edit scores between games.
 
-The included games include Holiday Quiz and 2048. In 2048, each player gets a separate board: use the arrow keys, the on-screen arrows, or swipe the board. Merge equal tiles to score their combined value; after reaching 2048 you can keep playing. The host ends the game when everyone is ready. Different games award points according to their own rules; the total is cumulative.
-
-The original party games take inspiration from the color-platform, cooperation and one-versus-three ideas in [Digital Trends' selection of Mario Party minigames](https://www.digitaltrends.com/gaming/best-mario-party-mini-games/):
-
-- **Snowflake Steps**: memorize and repeat a five-color path; earn one point for each correct step.
-- **Present Relay (2v2)**: two pairs alternate turns packing presents. The winning team earns five points each; a tie earns two each.
-- **Lantern Lookout (1v3)**: a lookout chooses a lantern color while travelers try to avoid it. After four rounds the lookout wins if everyone is caught; otherwise all three travelers win. Each winner earns five points.
+Different games award points according to their own rules; the total is cumulative.
 
 - **Ice Bump**: a 2–12 player 3D rink seen from behind your own penguin, with ice floes, igloos and rippling water under a sky that follows your local time of day (blue by day, golden at sunrise and sunset, moonlit at night). Bigger groups start on a much larger rink. Pull back like a slingshot (drag away from where you want to go) and release to lock in your direction and power. Launches resolve together when the 15-second countdown ends, or immediately once every penguin still on the ice has locked in; players who did not lock a move stay still. Every penguin's launch arrow is shown for one second before they slide. Penguins 5+ reuse the four colours with hats, scarves and patterned roster markers. Penguins flap their wings faster the closer they are to the edge. The rink shrinks after each slide and the last penguin standing wins. Local test mode fills the rink with 11 computer penguins. Use the sliders and **Lock move** as a keyboard alternative.
-- **Hex Hops**: hop across a shared field of falling hexes. Trapped penguins are eliminated; the last standing wins.
-- **Sleigh Sort**: plan gift deliveries and build matching-color streaks to earn points.
 - **Chameleon**: four players receive a category and word list, but only three learn the secret word. Everyone submits a one-word clue, discusses, and votes for the Chameleon. A tied vote or a wrong accusation wins the Chameleon five points. If caught, the Chameleon gets one guess: a correct guess wins five points; otherwise each other player wins five points. For a local interface test, choose **Try games** then **Chameleon**; three computer players fill the remaining seats.
+- **Merry Mug Match**: 2–12 players adjust an elf's eyes, nose and smile to match a target. Lock your face and wait for everyone to finish; the closest match wins five points, or tied winners earn two each. Local test mode includes three computer players.
+- **Present Pop**: 2–12 players take turns opening presents, hoping to avoid a confetti surprise. The last player standing wins five points. A present is chosen automatically if a turn times out; local test mode includes three computer players.
+- **Gingerbread Slice**: 2–12 players divide into two teams and take turns choosing the ends of three cuts through gingerbread. The team that divides the shapes most evenly wins five points each; tied teams earn two each. Local test mode includes three computer players.
+- **Solstice Sled**: 2–12 players race from a snowy mountain into a lantern-lit sky. Choose a lane each leg, use ramps for stunt boosts, and avoid collisions. Missing choices coast automatically; the top three finishers earn five, three, and two points, with one for others. Local test mode includes five computer players.
+- **Jingle Jump**: 2–12 players jump a swinging garland on the host's signal. A missed jump eliminates you; the last standing wins five points, while ties earn two. Local test mode includes three computer players. Network delay can affect timing.
+- **Workshop Wander**: 2–12 players race through three floors, pushing toy crates out of their way. The first to finish wins five points. At the 90-second limit the highest floor wins, with distance to its doorway breaking ties; remaining ties earn two points each. Reset a floor if a crate gets stuck. Local test mode includes three computer players.
+- **Garland Gauntlet**: 2–12 players split into two teams and jump or duck under a rotating garland. The team with the higher surviving fraction wins five points each; ties earn two. Local test mode includes three computer players. Timing is decided by the host and may be affected by network delay.
+- **Penguin Parade**: 2–12 players race across ice, changing lanes to avoid waves of penguins. A collision or missed choice costs that step. First to 12 wins five points; ties earn two. If nobody finishes after 24 waves, the furthest players win. Local test mode includes five computer players.
 
-Present Relay, Lantern Lookout, Ice Bump, Hex Hops, and Chameleon require exactly four connected players. Teams, roles, and turn order are assigned randomly when the host starts a game. Players joining after one of these games starts wait for the next game. If the selected game needs a different player count, use **Shuffle game**. If a participant disconnects, they can rejoin with their original browser identity; otherwise the host can end the round.
+The requested starting inspirations map to **Merry Mug Match** (Face Lift), **Jingle Jump** (Hot Rope Jump), **Present Pop** (Bowser's Big Blast), **Gingerbread Slice** (Prime Cut), **Garland Gauntlet** (Burnstile), **Workshop Wander** (Hotel Goomba), and **Penguin Parade** (Penguin Panic). **Solstice Sled** was separately requested as an adaptation of Rosalina's Radical Race from [TheGamer's ranked list](https://www.thegamer.com/mario-party-best-mini-games-ranked/). These are original Christmas-themed interpretations, not a complete adaptation of that list.
+
+Ice Bump and the eight new games require 2–12 connected players; Chameleon requires exactly four. Teams, roles, and turn order are assigned randomly when the host starts a game. Players joining after one of these games starts wait for the next game. If the selected game needs a different player count, use **Shuffle game**. If a participant disconnects, they can rejoin with their original browser identity; otherwise the host can end the round.
 
 ### Holiday Rooms
 
@@ -31,7 +33,7 @@ To test without a lobby, choose **Try games → Holiday Rooms**. Choose 6–24 l
 
 Ice Bump's countdown and collisions run on the host. Clients estimate the host's clock from received messages, so network delay can affect the displayed countdown; the host decides when moves close. Keep its browser tab open: background throttling can delay the countdown, and a disconnected player submits no new move. A WebGL-capable browser is required for the arena.
 
-To try any registered game without a lobby server, open the app and choose **Try games**. Select a game to play locally, restart it, or choose another. Four-player game previews fill the other seats with computer players. Test scores are temporary and never modify the saved tournament scoreboard. The selection covers are temporary code-drawn art, not approved generated assets.
+To try any registered game without a lobby server, open the app and choose **Try games**. Select a game to play locally, restart it, or choose another. Four-player game previews fill the other seats with computer players. Test scores are temporary and never modify the saved tournament scoreboard. The selection covers use code-drawn art.
 
 ## Run locally
 
