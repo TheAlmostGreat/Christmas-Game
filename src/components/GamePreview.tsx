@@ -64,7 +64,7 @@ export default function GamePreview({ onExit }: { onExit: () => void }): React.R
         <span className="badge green">LOCAL TEST MODE</span>
         <h2>{roomsOpen ? 'Holiday Rooms' : game ? game.name : 'Try a game'}</h2>
         <p>Play on this device without a lobby. Test scores are temporary and do not affect tournament scores.</p>
-        {game?.playerCount && <p>Computer players fill the other seats for this local test.</p>}
+        {(game?.playerCount ?? game?.previewPlayerCount) && <p>Computer players fill the other seats for this local test.</p>}
         {error && <div className="notice error" role="alert">{error}</div>}
         {roomsOpen ? <HolidayRoomsPreview onExit={() => { setRoomsOpen(false); }} /> : !game ? (
             <div className="game-poster-grid">
