@@ -39,6 +39,7 @@ export interface GamePlugin {
     createRound: (playerIds: string[]) => Round;
     createPreviewRound?: (playerIds: string[]) => Round;
     addPlayer: (round: Round, playerId: string) => Round;
+    playerRound?: (round: Round, playerId: string) => Round;
     play: (round: Round, playerId: string, action: unknown) => { round: Round; points: number; awards?: Record<string, number> } | null;
     tick?: (round: Round, now: number) => { round: Round; awards?: Record<string, number> } | null;
     previewBotAction?: (round: Round, playerId: string) => unknown;

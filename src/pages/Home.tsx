@@ -71,7 +71,14 @@ export default function Home(): React.ReactNode {
         tournament.current = next;
         setSaved(next.players.map((player) => ({ ...player, connected: false })));
         dispatch(setTournament(next));
-        session.current?.broadcast({ type: 'state', tournament: next, hostTime: Date.now() });
+        const hostTime = Date.now();
+        session.current?.broadcastToPeers((peerId) => {
+            const playerId = peers.current.get(peerId);
+            if (!playerId) return undefined;
+            const round = next.round;
+            const playerRound = round ? getGame(round.gameId).playerRound?.(round, playerId) ?? round : null;
+            return { type: 'state', tournament: { ...next, round: playerRound }, hostTime };
+        });
     }
 
     useEffect(() => {

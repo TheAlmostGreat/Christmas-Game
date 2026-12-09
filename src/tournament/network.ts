@@ -232,6 +232,14 @@ export class LobbyConnection {
         }
     }
 
+    broadcastToPeers(dataForPeer: (peerId: string) => unknown): void {
+        for (const [id, peer] of this.peers) {
+            if (peer.channel?.readyState !== 'open') continue;
+            const data = dataForPeer(id);
+            if (data !== undefined) peer.channel.send(JSON.stringify(data));
+        }
+    }
+
     disconnect(peerId: string): void {
         this.removePeer(peerId);
     }
