@@ -10,6 +10,15 @@ const categories = [
     { name: 'Celebrations', words: ['Birthday', 'Wedding', 'Parade', 'Fireworks', 'Carnival', 'Picnic', 'Concert', 'Festival'] }
 ];
 
+function randomItem<T>(items: readonly T[]): T {
+    if (items.length === 0) throw new Error('Cannot choose from an empty list.');
+    const range = 0x1_0000_0000;
+    const limit = Math.floor(range / items.length) * items.length;
+    const random = new Uint32Array(1);
+    do crypto.getRandomValues(random); while (random[0]! >= limit);
+    return items[random[0]! % items.length]!;
+}
+
 type Phase = 'clues' | 'vote' | 'guess' | 'finished';
 interface State {
     players: string[];
@@ -113,9 +122,9 @@ export const chameleon: GamePlugin = {
     playerCount: 4,
     createRound: (ids) => {
         const players = fourPlayers(ids);
-        const category = categories[Math.floor(Math.random() * categories.length)]!;
-        const secret = category.words[Math.floor(Math.random() * category.words.length)]!;
-        const data: State = { players, category: category.name, words: category.words, secret, chameleon: players[0]!, clues: {}, votes: {}, phase: 'clues', accused: null, guess: null, winner: null };
+        const category = randomItem(categories);
+        const secret = randomItem(category.words);
+        const data: State = { players, category: category.name, words: category.words, secret, chameleon: randomItem(players), clues: {}, votes: {}, phase: 'clues', accused: null, guess: null, winner: null };
         return { id: crypto.randomUUID(), gameId: 'chameleon', data };
     },
     addPlayer: (round) => round,
