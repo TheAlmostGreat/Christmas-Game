@@ -13,8 +13,9 @@ The original party games take inspiration from the color-platform, cooperation a
 - **Ice Bump**: a 3D rink seen from behind your own penguin, with ice floes and igloos in the background. Pull back like a slingshot (drag away from where you want to go) and release to lock in your direction and power. Every 15 seconds the host resolves all launches together; players who did not lock a move stay still. Penguins flap their wings faster the closer they are to the edge. The rink shrinks after each slide and the last penguin standing wins. Use the sliders and **Lock move** as a keyboard alternative.
 - **Hex Hops**: hop across a shared field of falling hexes. Trapped penguins are eliminated; the last standing wins.
 - **Sleigh Sort**: plan gift deliveries and build matching-color streaks to earn points.
+- **Chameleon**: four players receive a category and word list, but only three learn the secret word. Everyone submits a one-word clue, discusses, and votes for the Chameleon. A tied vote or a wrong accusation wins the Chameleon five points. If caught, the Chameleon gets one guess: a correct guess wins five points; otherwise each other player wins five points. For a local interface test, choose **Try games** then **Chameleon**; three computer players fill the remaining seats.
 
-Present Relay, Lantern Lookout, Ice Bump, and Hex Hops require exactly four connected players. Teams, roles, and turn order are assigned randomly when the host starts a game. Players joining after one of these games starts wait for the next game. If the selected game needs a different player count, use **Shuffle game**. If a participant disconnects, they can rejoin with their original browser identity; otherwise the host can end the round.
+Present Relay, Lantern Lookout, Ice Bump, Hex Hops, and Chameleon require exactly four connected players. Teams, roles, and turn order are assigned randomly when the host starts a game. Players joining after one of these games starts wait for the next game. If the selected game needs a different player count, use **Shuffle game**. If a participant disconnects, they can rejoin with their original browser identity; otherwise the host can end the round.
 
 ### Holiday Rooms
 
@@ -78,7 +79,7 @@ Lobby codes grant access to a casual party room; they are not user authenticatio
 
 ## Add a game
 
-Implement `GamePlugin` from `src/tournament/types.ts` and register it in `src/tournament/games.ts`. A plugin creates a serializable round, adds or handles players who join during a round, validates and applies player actions on the host, returns points for the actor and optionally awards for other players, and supplies its player-facing React component. Keep game-specific art and assets with the plugin. State and actions travel over an ordered WebRTC data channel; never trust a player to submit their own score. Round state is broadcast to players, so it must not contain secrets.
+Implement `GamePlugin` from `src/tournament/types.ts` and register it in `src/tournament/games.ts`. A plugin creates a serializable round, adds or handles players who join during a round, validates and applies player actions on the host, returns points for the actor and optionally awards for other players, and supplies its player-facing React component. Keep game-specific art and assets with the plugin. State and actions travel over an ordered WebRTC data channel; never trust a player to submit their own score. Round state is sent to every player by default. Games with secrets must implement `playerRound` to produce a separate, redacted view for each player, including spectators; the host retains the complete state.
 
 Player-facing game components receive the lobby player, including the selected `avatarId`, when available. The ID is stable across reconnects; restored scores created before avatars were introduced may have a null avatar until the player joins again.
 

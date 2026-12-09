@@ -76,7 +76,7 @@ export default function GamePreview({ onExit }: { onExit: () => void }): React.R
         ) : preview.round && PlayerView && <>
             <p><strong>{game.mode ?? 'Free-for-all'}</strong></p>
             <p aria-live="polite"><strong>Test score: {preview.score}</strong></p>
-            <PlayerView key={preview.round.id} round={preview.round} playerId={PREVIEW_PLAYER_ID} players={previewPlayers} send={send} preview />
+            <PlayerView key={preview.round.id} round={game.playerRound?.(preview.round, PREVIEW_PLAYER_ID) ?? preview.round} playerId={PREVIEW_PLAYER_ID} players={previewPlayers} send={send} preview />
             <div className="game-actions preview-actions">
                 <button className="secondary" onClick={() => { start(game.id); }}>Restart game</button>
                 <button className="secondary" onClick={() => { dispatch(clearPreview()); }}>Choose another game</button>

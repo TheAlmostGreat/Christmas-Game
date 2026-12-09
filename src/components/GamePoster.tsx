@@ -1,5 +1,6 @@
 import '../styles/game-posters.css';
 import { HolidayRoomsScene } from './HolidayRoomsArt';
+import { ChameleonScene } from '@/tournament/chameleonArt';
 
 interface GamePosterProps {
     gameId: string;
@@ -133,6 +134,8 @@ function PosterScene({ gameId }: { gameId: string }): React.ReactNode {
                 <path d="M28 64 L34 75 L47 77 L38 86 L40 99 L28 93 L16 99 L18 86 L9 77 L22 75 Z" fill="var(--gold)" />
                 <Snowflake x={131} y={40} size={15} />
             </>;
+        case 'chameleon':
+            return <ChameleonScene />;
         default:
             return <><Present x={94} y={77} /><Snowflake x={54} y={49} /><Snowflake x={187} y={47} /></>;
     }

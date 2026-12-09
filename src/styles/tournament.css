@@ -60,6 +60,17 @@ legend { font-weight: 600; }
 .choices { display: grid; gap: .6rem; }
 .game-actions { display: flex; flex-wrap: wrap; gap: .6rem; }
 .holiday-rooms-art { display: block; width: min(100%, 240px); margin: 0 auto; border-radius: 12px; background: var(--night); }
+.chameleon-clue { display: grid; gap: .6rem; margin-top: 1rem; }
+.chameleon-header { display: flex; align-items: center; gap: 1rem; }
+.chameleon-header > div { flex: 1; }
+.chameleon-art { flex: 0 0 38%; width: 38%; max-width: 180px; border: 3px solid var(--ink); border-radius: 12px; background: var(--night); }
+.chameleon-board, .chameleon-role { border: 3px solid var(--ink); border-radius: 12px; padding: 1rem; margin: 1rem 0; }
+.chameleon-board { background: var(--ice); }
+.chameleon-board h3 { margin: .4rem 0 .75rem; }
+.chameleon-words { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; }
+.chameleon-words span { background: var(--snow); border: 2px solid var(--ink); border-radius: 8px; padding: .5rem; text-align: center; }
+.chameleon-role { background: var(--gold); }
+.chameleon-role p { margin: .3rem 0; }
 .preview-actions { margin-top: 1.2rem; }
 .board2048 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .4rem; max-width: 420px; padding: .5rem; border-radius: .6rem; background: #b9aa96; touch-action: none; }
 .tile { display: grid; place-items: center; aspect-ratio: 1; border-radius: .35rem; background: #d3c7b7; color: #65584b; font-weight: 800; font-size: clamp(1.05rem, 5vw, 2rem); }

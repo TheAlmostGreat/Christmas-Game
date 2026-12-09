@@ -232,10 +232,10 @@ export class LobbyConnection {
         }
     }
 
-    broadcastMapped(message: (peerId: string) => unknown): void {
+    broadcastToPeers(dataForPeer: (peerId: string) => unknown): void {
         for (const [id, peer] of this.peers) {
             if (peer.channel?.readyState !== 'open') continue;
-            const data = message(id);
+            const data = dataForPeer(id);
             if (data !== undefined) peer.channel.send(JSON.stringify(data));
         }
     }
