@@ -38,6 +38,8 @@ export interface GamePlugin {
     manualOnly?: boolean;
     playerRound?: (round: Round, playerId: string) => Round;
     playerCount?: number;
+    /** Total seats, including computer players, used for local test mode when playerCount is not fixed. */
+    previewPlayerCount?: number;
     createRound: (playerIds: string[]) => Round;
     createPreviewRound?: (playerIds: string[]) => Round;
     addPlayer: (round: Round, playerId: string) => Round;

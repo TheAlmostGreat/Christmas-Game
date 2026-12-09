@@ -3,7 +3,7 @@ import { getGame } from './games';
 import type { Round } from './types';
 
 export const PREVIEW_PLAYER_ID = 'local-preview-player';
-export const PREVIEW_BOT_IDS = ['preview-bot-1', 'preview-bot-2', 'preview-bot-3'];
+export const PREVIEW_BOT_IDS = Array.from({ length: 11 }, (_, index) => `preview-bot-${index + 1}`);
 
 export interface PreviewState {
     round: Round | null;
@@ -15,9 +15,10 @@ const initialState: PreviewState = { round: null, score: 0 };
 export function startPreview(gameId: string): PreviewState {
     const game = getGame(gameId);
     if (game.manualOnly) throw new Error('This game requires a hosted lobby.');
-    if (game.playerCount !== undefined && (game.playerCount > PREVIEW_BOT_IDS.length + 1
-        || (game.playerCount > 1 && !game.previewBotAction))) throw new Error('This game cannot be tested locally without enough computer players.');
-    const playerIds = game.playerCount ? [PREVIEW_PLAYER_ID, ...PREVIEW_BOT_IDS.slice(0, game.playerCount - 1)] : [PREVIEW_PLAYER_ID];
+    const seats = game.playerCount ?? game.previewPlayerCount;
+    if (seats !== undefined && (seats > PREVIEW_BOT_IDS.length + 1
+        || (seats > 1 && !game.previewBotAction))) throw new Error('This game cannot be tested locally without enough computer players.');
+    const playerIds = seats ? [PREVIEW_PLAYER_ID, ...PREVIEW_BOT_IDS.slice(0, seats - 1)] : [PREVIEW_PLAYER_ID];
     return advanceBots({ round: (game.createPreviewRound ?? game.createRound)(playerIds), score: 0 });
 }
 
@@ -38,7 +39,7 @@ function advanceBots(state: PreviewState): PreviewState {
         if (!next.round) return next;
         const game = getGame(next.round.gameId);
         let moved = false;
-        for (const id of PREVIEW_BOT_IDS) {
+        for (const id of PREVIEW_BOT_IDS.slice(0, Math.max(0, (game.playerCount ?? game.previewPlayerCount ?? 1) - 1))) {
             const action = game.previewBotAction?.(next.round, id);
             if (action === null || action === undefined) continue;
             const updated = applyAction(next, id, action);

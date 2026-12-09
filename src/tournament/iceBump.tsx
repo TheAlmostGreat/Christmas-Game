@@ -1,4 +1,4 @@
-import { fourPlayers } from './partyArt';
+import { shufflePlayers } from './partyArt';
 import { IceArena } from './iceArena';
 import type { GamePlugin, Round } from './types';
 
@@ -17,18 +17,36 @@ export interface IceState {
     winners: string[];
 }
 
-const STARTS: Vector[] = [{ x: 0, z: -3 }, { x: 3, z: 0 }, { x: 0, z: 3 }, { x: -3, z: 0 }];
+export const MIN_PLAYERS = 2;
+export const MAX_PLAYERS = 12;
 export const AIM_MS = 15_000;
 export const SLIDE_MS = 2_400;
+/** Every penguin's launch arrow is shown for this long before the slide begins. */
+export const ARROW_MS = 1_000;
 export const iceState = (round: Round): IceState => round.data as IceState;
 
-function create(order: string[]): Round {
+const round6 = (value: number): number => Math.round(value * 1e6) / 1e6 + 0;
+
+// Bigger groups get a much bigger rink so every penguin starts evenly spaced with room to manoeuvre.
+export function rinkRadius(count: number): number { return Math.max(5, 1.5 + count * .75); }
+
+function create(ids: string[], randomize: boolean): Round {
+    if (ids.length < MIN_PLAYERS || ids.length > MAX_PLAYERS || new Set(ids).size !== ids.length) {
+        throw new Error(`Ice Bump needs ${MIN_PLAYERS} to ${MAX_PLAYERS} different players.`);
+    }
+    const order = randomize ? shufflePlayers(ids) : [...ids];
+    const radius = rinkRadius(order.length), start = radius * .6;
+    const players = Object.fromEntries(order.map((id, i) => {
+        const angle = i * 2 * Math.PI / order.length;
+        return [id, { x: round6(Math.sin(angle) * start), z: round6(-Math.cos(angle) * start), alive: true }];
+    }));
     return {
         id: crypto.randomUUID(), gameId: 'ice-bump',
-        data: { order, players: Object.fromEntries(order.map((id, i) => [id, { ...STARTS[i]!, alive: true }])),
-            moves: {}, turn: 0, radius: 5, phase: 'aim', deadline: Date.now() + AIM_MS, frames: [], contenders: [], winners: [] }
+        data: { order, players, moves: {}, turn: 0, radius, phase: 'aim', deadline: Date.now() + AIM_MS, frames: [], contenders: [], winners: [] }
     };
 }
+
+export const allLocked = (data: IceState): boolean => data.order.every((id) => !data.players[id]!.alive || Object.hasOwn(data.moves, id));
 
 function simulate(data: IceState): { players: Record<string, Penguin>; frames: Record<string, Penguin>[] } {
     const players = Object.fromEntries(data.order.map((id) => [id, { ...data.players[id]! }]));
@@ -67,9 +85,9 @@ function simulate(data: IceState): { players: Record<string, Penguin>; frames: R
 export const iceBump: GamePlugin = {
     id: 'ice-bump',
     name: 'Ice Bump',
-    playerCount: 4,
-    createRound: (ids) => create(fourPlayers(ids)),
-    createPreviewRound: (ids) => create(fourPlayers(ids, false)),
+    previewPlayerCount: MAX_PLAYERS,
+    createRound: (ids) => create(ids, true),
+    createPreviewRound: (ids) => create(ids, false),
     addPlayer: (round) => round,
     play: (round, id, action) => {
         const data = iceState(round);
@@ -82,12 +100,12 @@ export const iceBump: GamePlugin = {
     },
     tick: (round, now) => {
         const data = iceState(round);
-        if (data.phase === 'finished' || now < data.deadline) return null;
+        if (data.phase === 'finished' || (now < data.deadline && !(data.phase === 'aim' && allLocked(data)))) return null;
         if (data.phase === 'aim') {
             const { players, frames } = simulate(data);
-            return { round: { ...round, data: { ...data, players, frames, contenders: data.order.filter((id) => data.players[id]!.alive), phase: 'slide', deadline: now + SLIDE_MS } } };
+            return { round: { ...round, data: { ...data, players, frames, contenders: data.order.filter((id) => data.players[id]!.alive), phase: 'slide', deadline: now + ARROW_MS + SLIDE_MS } } };
         }
-        const radius = Math.max(.5, data.radius - .4);
+        const radius = Math.max(.5, data.radius - rinkRadius(data.order.length) * .08);
         const players = Object.fromEntries(data.order.map((id) => {
             const p = data.players[id]!;
             return [id, { ...p, alive: p.alive && Math.hypot(p.x, p.z) <= radius }];
@@ -104,7 +122,10 @@ export const iceBump: GamePlugin = {
     previewBotAction: (round, id) => {
         const data = iceState(round), p = data.players[id];
         if (data.phase !== 'aim' || !p?.alive || Object.hasOwn(data.moves, id)) return null;
-        const target = data.order.map((key) => data.players[key]!).find((other) => other !== p && other.alive);
+        let target: Penguin | undefined;
+        for (const other of Object.values(data.players)) {
+            if (other !== p && other.alive && (!target || Math.hypot(other.x - p.x, other.z - p.z) < Math.hypot(target.x - p.x, target.z - p.z))) target = other;
+        }
         if (!target) return null;
         const x = target.x - p.x, z = target.z - p.z, length = Math.hypot(x, z) || 1;
         return { turn: data.turn, x: x / length * .7, z: z / length * .7 };

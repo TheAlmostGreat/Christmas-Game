@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { aimToWorld, limitAim, pullToAim, wingFlapsPerSecond } from './iceMath';
-import { AIM_MS, iceBump, iceState, SLIDE_MS } from './iceBump';
+import { aimToWorld, limitAim, pullToAim, skyAt, wingFlapsPerSecond } from './iceMath';
+import { AIM_MS, ARROW_MS, iceBump, iceState, MAX_PLAYERS, SLIDE_MS } from './iceBump';
 import { PREVIEW_PLAYER_ID, playPreview, startPreview, tickPreview } from './preview';
 
 afterEach(() => { vi.useRealTimers(); });
@@ -53,7 +53,7 @@ describe('simultaneous penguin slides', () => {
         expect(state.players['a']!.z).toBeGreaterThan(-3);
         expect(state.players['b']!.x).toBeLessThan(3);
         expect(state.players['c']).toEqual({ x: 0, z: 3, alive: true });
-        expect(iceBump.tick!(slide, Date.now() + SLIDE_MS - 1)).toBeNull();
+        expect(iceBump.tick!(slide, Date.now() + ARROW_MS + SLIDE_MS - 1)).toBeNull();
     });
 
     it('resolves collisions and awards a winner only once', () => {
@@ -67,23 +67,60 @@ describe('simultaneous penguin slides', () => {
         const locked = iceBump.play(round, 'a', { turn: 0, x: 1, z: 0 })!.round;
         const slide = iceBump.tick!(locked, AIM_MS)!.round;
         expect(iceState(slide).players['b']!.x).toBeGreaterThan(1.2);
-        const result = iceBump.tick!(slide, AIM_MS + SLIDE_MS)!;
+        const result = iceBump.tick!(slide, AIM_MS + ARROW_MS + SLIDE_MS)!;
         expect(iceState(result.round).phase).toBe('finished');
         expect(result.awards).toEqual({ a: 5, b: 1, c: 1, d: 1 });
         expect(iceBump.tick!(result.round, AIM_MS * 10)).toBeNull();
     });
 
-    it('fills preview with bots, waits for the clock, then advances the next round', () => {
+    it('accepts 2 to 12 distinct players spaced around a larger rink', () => {
+        const ids = Array.from({ length: MAX_PLAYERS }, (_, i) => `p${i}`);
+        expect(() => iceBump.createRound(['a'])).toThrow('2 to 12');
+        expect(() => iceBump.createRound([...ids, 'extra'])).toThrow('2 to 12');
+        expect(() => iceBump.createRound(['a', 'a'])).toThrow('2 to 12');
+        const data = iceState(iceBump.createRound(ids));
+        expect(data.radius).toBeGreaterThanOrEqual(10);
+        const spots = Object.values(data.players);
+        for (const [i, a] of spots.entries()) for (const b of spots.slice(i + 1)) expect(Math.hypot(a.x - b.x, a.z - b.z)).toBeGreaterThan(3);
+        expect(spots.every((p) => Math.hypot(p.x, p.z) < data.radius - 1)).toBe(true);
+    });
+
+    it('slides as soon as every penguin still on the ice has locked in', () => {
+        vi.useFakeTimers(); vi.setSystemTime(1000);
+        const original = iceBump.createPreviewRound!(['a', 'b', 'c']);
+        const data = iceState(original);
+        const round = { ...original, data: { ...data, players: { ...data.players, c: { ...data.players['c']!, alive: false } } } };
+        const a = iceBump.play(round, 'a', { turn: 0, x: 0, z: .5 })!.round;
+        expect(iceBump.tick!(a, 1001)).toBeNull();
+        const both = iceBump.play(a, 'b', { turn: 0, x: 0, z: 0 })!.round;
+        expect(iceState(iceBump.tick!(both, 1001)!.round).phase).toBe('slide');
+    });
+
+    it('fills preview with 11 computers and slides once you lock in', () => {
         vi.useFakeTimers(); vi.setSystemTime(1000);
         let preview = startPreview('ice-bump');
-        expect(Object.keys(iceState(preview.round!).moves)).toHaveLength(3);
+        expect(iceState(preview.round!).order).toHaveLength(MAX_PLAYERS);
+        expect(Object.keys(iceState(preview.round!).moves)).toHaveLength(MAX_PLAYERS - 1);
+        expect(tickPreview(preview, Date.now())).toBe(preview);
         preview = playPreview(preview, { turn: 0, x: 0, z: 0 });
         expect(iceState(preview.round!).moves[PREVIEW_PLAYER_ID]).toEqual({ x: 0, z: 0 });
-        vi.setSystemTime(1000 + AIM_MS);
         preview = tickPreview(preview, Date.now());
         expect(iceState(preview.round!).phase).toBe('slide');
-        vi.setSystemTime(1000 + AIM_MS + SLIDE_MS);
+        vi.setSystemTime(1000 + ARROW_MS + SLIDE_MS);
         preview = tickPreview(preview, Date.now());
         expect(iceState(preview.round!).turn).toBe(1);
+    });
+});
+
+describe('time-of-day sky', () => {
+    const blue = (color: number): number => (color & 255) - (color >> 16);
+    it('goes from light blue by day to golden at sunset to dark at night', () => {
+        const noon = skyAt(12), sunset = skyAt(18), midnight = skyAt(0);
+        expect(blue(noon.horizon)).toBeGreaterThan(0);
+        expect(sunset.horizon >> 16).toBeGreaterThan(sunset.horizon & 255);
+        expect(midnight.zenith).toBeLessThan(noon.zenith);
+        expect(skyAt(6).horizon).toBe(sunset.horizon);
+        expect(skyAt(24)).toEqual(midnight);
+        for (const palette of [noon, sunset, midnight]) expect(palette.light.y).toBeGreaterThan(.2);
     });
 });
