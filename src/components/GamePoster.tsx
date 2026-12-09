@@ -1,4 +1,5 @@
 import '../styles/game-posters.css';
+import { HolidayRoomsScene } from './HolidayRoomsArt';
 import { ChameleonScene } from '@/tournament/chameleonArt';
 
 interface GamePosterProps {
@@ -52,6 +53,8 @@ function Penguin({ x, y, color = 'var(--pine)' }: { x: number; y: number; color?
 
 function PosterScene({ gameId }: { gameId: string }): React.ReactNode {
     switch (gameId) {
+        case 'holiday-rooms':
+            return <HolidayRoomsScene />;
         case 'holiday-quiz':
             return <>
                 <path d="M38 43 Q38 25 57 25 H165 Q184 25 184 43 V110 Q184 129 165 129 H111 L83 148 L87 129 H57 Q38 129 38 110 Z" fill="var(--cream)" />

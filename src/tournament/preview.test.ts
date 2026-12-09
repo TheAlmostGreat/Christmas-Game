@@ -3,13 +3,17 @@ import { games } from './games';
 import { playPreview, PREVIEW_PLAYER_ID, startPreview } from './preview';
 
 describe('local game preview', () => {
-    it('starts every registered game for a local player', () => {
-        for (const game of games) {
+    it('starts every previewable game for a local player', () => {
+        for (const game of games.filter((item) => !item.manualOnly)) {
             const preview = startPreview(game.id);
             expect(preview.round?.gameId).toBe(game.id);
             expect(preview.score).toBe(0);
             expect(game.addPlayer(preview.round!, PREVIEW_PLAYER_ID)).toBe(preview.round);
         }
+    });
+
+    it('does not preview games that require a hosted lobby', () => {
+        expect(() => startPreview('holiday-rooms')).toThrow('requires a hosted lobby');
     });
 
     it('applies game actions and keeps scores separate between restarts', () => {

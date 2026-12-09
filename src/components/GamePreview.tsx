@@ -4,11 +4,13 @@ import { store, type RootState } from '@/store/store';
 import { games, getGame } from '@/tournament/games';
 import { clearPreview, playPreview, PREVIEW_BOT_IDS, PREVIEW_PLAYER_ID, setPreview, startPreview, tickPreview } from '@/tournament/preview';
 import GamePoster from './GamePoster';
+import HolidayRoomsPreview from './HolidayRoomsPreview';
 
 export default function GamePreview({ onExit }: { onExit: () => void }): React.ReactNode {
     const dispatch = useDispatch();
     const preview = useSelector((state: RootState) => state.preview);
     const [error, setError] = useState('');
+    const [roomsOpen, setRoomsOpen] = useState(false);
     const game = preview.round ? getGame(preview.round.gameId) : null;
     const PlayerView = game?.PlayerView;
     useEffect(() => {
@@ -32,6 +34,11 @@ export default function GamePreview({ onExit }: { onExit: () => void }): React.R
 
     function start(gameId: string): void {
         try {
+            if (gameId === 'holiday-rooms') {
+                setRoomsOpen(true);
+                setError('');
+                return;
+            }
             dispatch(setPreview(startPreview(gameId)));
             setError('');
         } catch (caught) {
@@ -55,14 +62,14 @@ export default function GamePreview({ onExit }: { onExit: () => void }): React.R
 
     return <section className="card">
         <span className="badge green">LOCAL TEST MODE</span>
-        <h2>{game ? game.name : 'Try a game'}</h2>
+        <h2>{roomsOpen ? 'Holiday Rooms' : game ? game.name : 'Try a game'}</h2>
         <p>Play on this device without a lobby. Test scores are temporary and do not affect tournament scores.</p>
         {game?.playerCount && <p>Computer players fill the other seats for this local test.</p>}
         {error && <div className="notice error" role="alert">{error}</div>}
-        {!game ? (
+        {roomsOpen ? <HolidayRoomsPreview onExit={() => { setRoomsOpen(false); }} /> : !game ? (
             <div className="game-poster-grid">
-                {games.map((item) => <button className="game-poster-button" key={item.id} onClick={() => { start(item.id); }}>
-                    <GamePoster gameId={item.id} name={item.name} mode={item.mode ?? 'Free-for-all'} />
+                {games.filter((item) => !item.manualOnly || item.id === 'holiday-rooms').map((item) => <button className="game-poster-button" key={item.id} onClick={() => { start(item.id); }}>
+                    <GamePoster gameId={item.id} name={item.name} mode={item.id === 'holiday-rooms' ? 'Local players' : item.mode ?? 'Free-for-all'} />
                 </button>)}
                 {games.length === 0 && <p>No games are registered yet.</p>}
             </div>
