@@ -7,9 +7,10 @@ import { lanternLookout } from './lanternLookout';
 import { iceBump } from './iceBump';
 import { hexHops } from './hexHops';
 import { sleighSort } from './sleighSort';
+import { chameleon } from './chameleon';
 
 /** Register new games here. Game-specific assets, rendering, and scoring belong in their plugin. */
-export const games: readonly GamePlugin[] = [holidayQuiz, game2048, snowflakeSteps, presentRelay, lanternLookout, iceBump, hexHops, sleighSort];
+export const games: readonly GamePlugin[] = [holidayQuiz, game2048, snowflakeSteps, presentRelay, lanternLookout, iceBump, hexHops, sleighSort, chameleon];
 
 export function randomGame(excludeId?: string): GamePlugin {
     if (games.length === 0) throw new Error('No games are registered.');

@@ -13,6 +13,7 @@ describe('GamePoster', () => {
             ['ice-bump', 'Ice Bump', 'Free-for-all'],
             ['hex-hops', 'Hex Hops', 'Free-for-all'],
             ['sleigh-sort', 'Sleigh Sort', 'Free-for-all'],
+            ['chameleon', 'Chameleon', 'Free-for-all'],
         ] as const;
         const scenes = new Set<string>();
         for (const [gameId, name, mode] of games) {
