@@ -17,12 +17,13 @@ describe('local game preview', () => {
     });
 
     it('applies game actions and keeps scores separate between restarts', () => {
-        const preview = startPreview('holiday-quiz');
-        const result = playPreview(preview, 0);
+        const preview = startPreview('merry-mug-match');
+        const target = (preview.round!.data as { target: { eyes: number; nose: number; smile: number } }).target;
+        const result = playPreview(preview, target);
         expect(result).not.toBe(preview);
-        expect([0, 1]).toContain(result.score);
-        expect(playPreview(result, 0)).toBe(result);
-        expect(startPreview('holiday-quiz').score).toBe(0);
+        expect([2, 5]).toContain(result.score);
+        expect(playPreview(result, target)).toBe(result);
+        expect(startPreview('merry-mug-match').score).toBe(0);
     });
 
     it('does not apply actions without a round', () => {

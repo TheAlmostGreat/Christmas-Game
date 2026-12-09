@@ -1,0 +1,8 @@
+.gauntlet-game { max-width: 430px; margin: auto; overflow-wrap: anywhere; }
+.gauntlet-art { display: block; width: min(100%, 240px); margin: .5rem auto; }
+.gauntlet-sweep { transform-origin: center; animation: gauntlet-sweep 1.4s linear infinite; }
+@keyframes gauntlet-sweep { 0%, 100% { transform: scaleX(1); } 50% { transform: scaleX(.45); } }
+@media (prefers-reduced-motion: reduce) { .gauntlet-sweep { animation: none; } }
+.gauntlet-signal { font-size: 1.2rem; }
+.gauntlet-controls { display: flex; gap: 8px; }
+.gauntlet-controls button { flex: 1; min-height: 48px; }
