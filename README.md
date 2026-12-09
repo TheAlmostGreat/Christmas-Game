@@ -16,6 +16,18 @@ The original party games take inspiration from the color-platform, cooperation a
 
 Present Relay, Lantern Lookout, Ice Bump, and Hex Hops require exactly four connected players. Teams, roles, and turn order are assigned randomly when the host starts a game. Players joining after one of these games starts wait for the next game. If the selected game needs a different player count, use **Shuffle game**. If a participant disconnects, they can rejoin with their original browser identity; otherwise the host can end the round.
 
+### Holiday Rooms
+
+Select **Holiday Rooms** explicitly from the host's game selector. This original, in-person social deduction game needs 6–24 connected players and a non-playing host. Players joining after the host starts the game must wait for the next one; a disconnected player can reconnect with the same browser identity. Everyone must move physically to their assigned room and speak in person.
+
+The host sets 1–5 rounds, an optional advisory timer, the number of travelers exchanged, permitted card sharing (color, full role, either, or neither), and whether room leaders are elected by a strict majority or named by the host. Players can talk and bluff regardless of the sharing setting. The sharing buttons display only the chosen information for showing another player in person; players must respect the host's rules, since nothing prevents someone from showing their private card or screen by other means.
+
+Roles and rooms are randomly dealt when the game starts. Roughly half the players receive unique roles, including Santa and the Holiday Spoiler; the rest are ordinary team members. The green Festive team wins if Santa and the Spoiler finish in different rooms, and the red Mischief team wins if they finish together. Special roles have a private secondary objective shown on their card. Each winning team member earns one point, and each player who completes their secondary objective earns one extra point, even if their team loses.
+
+In each non-final round, each room chooses a leader. Voters can change votes; a new strict majority replaces the leader and clears that room's traveler selections. Leaders select the specified number of players from their own room, including themselves if desired. Once both rooms have made their selections, the host exchanges those players and starts the next round; everyone moves to their new room. There is no exchange after the final round. The host manually reveals the results and awards points, then ends the game. The timer never advances rounds automatically.
+
+To test without a lobby, choose **Try games → Holiday Rooms**. Choose 6–24 local players, restart, and switch the **Viewing as** selector between the host and each player to perform their actions on one device. The test uses the same rules and temporary scores, but switching perspectives exposes every player's card, so it is for testing rather than private play.
+
 Ice Bump's countdown and collisions run on the host. Clients estimate the host's clock from received messages, so network delay can affect the displayed countdown; the host decides when moves close. Keep its browser tab open: background throttling can delay the countdown, and a disconnected player submits no new move. A WebGL-capable browser is required for the arena.
 
 To try any registered game without a lobby server, open the app and choose **Try games**. Select a game to play locally, restart it, or choose another. Four-player game previews fill the other seats with computer players. Test scores are temporary and never modify the saved tournament scoreboard. The selection covers are temporary code-drawn art, not approved generated assets.
@@ -70,7 +82,7 @@ Implement `GamePlugin` from `src/tournament/types.ts` and register it in `src/to
 
 Player-facing game components receive the lobby player, including the selected `avatarId`, when available. The ID is stable across reconnects; restored scores created before avatars were introduced may have a null avatar until the player joins again.
 
-Registered games automatically appear in local test mode. The test mode uses the plugin's normal round creation, player view, and action/scoring logic. Games declaring a fixed `playerCount` must also provide `previewBotAction` so the local player can test with computer opponents.
+Registered games appear in local test mode unless marked `manualOnly`. The test mode uses the plugin's normal round creation, player view, and action/scoring logic. Games declaring a fixed `playerCount` must also provide `previewBotAction` so the local player can test with computer opponents. Holiday Rooms is excluded from the random game rotation and has a dedicated local multi-player test instead of computer opponents.
 
 Follow the [shared art style guide](docs/art/style-guide.md) for future home page and game visuals.
 

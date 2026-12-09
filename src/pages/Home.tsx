@@ -10,6 +10,7 @@ import GamePreview from '@/components/GamePreview';
 import HomeArtwork from '@/components/HomeArtwork';
 import { avatarName, avatars, isAvatarId, type AvatarId } from '@/tournament/avatars';
 import { applyGameScores } from '@/tournament/scoring';
+import { HolidayRoomsHost, holidayRoomsAdmin } from '@/tournament/holidayRooms';
 
 function message(error: unknown): string {
     return error instanceof Error ? error.message : 'Something went wrong.';
@@ -71,7 +72,13 @@ export default function Home(): React.ReactNode {
         tournament.current = next;
         setSaved(next.players.map((player) => ({ ...player, connected: false })));
         dispatch(setTournament(next));
-        session.current?.broadcast({ type: 'state', tournament: next, hostTime: Date.now() });
+        session.current?.broadcastMapped((peerId) => {
+            const playerId = peers.current.get(peerId);
+            if (!playerId) return undefined;
+            const round = next.round;
+            const filtered = round ? getGame(round.gameId).playerRound?.(round, playerId) ?? round : null;
+            return { type: 'state', tournament: { ...next, round: filtered }, hostTime: Date.now() };
+        });
     }
 
     useEffect(() => {
@@ -244,6 +251,26 @@ export default function Home(): React.ReactNode {
         catch (error) { dispatch(setError(message(error))); }
     }
 
+    function selectGame(gameId: string): void {
+        const current = tournament.current;
+        if (!current || current.round) return;
+        try {
+            getGame(gameId);
+            commit({ ...current, gameId });
+        } catch (error) { dispatch(setError(message(error))); }
+    }
+
+    function roomsAdmin(action: unknown): void {
+        const current = tournament.current;
+        if (current?.round?.gameId !== 'holiday-rooms') return;
+        try {
+            const result = holidayRoomsAdmin(current.round, action);
+            const players = applyGameScores(current.players, null, { points: 0, ...(result.awards ? { awards: result.awards } : {}) });
+            commit({ ...current, round: result.round, players });
+            dispatch(setError(''));
+        } catch (error) { dispatch(setError(message(error))); }
+    }
+
     function overrideScore(id: string, score: number): void {
         const current = tournament.current;
         if (!current || current.round) return;
@@ -331,12 +358,19 @@ export default function Home(): React.ReactNode {
                             {game && <p><strong>{game.mode ?? 'Free-for-all'}</strong></p>}
                             {state?.round ? <>
                                 {lobby.role === 'player' && PlayerView && identity && <PlayerView key={state.round.id} round={state.round} playerId={identity.id} players={state.players} send={sendAction} hostClockOffset={hostClockOffset} {...(localPlayer ? { player: localPlayer } : {})} />}
-                                {lobby.role === 'host' && <><p>Players are playing on their devices. End the game when everyone is ready.</p><button onClick={endRound}>End game</button></>}
+                                {lobby.role === 'host' && <>{game?.id === 'holiday-rooms'
+                                    ? <HolidayRoomsHost round={state.round} players={state.players} send={roomsAdmin} />
+                                    : <p>Players are playing on their devices. End the game when everyone is ready.</p>}
+                                    <button onClick={endRound}>End game</button></>}
                             </> : lobby.role === 'host' ? <>
                                 <p>A game is chosen at random from the registered games. Start when everyone is ready.</p>
                                 {game?.playerCount && <p>{game.name} requires exactly {game.playerCount} connected players. Shuffle if your group is a different size.</p>}
                                 <div className="game-actions"><button onClick={startRound}>Start game</button>
                                     {games.length > 1 && <button className="secondary" onClick={shuffleGame}>Shuffle game</button>}</div>
+                                <label htmlFor="game-select">Or choose a game</label>{' '}
+                                <select id="game-select" value={state?.gameId ?? ''} onChange={(event) => { selectGame(event.target.value); }}>
+                                    {games.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+                                </select>
                             </> : <p>The host will start the next game when everyone is ready.</p>}
                         </section>
                         <section className="card">

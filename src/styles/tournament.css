@@ -59,6 +59,7 @@ legend { font-weight: 600; }
 .code { display: block; font-size: clamp(1.8rem, 7vw, 2.8rem); letter-spacing: .12em; overflow-wrap: anywhere; }
 .choices { display: grid; gap: .6rem; }
 .game-actions { display: flex; flex-wrap: wrap; gap: .6rem; }
+.holiday-rooms-art { display: block; width: min(100%, 240px); margin: 0 auto; border-radius: 12px; background: var(--night); }
 .preview-actions { margin-top: 1.2rem; }
 .board2048 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .4rem; max-width: 420px; padding: .5rem; border-radius: .6rem; background: #b9aa96; touch-action: none; }
 .tile { display: grid; place-items: center; aspect-ratio: 1; border-radius: .35rem; background: #d3c7b7; color: #65584b; font-weight: 800; font-size: clamp(1.05rem, 5vw, 2rem); }

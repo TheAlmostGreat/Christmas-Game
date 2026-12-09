@@ -14,6 +14,7 @@ const initialState: PreviewState = { round: null, score: 0 };
 
 export function startPreview(gameId: string): PreviewState {
     const game = getGame(gameId);
+    if (game.manualOnly) throw new Error('This game requires a hosted lobby.');
     if (game.playerCount !== undefined && (game.playerCount > PREVIEW_BOT_IDS.length + 1
         || (game.playerCount > 1 && !game.previewBotAction))) throw new Error('This game cannot be tested locally without enough computer players.');
     const playerIds = game.playerCount ? [PREVIEW_PLAYER_ID, ...PREVIEW_BOT_IDS.slice(0, game.playerCount - 1)] : [PREVIEW_PLAYER_ID];

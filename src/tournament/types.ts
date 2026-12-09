@@ -35,6 +35,8 @@ export interface GamePlugin {
     id: string;
     name: string;
     mode?: '2v2' | '1v3';
+    manualOnly?: boolean;
+    playerRound?: (round: Round, playerId: string) => Round;
     playerCount?: number;
     createRound: (playerIds: string[]) => Round;
     createPreviewRound?: (playerIds: string[]) => Round;
