@@ -42,7 +42,7 @@ export interface PlayerGameProps {
 export interface GamePlugin {
     id: string;
     name: string;
-    mode?: '2v2' | '1v3' | 'Teams';
+    mode?: '1v1' | '2v2' | '1v3' | 'Teams';
     manualOnly?: boolean;
     playerCount?: number;
     /** Total seats, including computer players, used for local test mode when playerCount is not fixed. */
