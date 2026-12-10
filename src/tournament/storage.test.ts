@@ -17,6 +17,10 @@ describe('browser persistence', () => {
         saveScores([{ id: 'a', name: 'Holly', score: 3, connected: true, avatarId: 'julia-2' }]);
         expect(loadScores()).toEqual([{ id: 'a', name: 'Holly', score: 3, connected: false, avatarId: 'julia-2' }]);
     });
+    it('persists tournament team assignments with scores', () => {
+        saveScores([{ id: 'a', name: 'Holly', score: 6, connected: true, avatarId: null, teamId: 'pair' }]);
+        expect(loadScores()).toEqual([{ id: 'a', name: 'Holly', score: 6, connected: false, avatarId: null, teamId: 'pair' }]);
+    });
     it('remembers the chosen avatar with the player identity', () => {
         saveAvatar('julia-1');
         expect(getIdentity().avatarId).toBe('julia-1');

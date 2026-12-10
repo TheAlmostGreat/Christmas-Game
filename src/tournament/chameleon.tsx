@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { fourPlayers } from './partyArt';
 import ChameleonArt from './chameleonArt';
+import { rankCompetitors } from './scoring';
 import type { GamePlugin, PlayerGameProps, Round } from './types';
 
 const categories = [
@@ -112,7 +113,7 @@ function ChameleonView({ round, playerId, players, send }: PlayerGameProps): Rea
         {data.phase === 'finished' && <p role="status"><strong>{data.winner === 'group' ? 'The group wins!' : 'The Chameleon wins!'}</strong>
             {' '}{data.accused === null ? 'The vote was tied. ' : data.accused !== data.chameleon ? `${display(data.accused)} was accused. ` : ''}
             The Chameleon was {display(data.chameleon!)}. The secret word was {data.secret}.
-            {data.guess && ` The guess was ${data.guess}.`} Winners earn 5 points.</p>}
+            {data.guess && ` The guess was ${data.guess}.`}</p>}
     </>;
 }
 
@@ -146,13 +147,15 @@ export const chameleon: GamePlugin = {
             const leaders = counts.filter((item) => item.count === max);
             const accused = leaders.length === 1 ? leaders[0]!.id : null;
             if (accused === data.chameleon) return { round: { ...round, data: { ...data, votes, accused, phase: 'guess' } }, points: 0 };
-            return { round: { ...round, data: { ...data, votes, accused, phase: 'finished', winner: 'chameleon' } }, points: 0, awards: { [data.chameleon]: 5 } };
+            const placements = rankCompetitors(data.players.map((id) => ({ players: [id], value: Number(id === data.chameleon) })));
+            return { round: { ...round, data: { ...data, votes, accused, phase: 'finished', winner: 'chameleon' } }, points: 0, awards: { [data.chameleon]: 5 }, placements };
         }
         if (data.phase === 'guess' && playerId === data.chameleon && action.type === 'guess' && 'word' in action
             && typeof action.word === 'string' && data.words.includes(action.word)) {
             const winner = action.word === data.secret ? 'chameleon' : 'group';
             const winners = winner === 'chameleon' ? [data.chameleon] : data.players.filter((id) => id !== data.chameleon);
-            return { round: { ...round, data: { ...data, guess: action.word, phase: 'finished', winner } }, points: 0, awards: Object.fromEntries(winners.map((id) => [id, 5])) };
+            const placements = rankCompetitors(data.players.map((id) => ({ players: [id], value: Number(winners.includes(id)) })));
+            return { round: { ...round, data: { ...data, guess: action.word, phase: 'finished', winner } }, points: 0, awards: Object.fromEntries(winners.map((id) => [id, 5])), placements };
         }
         return null;
     },

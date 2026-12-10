@@ -45,6 +45,7 @@ describe('Chameleon', () => {
         expect(chameleon.play(round, spy, { type: 'guess', word: 'not an option' })).toBeNull();
         const result = chameleon.play(round, spy, { type: 'guess', word: words.find((word) => word !== secret) })!;
         expect(result.awards).toEqual(Object.fromEntries(group.map((id) => [id, 5])));
+        expect(result.placements).toEqual([data(round).players.filter((id) => id !== spy).map((id) => [id]), [[spy]]]);
         expect(data(result.round).winner).toBe('group');
         expect(chameleon.play(result.round, spy, { type: 'guess', word: secret })).toBeNull();
         expect(chameleon.playerRound!(result.round, spy).data).toMatchObject({ secret, chameleon: spy });

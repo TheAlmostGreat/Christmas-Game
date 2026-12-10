@@ -37,12 +37,14 @@ export function loadScores(): Player[] | null {
         typeof (player as Player).id === 'string' &&
         typeof (player as Player).name === 'string' &&
         Number.isSafeInteger((player as Player).score) &&
+        (!('teamId' in player) || (typeof player.teamId === 'string' && player.teamId.length > 0)) &&
         (!('avatarId' in player) || player.avatarId === null || isAvatarId(player.avatarId)))) {
         throw new Error('Saved scores are invalid. They have not been overwritten.');
     }
-    return value.map((player: Player) => ({ id: player.id, name: player.name, score: player.score, avatarId: player.avatarId ?? null, connected: false }));
+    return value.map((player: Player) => ({ id: player.id, name: player.name, score: player.score, avatarId: player.avatarId ?? null, connected: false,
+        ...(player.teamId ? { teamId: player.teamId } : {}) }));
 }
 
 export function saveScores(players: Player[]): void {
-    localStorage.setItem(SCORES_KEY, JSON.stringify(players.map(({ id, name, score, avatarId }) => ({ id, name, score, avatarId }))));
+    localStorage.setItem(SCORES_KEY, JSON.stringify(players.map(({ id, name, score, avatarId, teamId }) => ({ id, name, score, avatarId, ...(teamId ? { teamId } : {}) }))));
 }

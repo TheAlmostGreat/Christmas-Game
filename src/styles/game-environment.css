@@ -1,0 +1,15 @@
+.game-environment {
+    position: relative; isolation: isolate; padding: 1rem; border-radius: 12px; overflow: hidden;
+    background-color: #fff4e0;
+    background-image: repeating-linear-gradient(90deg, #fff4e022 0 3px, transparent 3px 32px);
+}
+.environment-caption { display: block; font-size: .8rem; font-weight: 600; text-transform: capitalize; margin-bottom: .5rem; }
+.environment-forest {
+    background-color: #e5f0e8;
+    background-image: repeating-linear-gradient(135deg, #1f7a4d12 0 8px, transparent 8px 32px), repeating-linear-gradient(45deg, #1f7a4d12 0 8px, transparent 8px 32px);
+}
+.environment-ice { background-color: #e8f7fc; background-image: repeating-linear-gradient(155deg, transparent 0 36px, #8fd3e84d 36px 38px, transparent 38px 76px); }
+.environment-kitchen { background-image: repeating-conic-gradient(#d7263d16 0 25%, transparent 0 50%); background-size: 32px 32px; }
+.environment-workshop { background-color: #f6e8cf; background-image: repeating-linear-gradient(0deg, transparent 0 31px, #6b3e2626 31px 33px), repeating-linear-gradient(90deg, transparent 0 99px, #6b3e261a 99px 101px); }
+.environment-village { background-image: repeating-linear-gradient(0deg, transparent 0 22px, #d7263d18 22px 24px), repeating-linear-gradient(90deg, transparent 0 46px, #d7263d18 46px 48px); }
+.environment-sky { background-color: #eaeaf8; background-image: radial-gradient(circle, #f2b13488 1px, transparent 2px); background-size: 26px 26px; }

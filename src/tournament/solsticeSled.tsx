@@ -1,5 +1,8 @@
 import { useEffect, useState } from 'react';
 import type { GamePlugin, PlayerGameProps, Round } from './types';
+import PartyArena, { type ArenaActor, type ArenaProp } from './PartyArena';
+import { rankCompetitors } from './scoring';
+import type { Placements } from './types';
 import '../styles/solstice-sled.css';
 
 export const SLED_FINISH = 100;
@@ -32,7 +35,7 @@ function create(ids: string[]): Round {
     } satisfies SledState };
 }
 
-function resolve(data: SledState, now: number): { data: SledState; awards?: Record<string, number> } {
+function resolve(data: SledState, now: number): { data: SledState; awards?: Record<string, number>; placements?: Placements } {
     const racers: Record<string, Racer> = Object.fromEntries(data.order.map((id) => [id, { ...data.racers[id]! }]));
     const advances: Record<string, number> = {};
     const notes: Record<string, string[]> = {};
@@ -90,7 +93,9 @@ function resolve(data: SledState, now: number): { data: SledState; awards?: Reco
         }).length;
         return [id, rank === 1 ? 5 : rank === 2 ? 3 : rank === 3 ? 2 : 1];
     }));
-    return { data: next, awards };
+    const placements = rankCompetitors(data.order.map((id) => ({ players: [id],
+        value: racers[id]!.finish === null ? racers[id]!.distance : SLED_FINISH + SLED_MAX_TURNS - racers[id]!.finish })));
+    return { data: next, awards, placements };
 }
 
 const laneName = ['left', 'middle', 'right'];
@@ -101,40 +106,21 @@ const sledColors = [
     { background: 'var(--ice)', text: 'var(--ink)' }
 ] as const;
 
-function markerPositions(data: SledState): Record<string, { x: number; y: number }> {
-    const positions: Record<string, { x: number; y: number }> = {};
-    for (const id of data.order) {
-        const racer = data.racers[id]!;
-        const center = 110 + racer.lane * 70;
-        const target = 490 - racer.distance * 4.3;
-        const candidates = Array.from({ length: 40 }, (_, i) => i === 0 ? 0 : (i % 2 ? 1 : -1) * Math.ceil(i / 2) * 23);
-        const spots = candidates.flatMap((offset) => [-23, 0, 23].map((dx) => ({ x: center + dx, y: Math.min(490, Math.max(70, target + offset)) })));
-        positions[id] = spots.find((spot) => Object.values(positions).every((other) => Math.hypot(spot.x - other.x, spot.y - other.y) >= 22)) ?? spots[0]!;
-    }
-    return positions;
-}
-
-function Course({ data, playerId }: { data: SledState; playerId: string }): React.ReactNode {
-    const y = (distance: number): number => 490 - distance * 4.3;
-    const positions = markerPositions(data);
-    return <svg className="sled-course" viewBox="0 0 360 520" role="img" aria-label="Race map: snowy mountain below, night sky above; sled numbers match the standings">
-        <rect width="360" height="520" fill="var(--ice)" />
-        <rect width="360" height="275" fill="var(--night)" />
-        <path d="M0 275 Q60 235 120 275 T240 275 T360 275 V320 H0Z" fill="var(--ice)" />
-        <path d="M0 510 L80 320 L130 402 L230 300 L360 500Z" fill="var(--snow)" />
-        {[ [25,40], [65,110], [302,55], [331,180], [40,210], [275,140] ].map(([x, yy], i) => <g key={i} stroke="var(--gold)" strokeWidth="3"><path d={`M${x} ${yy! - 5}v10 M${x! - 5} ${yy}h10`} /></g>)}
-        {[95, 155, 215].map((yy) => <g key={yy} stroke="var(--ink)" strokeWidth="3" fill="var(--gold)"><path d={`M49 ${yy - 12}v8 M311 ${yy - 12}v8`} /><rect x="43" y={yy - 4} width="12" height="16" rx="3" /><rect x="305" y={yy - 4} width="12" height="16" rx="3" /></g>)}
-        <path d="M76 500 V48 Q180 25 284 48 V500Z" fill="var(--snow)" stroke="var(--ink)" strokeWidth="3" strokeLinejoin="round" />
-        <path d="M145 490 V50 M215 490 V50" stroke="var(--ice)" strokeWidth="3" strokeDasharray="8 8" />
-        <path d="M76 275 H284" stroke="var(--pine)" strokeWidth="3" strokeDasharray="4 5" />
-        <text x="8" y="267" fill="var(--snow)" fontSize="12">NIGHT</text><text x="8" y="295" fill="var(--ink)" fontSize="12">SNOW</text>
-        <path d="M76 60 H284" stroke="var(--candy)" strokeWidth="6" strokeDasharray="12 7" /><text x="126" y="35" fill="var(--snow)" fontSize="15" fontWeight="bold">FINISH</text>
-        {SLED_RAMPS.map((ramp) => <g key={ramp.at} transform={`translate(${110 + ramp.lane * 70} ${y(ramp.at)})`}><path d="M-20 8 L0 -10 L20 8Z" fill="var(--gold)" stroke="var(--ink)" strokeWidth="3" strokeLinejoin="round" /></g>)}
-        {data.order.map((id, i) => { const spot = positions[id]!, color = sledColors[i % sledColors.length]!; return <g key={id} transform={`translate(${spot.x} ${spot.y})`}>
-            <circle r="10" fill={color.background} stroke="var(--ink)" strokeWidth="2" />
-            {id === playerId && <circle r="12" fill="none" stroke="var(--gold)" strokeWidth="2" />}
-            <text textAnchor="middle" y="4" fontSize="11" fontWeight="bold" fill={color.text}>{i + 1}</text></g>; })}
-    </svg>;
+export function sledArenaPositions(data: SledState, playerId: string, lane: Lane, canPlay: boolean): ArenaActor[] {
+    return data.order.map((id, i) => {
+        const racer = data.racers[id]!, chosen = id === playerId && canPlay ? lane : data.moves[id]?.lane ?? racer.lane;
+        const nearby = (other: string): boolean => {
+            const otherRacer = data.racers[other]!;
+            const otherLane = other === playerId && canPlay ? lane : data.moves[other]?.lane ?? otherRacer.lane;
+            return otherLane === chosen && Math.abs(otherRacer.distance - racer.distance) < 3;
+        };
+        const index = data.order.slice(0, i).filter(nearby).length;
+        const count = data.order.filter(nearby).length;
+        const columns = Math.min(3, count), rows = Math.ceil(count / columns);
+        return { id, x: (chosen - 1) * 3 + (index % columns - (columns - 1) / 2),
+            z: 6 - racer.distance * .12 + (Math.floor(index / columns) - (rows - 1) / 2) * 1.15,
+            y: .25, label: `Sled ${i + 1}` };
+    });
 }
 
 function SledControls({ data, me, playerId, send }: { data: SledState; me: Racer; playerId: string; send: (action: unknown) => void }): React.ReactNode {
@@ -142,9 +128,30 @@ function SledControls({ data, me, playerId, send }: { data: SledState; me: Racer
     const [stunt, setStunt] = useState(false);
     const locked = Object.hasOwn(data.moves, playerId), canPlay = !data.finished && me.finish === null && !locked;
     const nearby = SLED_RAMPS.filter((ramp) => ramp.at > me.distance && ramp.at <= me.distance + 10);
+    const laneX = (value: number): number => (value - 1) * 3;
+    const zAt = (distance: number): number => 6 - distance * .12;
+    const racers = sledArenaPositions(data, playerId, lane, canPlay);
+    const props: ArenaProp[] = [
+        ...SLED_RAMPS.map((ramp) => ({ id: `ramp-${ramp.at}`, kind: 'ramp' as const, x: laneX(ramp.lane), z: zAt(ramp.at), width: 1.4, depth: .8, height: .35, color: '#f2b134' })),
+        ...racers.map((racer) => ({ id: `sled-${racer.id}`, kind: 'box' as const, x: racer.x, z: racer.z, width: .9, depth: 1.2, height: .25, color: '#c83040' })),
+        { id: 'finish-left', kind: 'pole', x: -5, z: -6, height: 2, color: '#d52e42' },
+        { id: 'finish-right', kind: 'pole', x: 5, z: -6, height: 2, color: '#d52e42' }
+    ];
     return <>
+        <PartyArena label="Solstice Sled course: move left or right to choose your lane."
+            size={8} playerId={playerId} actors={racers} props={props}
+            lines={[-1.5, 1.5].map((x) => ({ id: `divider-${x}`, from: { x, z: -6 }, to: { x, z: 6 }, y: .05, color: '#ffffff' }))}
+            onMove={canPlay ? (point) => {
+                const actor = racers.find((racer) => racer.id === playerId)!;
+                const dx = point.x - actor.x;
+                let next = Math.max(0, Math.min(2, Math.round(point.x / 3 + 1)));
+                if (next === lane && Math.abs(Math.abs(dx) - .5) < .01 && Math.abs(point.z - actor.z) < .01) next += Math.sign(dx);
+                next = Math.max(0, Math.min(2, next, me.lane + 1));
+                next = Math.max(me.lane - 1, next);
+                setLane(next as Lane);
+            } : undefined} />
         <p>Ramps within the next 10: {nearby.length ? nearby.map((r) => `${r.at}, ${laneName[r.lane]}`).join('; ') : 'none'}.</p>
-        <fieldset disabled={!canPlay}><legend>Choose a lane (move at most one)</legend><div className="sled-options">{([0, 1, 2] as Lane[]).map((value) => <button type="button" key={value} aria-pressed={lane === value} disabled={Math.abs(value - me.lane) > 1} onClick={() => { setLane(value); }}>{laneName[value]}</button>)}</div></fieldset>
+        <p>Selected lane: {laneName[lane]}. Move left or right in the arena (at most one lane per leg).</p>
         <fieldset disabled={!canPlay}><legend>Stunt</legend><div className="sled-options"><button type="button" aria-pressed={!stunt} onClick={() => { setStunt(false); }}>Stay low</button><button type="button" aria-pressed={stunt} onClick={() => { setStunt(true); }}>Try stunt</button></div></fieldset>
         <button className="sled-lock" type="button" disabled={!canPlay} onClick={() => { send({ turn: data.turn, lane, stunt }); }}>Lock choice</button>
         {locked && <p role="status">Choice locked. Waiting for the other sleds or the clock.</p>}
@@ -165,14 +172,14 @@ function SledView({ round, playerId, players, send, hostClockOffset = 0 }: Playe
         <h3>Solstice Sled</h3>
         <p>Race down the snow and into the lantern-lit sky! Choose a lane and lock each leg. A stunt crossing a ramp in your lane gains 4; without a ramp it loses 3. Sleds meeting in the same lane bump and lose 2.</p>
         <p><strong>{data.finished ? 'Race complete' : `Leg ${data.turn + 1} · ${Math.max(0, Math.ceil((data.deadline + hostClockOffset - now) / 1000))}s`}</strong></p>
-        <div className="sled-layout"><Course data={data} playerId={playerId} /><div>
+        <div className="sled-layout"><div>
             <p>You are sled {data.order.indexOf(playerId) + 1}, at {me.distance}/{SLED_FINISH}, {laneName[me.lane]} lane. {me.note}.</p>
-            {!data.finished && me.finish === null && <SledControls key={data.turn} data={data} me={me} playerId={playerId} send={send} />}
+            <SledControls key={data.turn} data={data} me={me} playerId={playerId} send={send} />
             {me.finish !== null && !data.finished && <p role="status">You crossed the finish! Waiting for the other sleds.</p>}
         </div></div>
-        <p>Map markers are spaced apart when crowded; see standings for exact distances.</p>
+        <p>Sleds are spaced apart when crowded; see standings for exact distances.</p>
         <h4>Standings</h4><ol className="sled-standings">{ordered.map((id) => { const i = data.order.indexOf(id), color = sledColors[i % sledColors.length]!; return <li key={id}><span className="sled-number" style={{ backgroundColor: color.background, color: color.text }}>{i + 1}</span> {name(id)}{id === playerId ? ' (you)' : ''}: {data.racers[id]!.distance}/{SLED_FINISH}{data.racers[id]!.finish !== null ? ' · finished' : ''} — {data.racers[id]!.note}</li>; })}</ol>
-        <p>First earns 5 points, second 3, third 2, others 1; tied places share points. A missing choice coasts 6. The race ends when everyone finishes or after {SLED_MAX_TURNS} legs.</p>
+        <p>A missing choice coasts 6. The race ends when everyone finishes or after {SLED_MAX_TURNS} legs.</p>
     </section>;
 }
 
@@ -192,7 +199,7 @@ export const solsticeSled: GamePlugin = {
         const data = sledState(round);
         if (data.finished || (now < data.deadline && !data.order.every((id) => data.racers[id]!.finish !== null || Object.hasOwn(data.moves, id)))) return null;
         const result = resolve(data, now);
-        return { round: { ...round, data: result.data }, ...(result.awards ? { awards: result.awards } : {}) };
+        return { round: { ...round, data: result.data }, ...(result.awards ? { awards: result.awards, placements: result.placements } : {}) };
     },
     previewBotAction: (round, id) => {
         const data = sledState(round), racer = data.racers[id];

@@ -1,5 +1,6 @@
 import { shufflePlayers } from './partyArt';
 import { IceArena } from './iceArena';
+import { rankCompetitors } from './scoring';
 import type { GamePlugin, Round } from './types';
 
 export interface Vector { x: number; z: number }
@@ -15,6 +16,7 @@ export interface IceState {
     frames: Record<string, Penguin>[];
     contenders: string[];
     winners: string[];
+    eliminated: Record<string, number>;
 }
 
 export const MIN_PLAYERS = 2;
@@ -42,7 +44,7 @@ function create(ids: string[], randomize: boolean): Round {
     }));
     return {
         id: crypto.randomUUID(), gameId: 'ice-bump',
-        data: { order, players, moves: {}, turn: 0, radius, phase: 'aim', deadline: Date.now() + AIM_MS, frames: [], contenders: [], winners: [] }
+        data: { order, players, moves: {}, turn: 0, radius, phase: 'aim', deadline: Date.now() + AIM_MS, frames: [], contenders: [], winners: [], eliminated: {} }
     };
 }
 
@@ -103,7 +105,9 @@ export const iceBump: GamePlugin = {
         if (data.phase === 'finished' || (now < data.deadline && !(data.phase === 'aim' && allLocked(data)))) return null;
         if (data.phase === 'aim') {
             const { players, frames } = simulate(data);
-            return { round: { ...round, data: { ...data, players, frames, contenders: data.order.filter((id) => data.players[id]!.alive), phase: 'slide', deadline: now + ARROW_MS + SLIDE_MS } } };
+            const eliminated = { ...data.eliminated };
+            for (const id of data.order) if (data.players[id]!.alive && !players[id]!.alive) eliminated[id] = data.turn;
+            return { round: { ...round, data: { ...data, players, eliminated, frames, contenders: data.order.filter((id) => data.players[id]!.alive), phase: 'slide', deadline: now + ARROW_MS + SLIDE_MS } } };
         }
         const radius = Math.max(.5, data.radius - rinkRadius(data.order.length) * .08);
         const players = Object.fromEntries(data.order.map((id) => {
@@ -114,10 +118,13 @@ export const iceBump: GamePlugin = {
         const finished = alive.length <= 1;
         const winners = alive.length ? alive : data.order.filter((id) => data.players[id]!.alive).length
             ? data.order.filter((id) => data.players[id]!.alive) : data.contenders;
-        const next: IceState = { ...data, players, radius, turn: data.turn + 1, moves: {}, frames: [],
+        const eliminated = { ...data.eliminated };
+        for (const id of data.order) if (data.players[id]!.alive && !players[id]!.alive) eliminated[id] = data.turn;
+        const next: IceState = { ...data, players, eliminated, radius, turn: data.turn + 1, moves: {}, frames: [],
             phase: finished ? 'finished' : 'aim', deadline: now + AIM_MS, winners: finished ? winners : [] };
         const awards = finished ? Object.fromEntries(data.order.map((id) => [id, winners.includes(id) ? winners.length === 1 ? 5 : 2 : 1])) : undefined;
-        return { round: { ...round, data: next }, ...(awards ? { awards } : {}) };
+        const placements = finished ? rankCompetitors(data.order.map((id) => ({ players: [id], value: winners.includes(id) ? data.turn + 1 : eliminated[id] ?? -1 }))) : undefined;
+        return { round: { ...round, data: next }, ...(awards ? { awards, placements } : {}) };
     },
     previewBotAction: (round, id) => {
         const data = iceState(round), p = data.players[id];

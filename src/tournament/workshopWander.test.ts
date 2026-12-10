@@ -1,4 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { solveFloor, workshopWander } from './workshopWander';
 import { startPreview, tickPreview } from './preview';
 
@@ -6,6 +8,13 @@ interface Explorer { floor: number; position: number; boxes: number[]; moves: nu
 interface WanderTestState { explorers: Record<string, Explorer>; deadline: number; nextBotMove: number; finished: boolean }
 
 describe('Workshop Wander', () => {
+    it('renders the spatial maze with keyboard movement instructions', () => {
+        const round = workshopWander.createRound(['one', 'two']);
+        const markup = renderToStaticMarkup(createElement(workshopWander.PlayerView, { round, playerId: 'one', send: vi.fn() }));
+        expect(markup).toContain('Workshop maze');
+        expect(markup).toContain('arrow keys');
+        expect(markup).not.toContain('<svg');
+    });
     it('validates moves, resets stuck floors, and can solve every floor', () => {
         expect(() => workshopWander.createRound(['one'])).toThrow('2 to 12');
         expect(() => workshopWander.createRound(['one', 'one'])).toThrow('2 to 12');
@@ -37,6 +46,7 @@ describe('Workshop Wander', () => {
         round = workshopWander.play(round, 'one', { revision: 0, direction: 'right' })!.round;
         const result = workshopWander.tick!(round, (round.data as WanderTestState).deadline)!;
         expect(result.awards).toEqual({ one: 5 });
+        expect(result.placements).toEqual([[['one']], [['two']]]);
     });
 
     it('moves local preview bots over time rather than completing instantly', () => {

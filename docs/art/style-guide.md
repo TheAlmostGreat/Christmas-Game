@@ -53,7 +53,7 @@ Save complete prompts in `docs/art/prompts/`. Attach 3–5 approved anchor image
 
 ### Tier 3 — optional 3D
 
-Off by default. A game must justify why 3D is needed. Use an image-to-3D service, rig and animate in Blender, and export `.glb`. Keep the same palette, silhouettes and Christmas theme, within the mobile budget. A rounded low-detail sleigh is an example only when genuinely changing viewpoints require it; avoid realistic decoration and 3D where Tier 1 is suitable.
+The eight spatial party games and Ice Bump use the existing Three.js renderer: shared, code-built blocky characters and props, without generated models or external moving assets. Positioning alongside teammates and opponents is part of their interaction. Keep the same palette, silhouettes and Christmas theme, within the mobile budget. Detailed imported models remain off by default and must justify their need.
 
 ## Snow and motifs
 

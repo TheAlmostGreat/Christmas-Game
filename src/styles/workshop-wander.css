@@ -1,2 +1,1 @@
-.wander-directions { display: grid; grid-template-columns: repeat(3, 48px); gap: 8px; justify-content: center; margin: .75rem 0; }
-.wander-directions button { min-width: 48px; min-height: 48px; padding: 0; font-size: 1.4rem; }
+.flash-game .party-arena { margin: .75rem auto; }

@@ -1,4 +1,2 @@
-.slice-game { max-width: 430px; margin: auto; overflow-wrap: anywhere; }
-.slice-board { display: block; width: min(100%, 220px); margin: .5rem auto; }
-.slice-control { display: grid; gap: 4px; font-weight: 600; }
-.slice-control input { width: 100%; min-height: 48px; margin: 0; accent-color: var(--pine); }
+.slice-game { max-width: 600px; margin: auto; overflow-wrap: anywhere; }
+.slice-game > button { min-height: 48px; margin-top: 8px; }
