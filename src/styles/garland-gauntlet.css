@@ -1,4 +1,9 @@
 .gauntlet-game { max-width: 760px; margin: auto; overflow-wrap: anywhere; }
+.gauntlet-arena { display: grid; }
+.gauntlet-arena > .party-arena { grid-area: 1 / 1; }
+.gauntlet-countdown { grid-area: 1 / 1; align-self: center; justify-self: center; z-index: 1; display: grid; justify-items: center; pointer-events: none; color: var(--gold); text-shadow: 3px 3px 0 var(--ink), -2px -2px 0 var(--ink); }
+.gauntlet-countdown span { font-size: clamp(1.5rem, 4vw, 2.5rem); font-weight: 700; }
+.gauntlet-countdown strong { font-size: clamp(5rem, 20vw, 10rem); line-height: 1.1; }
 .gauntlet-signal { font-size: 1.2rem; }
 .gauntlet-controls { display: flex; gap: 8px; }
 .gauntlet-controls button { flex: 1; min-height: 48px; }

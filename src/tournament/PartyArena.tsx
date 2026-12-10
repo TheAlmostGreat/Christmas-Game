@@ -5,6 +5,7 @@ import { AvatarPortrait } from './AvatarPortrait';
 import { addAvatarFigure } from './avatarFigure';
 import { createAvatarMarker } from './avatarMarker';
 import { createGarland } from './garlandDecoration';
+import { createArenaGestures } from './arenaGestures';
 import type { Player } from './types';
 import '../styles/party-arena.css';
 
@@ -19,7 +20,7 @@ export interface ArenaLine { id: string; from: ArenaPoint; to: ArenaPoint; y?: n
 export interface ArenaPlatform extends ArenaPoint { id: string; radius: number; color?: string }
 interface ArenaProps {
     actors: ArenaActor[]; props?: ArenaProp[]; polygons?: ArenaPolygon[]; lines?: ArenaLine[];
-    playerId: string; onMove?: ((point: ArenaPoint) => void) | undefined; onSelect?: ((id: string) => void) | undefined;
+    playerId: string; onMove?: ((point: ArenaPoint) => void) | undefined; onSelect?: ((id: string) => void) | undefined; onTap?: (() => void) | undefined;
     label: string; size?: number; floorRadius?: number; platforms?: ArenaPlatform[]; walking?: boolean; players?: readonly Player[] | undefined;
 }
 
@@ -94,9 +95,28 @@ export function PartyArena(input: ArenaProps): React.ReactNode {
             world.add(props, polygons, lines);
             const scenery = new THREE.Group(); world.add(scenery);
             const edge = (latest.current.size ?? 8) + 2;
+            const iceFloes = environment.theme === 'ice' && !!latest.current.platforms;
+            const mountainGeometry = iceFloes ? new THREE.ConeGeometry(1, 1, 5) : undefined;
+            const foamGeometry = iceFloes ? new THREE.RingGeometry(1, 1.04, 64) : undefined;
+            const waterGeometry = iceFloes ? new THREE.PlaneGeometry(140, 140, 32, 32) : undefined;
+            const waterMaterial = iceFloes ? new THREE.MeshStandardMaterial({ color: '#287FAA', roughness: .3, flatShading: true }) : undefined;
+            if (waterGeometry && waterMaterial) {
+                const water = new THREE.Mesh(waterGeometry, waterMaterial);
+                water.rotation.x = -Math.PI / 2; water.position.y = -.32; scenery.add(water);
+                scene.fog = new THREE.Fog('#D9F0F8', 35, 100);
+            }
+            const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
             for (let i = 0; i < 8; i++) {
                 const x = (i - 3.5) * edge / 4, z = -edge;
-                if (environment.theme === 'forest' || environment.theme === 'ice') {
+                if (iceFloes && mountainGeometry) {
+                    const height = 3 + i % 3;
+                    const mountain = new THREE.Mesh(mountainGeometry, material('#6E93A8'));
+                    mountain.position.set(x * 1.8, height / 2 - .3, z - 8);
+                    mountain.scale.set(height * .75, height, height * .75); scenery.add(mountain);
+                    const snow = new THREE.Mesh(mountainGeometry, material('#F4F7FB'));
+                    snow.position.set(x * 1.8, height * .78 - .3, z - 7.8);
+                    snow.scale.set(height * .33, height * .44, height * .33); scenery.add(snow);
+                } else if (environment.theme === 'forest' || environment.theme === 'ice') {
                     cube(scenery, '#6B3E26', x, .8, z, .5, 1.6, .5);
                     for (let tier = 0; tier < 3; tier++) {
                         cube(scenery, '#1F7A4D', x, 1.5 + tier * .8, z, 2.5 - tier * .6, .9, 2.5 - tier * .6);
@@ -117,7 +137,7 @@ export function PartyArena(input: ArenaProps): React.ReactNode {
                 }
             }
             if (environment.theme === 'ice') {
-                cube(scenery, '#287FAA', 0, -.65, 0, edge * 3, .3, edge * 3);
+                if (!iceFloes) cube(scenery, '#287FAA', 0, -.65, 0, edge * 3, .3, edge * 3);
                 for (let i = 0; i < 12; i++) {
                     const angle = i * Math.PI / 6;
                     const floe = cube(scenery, '#F4F7FB', Math.sin(angle) * (edge + 2), -.3,
@@ -139,12 +159,12 @@ export function PartyArena(input: ArenaProps): React.ReactNode {
             const hit = new THREE.Vector3();
             let movementTarget: ArenaPoint | undefined;
             let lastMove = 0;
-            const pointAt = (event: PointerEvent): void => {
+            const pointAt = (event: Pick<PointerEvent, 'clientX' | 'clientY'>): void => {
                 const rect = renderer.domElement.getBoundingClientRect();
                 pointer.set((event.clientX - rect.left) / rect.width * 2 - 1, -(event.clientY - rect.top) / rect.height * 2 + 1);
                 raycaster.setFromCamera(pointer, camera);
             };
-            const move = (event: PointerEvent): void => {
+            const move = (event: Pick<PointerEvent, 'clientX' | 'clientY'>): void => {
                 if (!latest.current.onMove) return;
                 pointAt(event);
                 if (raycaster.ray.intersectPlane(ground, hit)) {
@@ -155,16 +175,23 @@ export function PartyArena(input: ArenaProps): React.ReactNode {
                 }
 
             };
-            let dragging = false;
+            const gesture = createArenaGestures({
+                canTap: () => !!latest.current.onTap,
+                tap: () => { latest.current.onTap?.(); },
+                move,
+                stop: () => { movementTarget = undefined; }
+            });
             const down = (event: PointerEvent): void => {
+                if (!event.isPrimary || event.button !== 0) return;
                 container.focus();
                 pointAt(event);
                 const selected = raycaster.intersectObjects(props.children, true).find((item) => typeof item.object.userData['id'] === 'string');
                 if (selected && latest.current.onSelect) { movementTarget = undefined; latest.current.onSelect(String(selected.object.userData['id'])); return; }
-                dragging = true; renderer.domElement.setPointerCapture(event.pointerId); move(event);
+                if (gesture.down(event)) renderer.domElement.setPointerCapture(event.pointerId);
             };
-            const drag = (event: PointerEvent): void => { if (dragging) move(event); };
-            const up = (): void => { dragging = false; };
+            const drag = (event: PointerEvent): void => { gesture.move(event); };
+            const up = (event: PointerEvent): void => { gesture.up(event); };
+            const cancel = (event: PointerEvent): void => { gesture.cancel(event); };
             const keydown = (event: KeyboardEvent): void => {
                 const me = latest.current.actors.find((actor) => actor.id === latest.current.playerId);
                 if (!me || !latest.current.onMove) return;
@@ -178,7 +205,8 @@ export function PartyArena(input: ArenaProps): React.ReactNode {
             renderer.domElement.addEventListener('pointerdown', down);
             renderer.domElement.addEventListener('pointermove', drag);
             renderer.domElement.addEventListener('pointerup', up);
-            renderer.domElement.addEventListener('pointercancel', up);
+            renderer.domElement.addEventListener('pointercancel', cancel);
+            renderer.domElement.addEventListener('lostpointercapture', cancel);
             container.addEventListener('keydown', keydown);
             const render = (): void => {
                 const current = latest.current, size = current.size ?? 8;
@@ -204,7 +232,7 @@ export function PartyArena(input: ArenaProps): React.ReactNode {
                     dynamicGeometries.length = 0;
                     if (current.platforms) {
                         for (const platform of current.platforms) {
-                            const rim = new THREE.Mesh(platformGeometry, material(platform.color ?? palette.trim));
+                            const rim = new THREE.Mesh(platformGeometry, material(iceFloes ? '#8FD3E8' : platform.color ?? palette.trim));
                             rim.position.set(platform.x, -.3, platform.z);
                             rim.scale.set(platform.radius + .08, 1, platform.radius + .08);
                             polygons.add(rim);
@@ -212,6 +240,11 @@ export function PartyArena(input: ArenaProps): React.ReactNode {
                             floor.position.set(platform.x, -.2, platform.z);
                             floor.scale.set(platform.radius, 1, platform.radius);
                             polygons.add(floor);
+                            if (foamGeometry) {
+                                const foam = new THREE.Mesh(foamGeometry, material('#F4F7FB'));
+                                foam.rotation.x = -Math.PI / 2; foam.position.set(platform.x, -.26, platform.z);
+                                foam.scale.setScalar(platform.radius + .12); polygons.add(foam);
+                            }
                         }
                     } else {
                         const floor = new THREE.Mesh(current.floorRadius ? platformGeometry : geometry, floorMaterial);
@@ -286,18 +319,27 @@ export function PartyArena(input: ArenaProps): React.ReactNode {
                 camera.position.set(0, size * 1.7 + 6, size * 1.4 + 6);
                 camera.position.multiplyScalar(Math.max(1, 1 / camera.aspect));
                 camera.lookAt(0, 0, 0);
+                if (waterGeometry && !reducedMotion && !document.hidden) {
+                    const position = waterGeometry.getAttribute('position'), time = performance.now() / 1000;
+                    for (let i = 0; i < position.count; i++) {
+                        position.setZ(i, Math.sin(position.getX(i) * .8 + time) * .025 + Math.cos(position.getY(i) * .65 + time * .8) * .02);
+                    }
+                    position.needsUpdate = true; waterGeometry.computeVertexNormals();
+                }
                 if (!document.hidden) renderer.render(scene, camera);
             };
             renderer.setAnimationLoop(render);
             cleanup = () => {
                 renderer.setAnimationLoop(null); observer.disconnect();
                 renderer.domElement.removeEventListener('pointerdown', down); renderer.domElement.removeEventListener('pointermove', drag);
-                renderer.domElement.removeEventListener('pointerup', up); renderer.domElement.removeEventListener('pointercancel', up);
+                renderer.domElement.removeEventListener('pointerup', up); renderer.domElement.removeEventListener('pointercancel', cancel);
+                renderer.domElement.removeEventListener('lostpointercapture', cancel);
                 container.removeEventListener('keydown', keydown);
                 geometry.dispose(); platformGeometry.dispose(); for (const item of dynamicGeometries) item.dispose(); for (const item of materials.values()) item.dispose();
                 for (const object of lineObjects.values()) object.dispose();
                 for (const disposeMarker of markers.values()) disposeMarker();
                 floorTexture.dispose(); floorMaterial.dispose();
+                mountainGeometry?.dispose(); foamGeometry?.dispose(); waterGeometry?.dispose(); waterMaterial?.dispose();
                 renderer.dispose(); renderer.domElement.remove();
             };
         }).catch((caught: unknown) => {
@@ -309,7 +351,7 @@ export function PartyArena(input: ArenaProps): React.ReactNode {
     return <>
         {error && <p role="alert">3D rendering unavailable: {error}</p>}
         <div ref={mount} className="party-arena" tabIndex={0} role="application" aria-label={input.label} />
-        {input.onMove && <p className="hint">Drag or tap the arena to move. Focus the arena and use arrow keys with a keyboard.</p>}
+        {input.onMove && <p className="hint">{input.onTap ? 'Drag your finger across the arena to move; tap to jump.' : 'Drag or tap the arena to move.'} Focus the arena and use arrow keys with a keyboard.</p>}
         <div className="party-roster">{input.actors.map((actor, i) => <span key={actor.id}><AvatarPortrait avatarId={input.players?.find((player) => player.id === actor.id)?.avatarId ?? null} /> {i + 1}: {actor.label ?? actor.id}{actor.id === input.playerId ? ' (you)' : ''}</span>)}</div>
     </>;
 }

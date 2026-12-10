@@ -30,6 +30,10 @@ describe('Christmas environments', () => {
             const View = game.PlayerView;
             const html = renderToStaticMarkup(<View round={game.playerRound?.(round, ids[0]!) ?? round} playerId={ids[0]!} send={vi.fn()} />);
             expect(html, game.id).toContain('data-environment=');
+            if (game.id === 'garland-gauntlet') {
+                expect(html).toContain('data-environment="ice"');
+                expect(html).toContain('Christmas ice floes');
+            }
             expect(round, game.id).toEqual(before);
         }
     });
