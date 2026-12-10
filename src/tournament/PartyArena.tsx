@@ -10,18 +10,20 @@ import type { Player } from './types';
 import '../styles/party-arena.css';
 
 export interface ArenaPoint { x: number; z: number }
-export interface ArenaActor extends ArenaPoint { id: string; y?: number; color?: string | undefined; label?: string; jumping?: boolean }
+export interface ArenaActor extends ArenaPoint { id: string; y?: number; color?: string | undefined; label?: string; jumping?: boolean; ragdoll?: number }
 export interface ArenaProp extends ArenaPoint {
-    id: string; kind: 'box' | 'penguin' | 'wall' | 'ramp' | 'pole' | 'face' | 'star';
+    id: string; kind: 'box' | 'gift' | 'penguin' | 'wall' | 'ramp' | 'pole' | 'face' | 'star';
     y?: number; width?: number; depth?: number; height?: number; color?: string | undefined;
 }
 export interface ArenaPolygon { id: string; points: ArenaPoint[]; color?: string; height?: number }
 export interface ArenaLine { id: string; from: ArenaPoint; to: ArenaPoint; y?: number; color?: string; width?: number; kind?: 'garland' }
 export interface ArenaPlatform extends ArenaPoint { id: string; radius: number; color?: string }
+interface ArenaBurst extends ArenaPoint { id: string; age: number; phrase: string }
 interface ArenaProps {
     actors: ArenaActor[]; props?: ArenaProp[]; polygons?: ArenaPolygon[]; lines?: ArenaLine[];
     playerId: string; onMove?: ((point: ArenaPoint) => void) | undefined; onSelect?: ((id: string) => void) | undefined; onTap?: (() => void) | undefined;
     label: string; size?: number; floorRadius?: number; platforms?: ArenaPlatform[]; walking?: boolean; players?: readonly Player[] | undefined;
+    firstPerson?: boolean; cameraResetKey?: number; bursts?: ArenaBurst[];
 }
 
 const colors = ['#D7263D', '#1F7A4D', '#F2B134', '#8FD3E8'];
@@ -30,6 +32,7 @@ export function PartyArena(input: ArenaProps): React.ReactNode {
     const environment = useGameEnvironment();
     const mount = useRef<HTMLDivElement>(null);
     const latest = useRef(input);
+    const viewYaw = useRef(0);
     const [error, setError] = useState('');
     useEffect(() => { latest.current = input; }, [input]);
     useEffect(() => {
@@ -48,7 +51,7 @@ export function PartyArena(input: ArenaProps): React.ReactNode {
             renderer.setClearColor(palette.sky);
             container.appendChild(renderer.domElement);
             const scene = new THREE.Scene();
-            const camera = new THREE.PerspectiveCamera(45, 1, .1, 250);
+            const camera = new THREE.PerspectiveCamera(latest.current.firstPerson ? 75 : 45, 1, .1, 250);
             scene.add(new THREE.HemisphereLight('#FFF4E0', '#8FD3E8', 2.5));
             const sun = new THREE.DirectionalLight('#FFF4E0', 3);
             sun.position.set(-8, 18, 10); scene.add(sun);
@@ -90,6 +93,8 @@ export function PartyArena(input: ArenaProps): React.ReactNode {
             };
             const actors = new Map<string, import('three').Group>();
             const markers = new Map<string, () => void>();
+            const bursts = new Map<string, { group: import('three').Group; texture: import('three').CanvasTexture; spriteMaterial: import('three').SpriteMaterial }>();
+            const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
             const props = new THREE.Group(), polygons = new THREE.Group(), lines = new THREE.Group();
             const lineObjects = new Map<string, { group: import('three').Group; signature: string; dispose: () => void }>();
             world.add(props, polygons, lines);
@@ -105,7 +110,6 @@ export function PartyArena(input: ArenaProps): React.ReactNode {
                 water.rotation.x = -Math.PI / 2; water.position.y = -.32; scenery.add(water);
                 scene.fog = new THREE.Fog('#D9F0F8', 35, 100);
             }
-            const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
             for (let i = 0; i < 8; i++) {
                 const x = (i - 3.5) * edge / 4, z = -edge;
                 if (iceFloes && mountainGeometry) {
@@ -159,6 +163,8 @@ export function PartyArena(input: ArenaProps): React.ReactNode {
             const hit = new THREE.Vector3();
             let movementTarget: ArenaPoint | undefined;
             let lastMove = 0;
+            let pitch = -.22, facingPlayer = '';
+            const keys = new Set<string>();
             const pointAt = (event: Pick<PointerEvent, 'clientX' | 'clientY'>): void => {
                 const rect = renderer.domElement.getBoundingClientRect();
                 pointer.set((event.clientX - rect.left) / rect.width * 2 - 1, -(event.clientY - rect.top) / rect.height * 2 + 1);
@@ -175,6 +181,8 @@ export function PartyArena(input: ArenaProps): React.ReactNode {
                 }
 
             };
+            let dragging = false;
+            let pointerX = 0, pointerY = 0, dragDistance = 0;
             const gesture = createArenaGestures({
                 canTap: () => !!latest.current.onTap,
                 tap: () => { latest.current.onTap?.(); },
@@ -184,17 +192,42 @@ export function PartyArena(input: ArenaProps): React.ReactNode {
             const down = (event: PointerEvent): void => {
                 if (!event.isPrimary || event.button !== 0) return;
                 container.focus();
+                if (latest.current.firstPerson) {
+                    dragging = true; pointerX = event.clientX; pointerY = event.clientY; dragDistance = 0;
+                    renderer.domElement.setPointerCapture(event.pointerId); return;
+                }
                 pointAt(event);
                 const selected = raycaster.intersectObjects(props.children, true).find((item) => typeof item.object.userData['id'] === 'string');
                 if (selected && latest.current.onSelect) { movementTarget = undefined; latest.current.onSelect(String(selected.object.userData['id'])); return; }
                 if (gesture.down(event)) renderer.domElement.setPointerCapture(event.pointerId);
             };
-            const drag = (event: PointerEvent): void => { gesture.move(event); };
-            const up = (event: PointerEvent): void => { gesture.up(event); };
-            const cancel = (event: PointerEvent): void => { gesture.cancel(event); };
+            const drag = (event: PointerEvent): void => {
+                if (!latest.current.firstPerson) { gesture.move(event); return; }
+                if (!dragging) return;
+                if (latest.current.firstPerson) {
+                    const dx = event.clientX - pointerX, dy = event.clientY - pointerY;
+                    viewYaw.current += dx * .006; pitch = Math.max(-1.1, Math.min(.65, pitch - dy * .006));
+                    dragDistance += Math.abs(dx) + Math.abs(dy);
+                    pointerX = event.clientX; pointerY = event.clientY;
+                } else move(event);
+            };
+            const up = (event: PointerEvent): void => {
+                if (dragging && latest.current.firstPerson && dragDistance < 8) {
+                    pointAt(event);
+                    const selected = raycaster.intersectObjects(props.children, true).find((item) => typeof item.object.userData['id'] === 'string');
+                    if (selected) latest.current.onSelect?.(String(selected.object.userData['id']));
+                }
+                dragging = false;
+                if (!latest.current.firstPerson) gesture.up(event);
+            };
+            const cancel = (event: PointerEvent): void => { dragging = false; keys.clear(); gesture.cancel(event); };
+            const clearKeys = (): void => { keys.clear(); };
             const keydown = (event: KeyboardEvent): void => {
                 const me = latest.current.actors.find((actor) => actor.id === latest.current.playerId);
                 if (!me || !latest.current.onMove) return;
+                if (latest.current.firstPerson && ['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(event.key.toLowerCase())) {
+                    event.preventDefault(); keys.add(event.key.toLowerCase()); return;
+                }
                 const directions: Record<string, ArenaPoint> = { ArrowUp: { x: 0, z: -1 }, ArrowDown: { x: 0, z: 1 }, ArrowLeft: { x: -1, z: 0 }, ArrowRight: { x: 1, z: 0 } };
                 const direction = directions[event.key];
                 if (!direction) return;
@@ -202,14 +235,36 @@ export function PartyArena(input: ArenaProps): React.ReactNode {
                 if (latest.current.walking) movementTarget = { x: me.x + direction.x * .5, z: me.z + direction.z * .5 };
                 else latest.current.onMove({ x: me.x + direction.x * .5, z: me.z + direction.z * .5 });
             };
+            const keyup = (event: KeyboardEvent): void => { keys.delete(event.key.toLowerCase()); };
             renderer.domElement.addEventListener('pointerdown', down);
             renderer.domElement.addEventListener('pointermove', drag);
             renderer.domElement.addEventListener('pointerup', up);
             renderer.domElement.addEventListener('pointercancel', cancel);
             renderer.domElement.addEventListener('lostpointercapture', cancel);
             container.addEventListener('keydown', keydown);
+            container.addEventListener('keyup', keyup);
+            container.addEventListener('blur', clearKeys);
+            window.addEventListener('blur', clearKeys);
             const render = (): void => {
                 const current = latest.current, size = current.size ?? 8;
+                const self = current.actors.find((actor) => actor.id === current.playerId);
+                const facingKey = `${current.playerId}:${current.cameraResetKey ?? 0}`;
+                if (current.firstPerson && self && facingPlayer !== facingKey) {
+                    facingPlayer = facingKey; viewYaw.current = Math.atan2(-self.x, self.z); pitch = -.22;
+                }
+                if (current.firstPerson && self && current.onMove && keys.size && !document.hidden && performance.now() - lastMove >= 100) {
+                    const forward = Number(keys.has('w') || keys.has('arrowup')) - Number(keys.has('s') || keys.has('arrowdown'));
+                    const right = Number(keys.has('d') || keys.has('arrowright')) - Number(keys.has('a') || keys.has('arrowleft'));
+                    const length = Math.hypot(forward, right);
+                    if (length) {
+                        const yaw = viewYaw.current;
+                        lastMove = performance.now();
+                        current.onMove({
+                            x: Math.max(-size + .5, Math.min(size - .5, self.x + (Math.sin(yaw) * forward + Math.cos(yaw) * right) * .3 / length)),
+                            z: Math.max(-size + .5, Math.min(size - .5, self.z + (-Math.cos(yaw) * forward + Math.sin(yaw) * right) * .3 / length))
+                        });
+                    }
+                }
                 if (!current.onMove) movementTarget = undefined;
                 if (movementTarget && current.onMove && !document.hidden && performance.now() - lastMove >= 100) {
                     const me = current.actors.find((actor) => actor.id === current.playerId);
@@ -266,6 +321,12 @@ export function PartyArena(input: ArenaProps): React.ReactNode {
                     for (const prop of current.props ?? []) {
                         const group = prop.kind === 'penguin' ? character(prop.color ?? '#14233C') : new THREE.Group();
                         if (prop.kind !== 'penguin') cube(group, prop.color ?? '#F2B134', 0, (prop.height ?? .8) / 2, 0, prop.width ?? .8, prop.height ?? .8, prop.depth ?? .8);
+                        if (prop.kind === 'gift') {
+                            const w = prop.width ?? .8, h = prop.height ?? .8, d = prop.depth ?? .8;
+                            cube(group, '#FFF4E0', 0, h / 2, 0, w * .18, h + .02, d + .02);
+                            cube(group, '#FFF4E0', 0, h / 2, 0, w + .02, h + .02, d * .18);
+                            cube(group, '#F2B134', 0, h + .08, 0, w * .55, .15, d * .22);
+                        }
                         group.position.set(prop.x, prop.y ?? 0, prop.z);
                         group.traverse((object) => { object.userData['id'] = prop.id; });
                         props.add(group);
@@ -305,7 +366,19 @@ export function PartyArena(input: ArenaProps): React.ReactNode {
                     if (!group) {
                         group = new THREE.Group();
                         group.userData['avatarId'] = avatarId;
-                        addAvatarFigure((color, x, y, z, w, h, d) => { cube(group!, color, x, y, z, w, h, d); }, avatarId, 'person', actor.color ?? colors[index % colors.length]!);
+                        const joints = new Map<string, import('three').Group>();
+                        addAvatarFigure((color, x, y, z, w, h, d) => {
+                            const limb = Math.abs(x) > .3 && y < 1.15 ? 'arm' : y < .4 ? 'leg' : 'body';
+                            if (limb === 'body') { cube(group!, color, x, y, z, w, h, d); return; }
+                            const key = `${limb}-${Math.sign(x)}`;
+                            let joint = joints.get(key);
+                            if (!joint) {
+                                joint = new THREE.Group(); joint.position.set(x, limb === 'arm' ? 1 : .4, 0);
+                                joint.userData['limb'] = limb; joint.userData['side'] = Math.sign(x);
+                                group!.add(joint); joints.set(key, joint);
+                            }
+                            cube(joint, color, x - joint.position.x, y - joint.position.y, z, w, h, d);
+                        }, avatarId, 'person', actor.color ?? colors[index % colors.length]!);
                         const marker = createAvatarMarker(THREE, avatarId, index + 1);
                         marker.sprite.position.y = 2.6; marker.sprite.scale.set(.8, .8, 1); group.add(marker.sprite);
                         markers.set(actor.id, marker.dispose);
@@ -313,12 +386,77 @@ export function PartyArena(input: ArenaProps): React.ReactNode {
                     }
                     const jump = actor.jumping ? Math.abs(Math.sin(performance.now() / 300)) * 1.1 : 0;
                     const target = new THREE.Vector3(actor.x, (actor.y ?? 0) + jump, actor.z);
-                    group.position.lerp(target, .3);
+                    group.rotation.set(0, 0, 0, 'XYZ');
+                    if (actor.ragdoll !== undefined) {
+                        const t = reducedMotion ? 3 : Math.min(3, Math.max(0, actor.ragdoll));
+                        const angle = index * 2.4, flight = Math.min(t, 1.1);
+                        target.x = Math.max(-size, Math.min(size, actor.x + Math.sin(angle) * flight * 3));
+                        target.z = Math.max(-size, Math.min(size, actor.z + Math.cos(angle) * flight * 3));
+                        target.y = .4 + Math.max(0, 7 * flight - 6.4 * flight * flight);
+                        if (t > 1.1) target.y += Math.abs(Math.sin((t - 1.1) * 9)) * Math.max(0, 2 - t) * .6;
+                        group.position.copy(target);
+                        const settle = Math.min(1, Math.max(0, (t - 1.3) / .7));
+                        group.rotation.set(Math.min(t, 1.3) * 6.4 * (1 - settle) + Math.PI / 2 * settle,
+                            angle + Math.min(t, 1.3) * 4 * (1 - settle), Math.PI / 2 * (1 - settle), 'YXZ');
+                        group.children.forEach((child) => {
+                            const limb: unknown = child.userData['limb'];
+                            if (limb) {
+                                const side = Number(child.userData['side']);
+                                child.rotation.x = Math.sin(t * 15 + side) * 1.5 * (1 - settle);
+                                child.rotation.z = side * ((limb === 'arm' ? 1.4 : .5) * (1 - settle) + .35 * settle);
+                            }
+                        });
+                    } else {
+                        group.position.lerp(target, .3);
+                        if (current.firstPerson) group.rotation.y = Math.atan2(-actor.x, -actor.z);
+                        group.children.forEach((child) => { if (child.userData['limb']) child.rotation.set(0, 0, 0); });
+                    }
+                    group.visible = !current.firstPerson || actor.id !== current.playerId;
                     if (actor.id === current.playerId) group.scale.setScalar(1.15);
                 });
-                camera.position.set(0, size * 1.7 + 6, size * 1.4 + 6);
-                camera.position.multiplyScalar(Math.max(1, 1 / camera.aspect));
-                camera.lookAt(0, 0, 0);
+                const currentBursts = current.bursts ?? [];
+                for (const [id, burst] of bursts) if (!currentBursts.some((item) => item.id === id)) {
+                    world.remove(burst.group); burst.texture.dispose(); burst.spriteMaterial.dispose(); bursts.delete(id);
+                }
+                currentBursts.forEach((burst) => {
+                    let effect = bursts.get(burst.id);
+                    if (!effect) {
+                        const group = new THREE.Group();
+                        for (let i = 0; i < 60; i++) cube(group, colors[i % colors.length]!, 0, 0, 0, .12, .04, .08);
+                        const canvas = document.createElement('canvas'); canvas.width = 1024; canvas.height = 128;
+                        const context = canvas.getContext('2d');
+                        if (!context) throw new Error('Confetti phrase drawing is unavailable.');
+                        context.fillStyle = '#14233C'; context.fillRect(0, 0, 1024, 128);
+                        context.fillStyle = '#FFF4E0'; context.font = 'bold 56px sans-serif'; context.textAlign = 'center';
+                        context.fillText(burst.phrase, 512, 85, 1000);
+                        const texture = new THREE.CanvasTexture(canvas); texture.colorSpace = THREE.SRGBColorSpace;
+                        const spriteMaterial = new THREE.SpriteMaterial({ map: texture, depthTest: false });
+                        const sprite = new THREE.Sprite(spriteMaterial); sprite.scale.set(4, .5, 1); group.add(sprite);
+                        effect = { group, texture, spriteMaterial }; bursts.set(burst.id, effect); world.add(group);
+                    }
+                    effect.group.position.set(burst.x, 1, burst.z);
+                    const t = Math.max(0, burst.age);
+                    effect.group.children.forEach((child, i) => {
+                        if (i === 60) { child.position.y = 1.7 + Math.min(t, 2) * .3; return; }
+                        child.visible = !reducedMotion && t < 2.8;
+                        const angle = i * 2.4, speed = 1.5 + i % 7 * .35;
+                        child.position.set(Math.sin(angle) * speed * t, Math.max(-.9, (3 + i % 5 * .5) * t - 3.5 * t * t), Math.cos(angle) * speed * t);
+                        child.rotation.set(t * (i % 5 + 2), t * 5, angle + t * 4);
+                        child.scale.set(.12 * Math.max(.05, 1 - t / 3), .04, .08);
+                    });
+                });
+                camera.rotation.z = 0;
+                if (current.firstPerson && self) {
+                    const body = actors.get(self.id)!;
+                    camera.position.copy(body.position).add(new THREE.Vector3(0, self.ragdoll === undefined ? 1.6 : .6, 0));
+                    const yaw = viewYaw.current;
+                    camera.lookAt(camera.position.x + Math.sin(yaw) * Math.cos(pitch), camera.position.y + Math.sin(pitch), camera.position.z - Math.cos(yaw) * Math.cos(pitch));
+                    if (self.ragdoll !== undefined && !reducedMotion) camera.rotateZ(Math.sin(Math.min(self.ragdoll, 2) * 12) * Math.max(0, 1 - self.ragdoll / 2) * .6);
+                } else {
+                    camera.position.set(0, size * 1.7 + 6, size * 1.4 + 6);
+                    camera.position.multiplyScalar(Math.max(1, 1 / camera.aspect));
+                    camera.lookAt(0, 0, 0);
+                }
                 if (waterGeometry && !reducedMotion && !document.hidden) {
                     const position = waterGeometry.getAttribute('position'), time = performance.now() / 1000;
                     for (let i = 0; i < position.count; i++) {
@@ -334,10 +472,12 @@ export function PartyArena(input: ArenaProps): React.ReactNode {
                 renderer.domElement.removeEventListener('pointerdown', down); renderer.domElement.removeEventListener('pointermove', drag);
                 renderer.domElement.removeEventListener('pointerup', up); renderer.domElement.removeEventListener('pointercancel', cancel);
                 renderer.domElement.removeEventListener('lostpointercapture', cancel);
-                container.removeEventListener('keydown', keydown);
+                container.removeEventListener('keydown', keydown); container.removeEventListener('keyup', keyup);
+                container.removeEventListener('blur', clearKeys); window.removeEventListener('blur', clearKeys);
                 geometry.dispose(); platformGeometry.dispose(); for (const item of dynamicGeometries) item.dispose(); for (const item of materials.values()) item.dispose();
                 for (const object of lineObjects.values()) object.dispose();
                 for (const disposeMarker of markers.values()) disposeMarker();
+                for (const burst of bursts.values()) { burst.texture.dispose(); burst.spriteMaterial.dispose(); }
                 floorTexture.dispose(); floorMaterial.dispose();
                 mountainGeometry?.dispose(); foamGeometry?.dispose(); waterGeometry?.dispose(); waterMaterial?.dispose();
                 renderer.dispose(); renderer.domElement.remove();
@@ -351,7 +491,17 @@ export function PartyArena(input: ArenaProps): React.ReactNode {
     return <>
         {error && <p role="alert">3D rendering unavailable: {error}</p>}
         <div ref={mount} className="party-arena" tabIndex={0} role="application" aria-label={input.label} />
-        {input.onMove && <p className="hint">{input.onTap ? 'Drag your finger across the arena to move; tap to jump.' : 'Drag or tap the arena to move.'} Focus the arena and use arrow keys with a keyboard.</p>}
+        {input.firstPerson && <p className="hint">Drag to look around. Use WASD or arrow keys to walk, then click a gift or use Grab nearby present.</p>}
+        {input.firstPerson && input.onMove && <div className="party-first-person-controls" aria-label="Walking controls">
+            {['Forward', 'Back', 'Left', 'Right'].map((direction) => <button key={direction} type="button" onClick={() => {
+                const me = input.actors.find((actor) => actor.id === input.playerId);
+                if (!me) return;
+                const angle = viewYaw.current + ({ Forward: 0, Back: Math.PI, Left: -Math.PI / 2, Right: Math.PI / 2 }[direction] ?? 0);
+                const edge = (input.size ?? 8) - .5;
+                input.onMove?.({ x: Math.max(-edge, Math.min(edge, me.x + Math.sin(angle) * .7)), z: Math.max(-edge, Math.min(edge, me.z - Math.cos(angle) * .7)) });
+            }}>{direction}</button>)}
+        </div>}
+        {input.onMove && !input.firstPerson && <p className="hint">{input.onTap ? 'Drag your finger across the arena to move; tap to jump.' : 'Drag or tap the arena to move.'} Focus the arena and use arrow keys with a keyboard.</p>}
         <div className="party-roster">{input.actors.map((actor, i) => <span key={actor.id}><AvatarPortrait avatarId={input.players?.find((player) => player.id === actor.id)?.avatarId ?? null} /> {i + 1}: {actor.label ?? actor.id}{actor.id === input.playerId ? ' (you)' : ''}</span>)}</div>
     </>;
 }
