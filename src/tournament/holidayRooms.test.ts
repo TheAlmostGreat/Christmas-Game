@@ -56,6 +56,10 @@ describe('Holiday Rooms', () => {
         const santa = result.players.find((player) => player.card.name === 'Santa')!;
         const spoiler = result.players.find((player) => player.card.name === 'Holiday Spoiler')!;
         expect(result.winners).toBe(santa.room === spoiler.room ? 'mischief' : 'festive');
+        expect(finished.placements).toEqual([
+            result.players.filter((player) => player.card.team === result.winners).map((player) => [player.id]),
+            result.players.filter((player) => player.card.team !== result.winners).map((player) => [player.id])
+        ]);
         expect(finished.awards?.[santa.id]).toBe(Number(result.winners === 'festive'));
         expect(finished.awards?.[spoiler.id]).toBe(Number(result.winners === 'mischief'));
         expect(view(finished.round, ids[0]!).results).toHaveLength(ids.length);

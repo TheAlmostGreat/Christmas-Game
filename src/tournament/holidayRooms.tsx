@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import type { GamePlugin, Player, PlayerGameProps, Round } from './types';
+import type { GamePlugin, Placements, Player, PlayerGameProps, Round } from './types';
+import { rankCompetitors } from './scoring';
 import HolidayRoomsArt from '@/components/HolidayRoomsArt';
 
 type Team = 'festive' | 'mischief';
@@ -174,7 +175,7 @@ function finish(data: RoomsData): Record<string, number> {
     }));
 }
 
-export function holidayRoomsAdmin(round: Round, action: unknown): { round: Round; awards?: Record<string, number> } {
+export function holidayRoomsAdmin(round: Round, action: unknown): { round: Round; awards?: Record<string, number>; placements?: Placements } {
     const data = structuredClone(hostData(round));
     if (typeof action !== 'object' || action === null || !('type' in action)) throw new Error('Invalid host action.');
     if (action.type === 'start' && data.phase === 'setup' && 'settings' in action) {
@@ -192,7 +193,8 @@ export function holidayRoomsAdmin(round: Round, action: unknown): { round: Round
     } else if (action.type === 'advance' && data.phase === 'playing') {
         if (data.roundNumber === data.settings.rounds) {
             const awards = finish(data);
-            return { round: { ...round, data }, awards };
+            const placements = rankCompetitors(data.players.map((player) => ({ players: [player.id], value: Number(player.card.team === data.winners) })));
+            return { round: { ...round, data }, awards, placements };
         }
         if (rooms.some((room) => !data.leaders[room] || data.selections[room].length !== data.settings.exchange)) {
             throw new Error('Each room needs a leader and the required travelers before advancing.');
@@ -292,7 +294,7 @@ function RoomsPlayer({ round, playerId, players, send, hostClockOffset }: Player
             </div>)}</div>
         </>}
         {data.phase === 'finished' && <><h3>Game over: {data.winners && teamNames[data.winners]} wins!</h3>
-            <p>One point goes to each winning team member; special roles earn an extra point for their personal goal.</p>
+            <p>Winning players share first place; the other players share the next rank. Special goals are for bragging rights.</p>
             {data.results?.map((player) => <p key={player.id}>{nameOf(player.id, players)}: {player.card.name}, {roomNames[player.room]}</p>)}</>}
     </>;
 }
@@ -304,7 +306,7 @@ export function HolidayRoomsHost({ round, players, send }: { round: Round; playe
         {data.phase === 'setup' ? <>
             <HolidayRoomsArt />
             <p>Roles and rooms are randomized for {data.players.length} players. Roughly half receive unique roles. The host does not play.</p>
-            <p>Players meet in person. Santa’s team wants Santa and the Holiday Spoiler apart; the Spoiler’s team wants them together at the end. Special roles can earn a bonus point.</p>
+            <p>Players meet in person. Santa’s team wants Santa and the Holiday Spoiler apart; the Spoiler’s team wants them together at the end. Special roles have personal goals.</p>
             <fieldset><legend>Game setup</legend>
                 <label>Rounds (1–5) <input type="number" min="1" max="5" value={settings.rounds} onChange={(event) => { setSettings({ ...settings, rounds: Number(event.target.value) }); }} /></label>
                 <label>Minutes per round (0 for no timer) <input type="number" min="0" max="30" value={settings.minutes} onChange={(event) => { setSettings({ ...settings, minutes: Number(event.target.value) }); }} /></label>

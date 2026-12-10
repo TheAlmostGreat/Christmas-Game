@@ -1,7 +1,10 @@
 import { useState } from 'react';
 import { holidayRooms, holidayRoomsAdmin, HolidayRoomsHost } from '@/tournament/holidayRooms';
-import { applyGameScores } from '@/tournament/scoring';
+import { applyPlacements } from '@/tournament/scoring';
 import type { Player, Round } from '@/tournament/types';
+import { withGameEnvironment } from '@/tournament/GameEnvironment';
+
+const RoomsEnvironmentView = withGameEnvironment(holidayRooms.PlayerView);
 
 function makePlayers(count: number): Player[] {
     return Array.from({ length: count }, (_, index) => ({
@@ -15,7 +18,6 @@ export default function HolidayRoomsPreview({ onExit }: { onExit: () => void }):
     const [round, setRound] = useState<Round>(() => holidayRooms.createRound(makePlayers(6).map((player) => player.id)));
     const [perspective, setPerspective] = useState('host');
     const [error, setError] = useState('');
-    const PlayerView = holidayRooms.PlayerView;
 
     function restart(): void {
         if (!Number.isInteger(count) || count < 6 || count > 24) {
@@ -32,7 +34,7 @@ export default function HolidayRoomsPreview({ onExit }: { onExit: () => void }):
     function hostAction(action: unknown): void {
         try {
             const result = holidayRoomsAdmin(round, action);
-            setPlayers(applyGameScores(players, null, { points: 0, ...(result.awards ? { awards: result.awards } : {}) }));
+            if (result.placements) setPlayers(applyPlacements(players, result.placements));
             setRound(result.round);
             setError('');
         } catch (caught) {
@@ -44,7 +46,7 @@ export default function HolidayRoomsPreview({ onExit }: { onExit: () => void }):
         try {
             const result = holidayRooms.play(round, perspective, action);
             if (!result) throw new Error('That action is not available now.');
-            setPlayers(applyGameScores(players, perspective, result));
+            if (result.placements) setPlayers(applyPlacements(players, result.placements));
             setRound(result.round);
             setError('');
         } catch (caught) {
@@ -67,7 +69,7 @@ export default function HolidayRoomsPreview({ onExit }: { onExit: () => void }):
         {error && <div className="notice error" role="alert">{error}</div>}
         {perspective === 'host'
             ? <HolidayRoomsHost key={round.id} round={round} players={players} send={hostAction} />
-            : <PlayerView key={`${round.id}:${perspective}`} round={holidayRooms.playerRound!(round, perspective)} playerId={perspective} players={players} send={playerAction} preview />}
+            : <RoomsEnvironmentView key={`${round.id}:${perspective}`} round={holidayRooms.playerRound!(round, perspective)} playerId={perspective} players={players} send={playerAction} preview />}
         <h3>Temporary scores</h3>
         <p>{players.map((player) => `${player.name}: ${player.score}`).join(' · ')}</p>
         <div className="preview-actions"><button className="secondary" onClick={onExit}>Choose another game</button></div>

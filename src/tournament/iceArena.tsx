@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ARROW_MS, iceState, SLIDE_MS, type IceState, type Vector } from './iceBump';
 import { aimToWorld, edgeProximity, limitAim, pullToAim, skyAt, wingFlapsPerSecond, wrapAngle } from './iceMath';
 import type { PlayerGameProps } from './types';
+import { paintEnvironmentTexture } from './arenaTextures';
 import '../styles/ice-arena.css';
 
 const COLORS = ['#D7263D', '#1F7A4D', '#F2B134', '#8FD3E8'];
@@ -101,7 +102,15 @@ export function IceArena({ round, playerId, players, send, hostClockOffset = 0 }
             waterTexture.repeat.set(22, 22);
             waterTexture.colorSpace = THREE.SRGBColorSpace;
             const waterMaterial = new THREE.MeshStandardMaterial({ color: 0x2f8fc4, map: waterTexture, roughness: .35, metalness: .1 });
-            const rinkMaterial = new THREE.MeshStandardMaterial({ color: 0xc9f0fb, roughness: .25, flatShading: true });
+            const iceCanvas = document.createElement('canvas');
+            iceCanvas.width = iceCanvas.height = 256;
+            const icePaint = iceCanvas.getContext('2d');
+            if (!icePaint) throw new Error('Ice texture drawing is unavailable.');
+            paintEnvironmentTexture(icePaint, 'ice');
+            const iceTexture = new THREE.CanvasTexture(iceCanvas);
+            iceTexture.wrapS = iceTexture.wrapT = THREE.RepeatWrapping;
+            iceTexture.repeat.set(4, 4); iceTexture.colorSpace = THREE.SRGBColorSpace;
+            const rinkMaterial = new THREE.MeshStandardMaterial({ color: 0xc9f0fb, map: iceTexture, roughness: .25, flatShading: true });
             extras.push(waterMaterial, rinkMaterial);
 
             const zenith = new THREE.Color(), horizon = new THREE.Color(), shade = new THREE.Color();
@@ -322,7 +331,7 @@ export function IceArena({ round, playerId, players, send, hostClockOffset = 0 }
                 cancelAnimationFrame(animation); observer.disconnect();
                 clearInterval(skyTimer);
                 geometries.forEach((g) => { g.dispose(); }); materials.forEach((m) => { m.dispose(); }); extras.forEach((m) => { m.dispose(); });
-                waterTexture.dispose();
+                waterTexture.dispose(); iceTexture.dispose();
                 renderer.dispose(); renderer.domElement.remove();
             };
         }).catch((caught: unknown) => { if (!disposed) setError(caught instanceof Error ? caught.message : '3D rendering is unavailable.'); });

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { games } from './games';
 import { playPreview, PREVIEW_PLAYER_ID, startPreview } from './preview';
+import type { SliceState } from './gingerbreadSlice';
 
 describe('local game preview', () => {
     it('starts every previewable game for a local player', () => {
@@ -17,13 +18,16 @@ describe('local game preview', () => {
     });
 
     it('applies game actions and keeps scores separate between restarts', () => {
-        const preview = startPreview('merry-mug-match');
-        const target = (preview.round!.data as { target: { eyes: number; nose: number; smile: number } }).target;
-        const result = playPreview(preview, target);
+        const preview = startPreview('gingerbread-slice');
+        let result = preview;
+        for (let i = 0; i < 3; i++) {
+            const team = (result.round!.data as SliceState).teams.find((item) => item.players.includes(PREVIEW_PLAYER_ID))!;
+            result = playPreview(result, { stage: team.stage, type: 'lock' });
+        }
         expect(result).not.toBe(preview);
-        expect([2, 5]).toContain(result.score);
-        expect(playPreview(result, target)).toBe(result);
-        expect(startPreview('merry-mug-match').score).toBe(0);
+        expect(result.score).toBe(6);
+        expect(playPreview(result, { stage: 3, type: 'lock' })).toBe(result);
+        expect(startPreview('gingerbread-slice').score).toBe(0);
     });
 
     it('does not apply actions without a round', () => {

@@ -1,0 +1,278 @@
+import { useEffect, useRef, useState } from 'react';
+import { useGameEnvironment } from './GameEnvironment';
+import { environmentPalette, paintEnvironmentTexture } from './arenaTextures';
+import '../styles/party-arena.css';
+
+export interface ArenaPoint { x: number; z: number }
+export interface ArenaActor extends ArenaPoint { id: string; y?: number; color?: string | undefined; label?: string }
+export interface ArenaProp extends ArenaPoint {
+    id: string; kind: 'box' | 'penguin' | 'wall' | 'ramp' | 'pole' | 'face' | 'star';
+    y?: number; width?: number; depth?: number; height?: number; color?: string | undefined;
+}
+export interface ArenaPolygon { id: string; points: ArenaPoint[]; color?: string; height?: number }
+export interface ArenaLine { id: string; from: ArenaPoint; to: ArenaPoint; y?: number; color?: string }
+interface ArenaProps {
+    actors: ArenaActor[]; props?: ArenaProp[]; polygons?: ArenaPolygon[]; lines?: ArenaLine[];
+    playerId: string; onMove?: ((point: ArenaPoint) => void) | undefined; onSelect?: ((id: string) => void) | undefined;
+    label: string; size?: number; walking?: boolean;
+}
+
+const colors = ['#D7263D', '#1F7A4D', '#F2B134', '#8FD3E8'];
+
+export function PartyArena(input: ArenaProps): React.ReactNode {
+    const environment = useGameEnvironment();
+    const mount = useRef<HTMLDivElement>(null);
+    const latest = useRef(input);
+    const [error, setError] = useState('');
+    useEffect(() => { latest.current = input; }, [input]);
+    useEffect(() => {
+        const container = mount.current;
+        if (!container) return;
+        let disposed = false;
+        let cleanup: (() => void) | undefined;
+        void import('three').then((THREE) => {
+            if (disposed) return;
+            const renderer = new THREE.WebGLRenderer({ antialias: true });
+            renderer.domElement.addEventListener('webglcontextlost', (event) => {
+                event.preventDefault(); setError('The graphics context was lost. Reload this game to restore it.');
+            });
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            const palette = environmentPalette[environment.theme];
+            renderer.setClearColor(palette.sky);
+            container.appendChild(renderer.domElement);
+            const scene = new THREE.Scene();
+            const camera = new THREE.PerspectiveCamera(45, 1, .1, 250);
+            scene.add(new THREE.HemisphereLight('#FFF4E0', '#8FD3E8', 2.5));
+            const sun = new THREE.DirectionalLight('#FFF4E0', 3);
+            sun.position.set(-8, 18, 10); scene.add(sun);
+            const world = new THREE.Group(); scene.add(world);
+            const textureCanvas = document.createElement('canvas');
+            textureCanvas.width = textureCanvas.height = 256;
+            const texturePaint = textureCanvas.getContext('2d');
+            if (!texturePaint) throw new Error('Environment texture drawing is unavailable.');
+            paintEnvironmentTexture(texturePaint, environment.theme);
+            const floorTexture = new THREE.CanvasTexture(textureCanvas);
+            floorTexture.colorSpace = THREE.SRGBColorSpace;
+            floorTexture.wrapS = floorTexture.wrapT = THREE.RepeatWrapping;
+            floorTexture.repeat.set(5, 5);
+            const floorMaterial = new THREE.MeshStandardMaterial({ map: floorTexture, roughness: environment.theme === 'ice' ? .3 : .85 });
+            const materials = new Map<string, import('three').MeshStandardMaterial>();
+            const geometry = new THREE.BoxGeometry(1, 1, 1);
+            const material = (color: string): import('three').MeshStandardMaterial => {
+                let found = materials.get(color);
+                if (!found) { found = new THREE.MeshStandardMaterial({ color, roughness: .75, flatShading: true }); materials.set(color, found); }
+                return found;
+            };
+            const cube = (parent: import('three').Group, color: string, x: number, y: number, z: number, w: number, h: number, d: number): import('three').Mesh => {
+                const mesh = new THREE.Mesh(geometry, material(color));
+                mesh.position.set(x, y, z); mesh.scale.set(w, h, d); parent.add(mesh); return mesh;
+            };
+            const character = (color: string): import('three').Group => {
+                const group = new THREE.Group();
+                cube(group, color, 0, .65, 0, .7, 1, .65);
+                cube(group, '#F4F7FB', 0, .55, .34, .44, .6, .08);
+                cube(group, '#1A1423', -.15, 1, .35, .09, .09, .06);
+                cube(group, '#1A1423', .15, 1, .35, .09, .09, .06);
+                cube(group, '#F2B134', 0, .86, .4, .18, .12, .18);
+                cube(group, '#F2B134', -.22, .1, .14, .24, .15, .45);
+                cube(group, '#F2B134', .22, .1, .14, .24, .15, .45);
+                cube(group, color, -.46, .65, 0, .2, .6, .24);
+                cube(group, color, .46, .65, 0, .2, .6, .24);
+                return group;
+            };
+            const actors = new Map<string, import('three').Group>();
+            const labelTextures: import('three').CanvasTexture[] = [];
+            const labelMaterials: import('three').SpriteMaterial[] = [];
+            const props = new THREE.Group(), polygons = new THREE.Group(), lines = new THREE.Group();
+            world.add(props, polygons, lines);
+            const scenery = new THREE.Group(); world.add(scenery);
+            const edge = (latest.current.size ?? 8) + 2;
+            for (let i = 0; i < 8; i++) {
+                const x = (i - 3.5) * edge / 4, z = -edge;
+                if (environment.theme === 'forest' || environment.theme === 'ice') {
+                    cube(scenery, '#6B3E26', x, .8, z, .5, 1.6, .5);
+                    for (let tier = 0; tier < 3; tier++) {
+                        cube(scenery, '#1F7A4D', x, 1.5 + tier * .8, z, 2.5 - tier * .6, .9, 2.5 - tier * .6);
+                        cube(scenery, '#F4F7FB', x, 2 + tier * .8, z, 2.6 - tier * .6, .15, 2.6 - tier * .6);
+                    }
+                } else if (environment.theme === 'kitchen' || environment.theme === 'workshop') {
+                    cube(scenery, palette.trim, x, 1.1, z, edge / 4 - .1, 2.2, 1.5);
+                    cube(scenery, '#FFF4E0', x, 2.3, z, edge / 4, .2, 1.7);
+                    cube(scenery, '#F2B134', x, 1.3, z + .8, .25, .1, .1);
+                    cube(scenery, '#D7263D', x, 2.6, z, .5, .5, .5);
+                } else if (environment.theme === 'village') {
+                    cube(scenery, i % 2 ? '#D7263D' : '#1F7A4D', x, 1.1, z, 1.7, 2.2, 1.5);
+                    cube(scenery, '#FFF4E0', x, 2.3, z, 2, .3, 1.8);
+                    cube(scenery, '#F2B134', x, 1.3, z + .8, .6, .7, .1);
+                } else {
+                    cube(scenery, '#F2B134', x, 1 + i % 3, z, .45, .45, .45);
+                    cube(scenery, '#FFF4E0', x, 1 + i % 3, z, .15, 1, .15);
+                }
+            }
+            if (environment.theme === 'ice') {
+                cube(scenery, '#287FAA', 0, -.65, 0, edge * 3, .3, edge * 3);
+                for (let i = 0; i < 12; i++) {
+                    const angle = i * Math.PI / 6;
+                    const floe = cube(scenery, '#F4F7FB', Math.sin(angle) * (edge + 2), -.3,
+                        Math.cos(angle) * (edge + 2), 1.8 + i % 3, .45, 1.7);
+                    floe.rotation.y = angle;
+                }
+            }
+            let signature = '';
+            const dynamicGeometries: import('three').BufferGeometry[] = [];
+            const resize = (): void => {
+                const width = container.clientWidth, height = container.clientHeight;
+                renderer.setSize(width, height, false);
+                camera.aspect = width / Math.max(1, height); camera.updateProjectionMatrix();
+            };
+            const observer = new ResizeObserver(resize); observer.observe(container); resize();
+            const raycaster = new THREE.Raycaster();
+            const pointer = new THREE.Vector2();
+            const ground = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+            const hit = new THREE.Vector3();
+            let movementTarget: ArenaPoint | undefined;
+            let lastMove = 0;
+            const pointAt = (event: PointerEvent): void => {
+                const rect = renderer.domElement.getBoundingClientRect();
+                pointer.set((event.clientX - rect.left) / rect.width * 2 - 1, -(event.clientY - rect.top) / rect.height * 2 + 1);
+                raycaster.setFromCamera(pointer, camera);
+            };
+            const move = (event: PointerEvent): void => {
+                if (!latest.current.onMove) return;
+                pointAt(event);
+                if (raycaster.ray.intersectPlane(ground, hit)) {
+                    const size = latest.current.size ?? 8;
+                    const target = { x: Math.max(-size, Math.min(size, hit.x)), z: Math.max(-size, Math.min(size, hit.z)) };
+                    if (latest.current.walking) movementTarget = target;
+                    else latest.current.onMove(target);
+                }
+
+            };
+            let dragging = false;
+            const down = (event: PointerEvent): void => {
+                container.focus();
+                pointAt(event);
+                const selected = raycaster.intersectObjects(props.children, true).find((item) => typeof item.object.userData['id'] === 'string');
+                if (selected && latest.current.onSelect) { movementTarget = undefined; latest.current.onSelect(String(selected.object.userData['id'])); return; }
+                dragging = true; renderer.domElement.setPointerCapture(event.pointerId); move(event);
+            };
+            const drag = (event: PointerEvent): void => { if (dragging) move(event); };
+            const up = (): void => { dragging = false; };
+            const keydown = (event: KeyboardEvent): void => {
+                const me = latest.current.actors.find((actor) => actor.id === latest.current.playerId);
+                if (!me || !latest.current.onMove) return;
+                const directions: Record<string, ArenaPoint> = { ArrowUp: { x: 0, z: -1 }, ArrowDown: { x: 0, z: 1 }, ArrowLeft: { x: -1, z: 0 }, ArrowRight: { x: 1, z: 0 } };
+                const direction = directions[event.key];
+                if (!direction) return;
+                event.preventDefault();
+                if (latest.current.walking) movementTarget = { x: me.x + direction.x * .5, z: me.z + direction.z * .5 };
+                else latest.current.onMove({ x: me.x + direction.x * .5, z: me.z + direction.z * .5 });
+            };
+            renderer.domElement.addEventListener('pointerdown', down);
+            renderer.domElement.addEventListener('pointermove', drag);
+            renderer.domElement.addEventListener('pointerup', up);
+            renderer.domElement.addEventListener('pointercancel', up);
+            container.addEventListener('keydown', keydown);
+            const render = (): void => {
+                const current = latest.current, size = current.size ?? 8;
+                if (!current.onMove) movementTarget = undefined;
+                if (movementTarget && current.onMove && !document.hidden && performance.now() - lastMove >= 100) {
+                    const me = current.actors.find((actor) => actor.id === current.playerId);
+                    if (me) {
+                        const dx = movementTarget.x - me.x, dz = movementTarget.z - me.z;
+                        const distance = Math.hypot(dx, dz);
+                        if (distance < .05) movementTarget = undefined;
+                        else {
+                            const fraction = Math.min(1, .3 / distance);
+                            lastMove = performance.now();
+                            current.onMove({ x: me.x + dx * fraction, z: me.z + dz * fraction });
+                        }
+                    }
+                }
+                const nextSignature = JSON.stringify([size, current.props, current.polygons, current.lines]);
+                if (signature !== nextSignature) {
+                    signature = nextSignature;
+                    props.clear(); polygons.clear(); lines.clear();
+                    for (const item of dynamicGeometries) item.dispose();
+                    dynamicGeometries.length = 0;
+                    const floor = new THREE.Mesh(geometry, floorMaterial);
+                    floor.position.y = -.2; floor.scale.set(size * 2 + 2, .4, size * 2 + 2); polygons.add(floor);
+                    for (const polygon of current.polygons ?? []) {
+                        if (polygon.points.length < 3) continue;
+                        const shape = new THREE.Shape();
+                        polygon.points.forEach((point, i) => { if (i === 0) shape.moveTo(point.x, -point.z); else shape.lineTo(point.x, -point.z); });
+                        shape.closePath();
+                        const shapeGeometry = new THREE.ExtrudeGeometry(shape, { depth: polygon.height ?? .4, bevelEnabled: false });
+                        dynamicGeometries.push(shapeGeometry);
+                        const mesh = new THREE.Mesh(shapeGeometry, material(polygon.color ?? '#6B3E26'));
+                        mesh.rotation.x = -Math.PI / 2; polygons.add(mesh);
+                    }
+                    for (const prop of current.props ?? []) {
+                        const group = prop.kind === 'penguin' ? character(prop.color ?? '#14233C') : new THREE.Group();
+                        if (prop.kind !== 'penguin') cube(group, prop.color ?? '#F2B134', 0, (prop.height ?? .8) / 2, 0, prop.width ?? .8, prop.height ?? .8, prop.depth ?? .8);
+                        group.position.set(prop.x, prop.y ?? 0, prop.z);
+                        group.traverse((object) => { object.userData['id'] = prop.id; });
+                        props.add(group);
+                    }
+                    for (const line of current.lines ?? []) {
+                        const a = new THREE.Vector3(line.from.x, line.y ?? .7, line.from.z);
+                        const b = new THREE.Vector3(line.to.x, line.y ?? .7, line.to.z);
+                        const mesh = cube(lines, line.color ?? '#FFF4E0', 0, 0, 0, .1, a.distanceTo(b), .1);
+                        mesh.position.copy(a).add(b).multiplyScalar(.5);
+                        mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize());
+                    }
+                }
+                for (const [id, group] of actors) if (!current.actors.some((actor) => actor.id === id)) { world.remove(group); actors.delete(id); }
+                current.actors.forEach((actor, index) => {
+                    let group = actors.get(actor.id);
+                    if (!group) {
+                        group = character(actor.color ?? colors[index % colors.length]!);
+                        const canvas = document.createElement('canvas');
+                        canvas.width = 64; canvas.height = 64;
+                        const paint = canvas.getContext('2d');
+                        if (!paint) throw new Error('Player marker drawing is unavailable.');
+                        paint.fillStyle = '#1A1423'; paint.fillRect(0, 0, 64, 64);
+                        paint.fillStyle = '#FFF4E0'; paint.font = '600 40px Fredoka, sans-serif'; paint.textAlign = 'center';
+                        paint.fillText(String(index + 1), 32, 46);
+                        const texture = new THREE.CanvasTexture(canvas);
+                        const markerMaterial = new THREE.SpriteMaterial({ map: texture });
+                        labelTextures.push(texture); labelMaterials.push(markerMaterial);
+                        const marker = new THREE.Sprite(markerMaterial);
+                        marker.position.y = 1.7; marker.scale.set(.55, .55, 1); group.add(marker);
+                        actors.set(actor.id, group); world.add(group); group.position.set(actor.x, actor.y ?? 0, actor.z);
+                    }
+                    const target = new THREE.Vector3(actor.x, actor.y ?? 0, actor.z);
+                    group.position.lerp(target, .3);
+                    if (actor.id === current.playerId) group.scale.setScalar(1.15);
+                });
+                camera.position.set(0, size * 1.7 + 6, size * 1.4 + 6);
+                camera.position.multiplyScalar(Math.max(1, 1 / camera.aspect));
+                camera.lookAt(0, 0, 0);
+                if (!document.hidden) renderer.render(scene, camera);
+            };
+            renderer.setAnimationLoop(render);
+            cleanup = () => {
+                renderer.setAnimationLoop(null); observer.disconnect();
+                renderer.domElement.removeEventListener('pointerdown', down); renderer.domElement.removeEventListener('pointermove', drag);
+                renderer.domElement.removeEventListener('pointerup', up); renderer.domElement.removeEventListener('pointercancel', up);
+                container.removeEventListener('keydown', keydown);
+                geometry.dispose(); for (const item of dynamicGeometries) item.dispose(); for (const item of materials.values()) item.dispose();
+                for (const item of labelTextures) item.dispose(); for (const item of labelMaterials) item.dispose();
+                floorTexture.dispose(); floorMaterial.dispose();
+                renderer.dispose(); renderer.domElement.remove();
+            };
+        }).catch((caught: unknown) => {
+            cleanup?.();
+            if (!disposed) setError(caught instanceof Error ? caught.message : 'The 3D arena could not start.');
+        });
+        return () => { disposed = true; cleanup?.(); };
+    }, [environment.theme]);
+    return <>
+        {error && <p role="alert">3D rendering unavailable: {error}</p>}
+        <div ref={mount} className="party-arena" tabIndex={0} role="application" aria-label={input.label} />
+        {input.onMove && <p className="hint">Drag or tap the arena to move. Focus the arena and use arrow keys with a keyboard.</p>}
+        <p className="hint">{input.actors.map((actor, i) => `${i + 1}: ${actor.label ?? actor.id}${actor.id === input.playerId ? ' (you)' : ''}`).join(' · ')}</p>
+    </>;
+}
+
+export default PartyArena;

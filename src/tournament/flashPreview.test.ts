@@ -23,7 +23,6 @@ describe.each([hexHops])('$name preview integration', (game: GamePlugin) => {
                 preview = playPreview(preview, action);
             }
             expect(preview.round!.data).toMatchObject({ finished: true });
-            expect(preview.score).toBeGreaterThan(0);
         }
     });
 });
@@ -41,6 +40,5 @@ describe('preview after the human is eliminated', () => {
         } };
         const preview = playPreview({ round, score: 0 }, { turn: 0, tile: 13 });
         expect(preview.round!.data).toMatchObject({ finished: true, players: { [PREVIEW_PLAYER_ID]: { alive: false } } });
-        expect(preview.score).toBe(1);
     });
 });

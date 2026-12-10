@@ -1,0 +1,34 @@
+.snowfall {
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    overflow: hidden;
+    pointer-events: none;
+}
+
+.snowfall__flake {
+    position: absolute;
+    top: 0;
+    width: var(--snow-size);
+    height: 100%;
+    animation: snowfall-fall var(--snow-duration) var(--snow-delay) linear infinite;
+}
+
+.snowfall__flake::before {
+    position: absolute;
+    top: calc(-1 * var(--snow-size));
+    width: var(--snow-size);
+    height: var(--snow-size);
+    border-radius: 50%;
+    background: rgba(255, 255, 255, .85);
+    content: '';
+}
+
+@keyframes snowfall-fall {
+    from { transform: translate(0, 0); }
+    to { transform: translate(var(--snow-drift), 100%); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .snowfall { display: none; }
+}

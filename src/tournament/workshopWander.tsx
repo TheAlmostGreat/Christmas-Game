@@ -1,5 +1,8 @@
 import { useEffect, useState } from 'react';
 import type { GamePlugin, PlayerGameProps, Round } from './types';
+import PartyArena from './PartyArena';
+import { rankCompetitors } from './scoring';
+import type { Placements } from './types';
 import '../styles/flash-games.css';
 import '../styles/workshop-wander.css';
 
@@ -76,10 +79,17 @@ function advance(explorer: Explorer, direction: Direction): Explorer | null {
     };
 }
 
-function finish(round: Round, winners: string[]): { round: Round; awards: Record<string, number> } {
+function progress(explorer: Explorer): number {
+    if (explorer.floor === floors.length) return floors.length * 100;
+    const exit = floors[explorer.floor]!.exit;
+    return explorer.floor * 100 - Math.abs(explorer.position % 5 - exit % 5) - Math.abs(Math.floor(explorer.position / 5) - Math.floor(exit / 5));
+}
+
+function finish(round: Round, winners: string[]): { round: Round; awards: Record<string, number>; placements: Placements } {
     const data = state(round);
     return { round: { ...round, data: { ...data, finished: true, winners } },
-        awards: Object.fromEntries(winners.map((id) => [id, winners.length === 1 ? 5 : 2])) };
+        awards: Object.fromEntries(winners.map((id) => [id, winners.length === 1 ? 5 : 2])),
+        placements: rankCompetitors(data.order.map((id) => ({ players: [id], value: progress(data.explorers[id]!) }))) };
 }
 
 function WanderView({ round, playerId, players, send, hostClockOffset = 0 }: PlayerGameProps): React.ReactNode {
@@ -94,27 +104,28 @@ function WanderView({ round, playerId, players, send, hostClockOffset = 0 }: Pla
     const name = (id: string): string => players?.find((player) => player.id === id)?.name ?? 'Player';
     const active = !data.finished && now < data.deadline + hostClockOffset;
     return <section className="flash-game">
-        <p>Race through three workshop floors. Push toy crates out of the way and reach each gold doorway. The first to finish wins 5 points. At the time limit, the highest floor wins, then the closest to its doorway; ties earn 2 each.</p>
+        <p>Race through three workshop floors. Push toy crates out of the way and reach each gold doorway. The first to finish wins. At the time limit, the highest floor wins, then the closest to its doorway.</p>
         <p><strong>Floor {Math.min(me.floor + 1, 3)} / 3 · {Math.max(0, Math.ceil((data.deadline + hostClockOffset - now) / 1000))}s · {me.moves} moves</strong></p>
-        <svg className="flash-board" viewBox="0 0 250 250" role="img" aria-label="Workshop floor. You are the red elf; brown crates can be pushed, and the gold star is the doorway.">
-            {Array.from({ length: 25 }, (_, cell) => {
-                const x = cell % 5 * 50, y = Math.floor(cell / 5) * 50;
-                return <g key={cell}>
-                    <rect x={x + 1} y={y + 1} width="48" height="48" rx="4" fill={floor.walls.includes(cell) ? 'var(--pine)' : 'var(--cream)'} stroke="var(--ink)" strokeWidth="2" />
-                    {cell === floor.exit && <text x={x + 25} y={y + 34} textAnchor="middle" fontSize="30" fill="var(--gold)">★</text>}
-                    {me.boxes.includes(cell) && <g><rect x={x + 8} y={y + 8} width="34" height="34" rx="4" fill="var(--cocoa)" stroke="var(--ink)" strokeWidth="3" /><path d={`M${x + 9} ${y + 25}h32 M${x + 25} ${y + 9}v32`} stroke="var(--gold)" strokeWidth="3" /></g>}
-                    {cell === me.position && <g><circle cx={x + 25} cy={y + 26} r="15" fill="var(--cream)" stroke="var(--ink)" strokeWidth="3" /><path d={`M${x + 10} ${y + 23}l15 -17 15 17z`} fill="var(--candy)" stroke="var(--ink)" strokeWidth="3" /></g>}
-                </g>;
+        <PartyArena label="Workshop maze: move with the arrow keys or tap the floor to push crates toward the gold exit."
+            size={5} playerId={playerId}
+            actors={data.order.filter((id) => data.explorers[id]!.floor === me.floor).map((id) => {
+                const position = data.explorers[id]!.position;
+                return { id, x: (position % 5 - 2) * 1.6, z: (Math.floor(position / 5) - 2) * 1.6, label: name(id) };
             })}
-        </svg>
+            props={[
+                ...floor.walls.map((cell) => ({ id: `wall-${cell}`, kind: 'wall' as const, x: (cell % 5 - 2) * 1.6, z: (Math.floor(cell / 5) - 2) * 1.6, width: 1.6, depth: 1.6, height: 1.6, color: '#236550' })),
+                ...me.boxes.map((cell) => ({ id: `crate-${cell}`, kind: 'box' as const, x: (cell % 5 - 2) * 1.6, z: (Math.floor(cell / 5) - 2) * 1.6, color: '#a96936' })),
+                { id: 'exit', kind: 'star', x: (floor.exit % 5 - 2) * 1.6, z: (Math.floor(floor.exit / 5) - 2) * 1.6, color: '#ffd24a' }
+            ]}
+            onMove={active ? (point) => {
+                const dx = point.x - (me.position % 5 - 2) * 1.6;
+                const dz = point.z - (Math.floor(me.position / 5) - 2) * 1.6;
+                if (Math.max(Math.abs(dx), Math.abs(dz)) < 0.1) return;
+                const direction = Math.abs(dx) > Math.abs(dz) ? (dx > 0 ? 'right' : 'left') : (dz > 0 ? 'down' : 'up');
+                send({ revision: me.revision, direction });
+            } : undefined} />
         {data.finished ? <p role="status">{data.winners.includes(playerId) ? data.winners.length === 1 ? 'You win!' : 'You tied!' : `${data.winners.map(name).join(', ')} ${data.winners.length === 1 ? 'wins' : 'tie'}.`}</p>
             : <>
-                <div className="wander-directions">
-                    <span /><button type="button" disabled={!active} aria-label="Move up" onClick={() => { send({ revision: me.revision, direction: 'up' }); }}>↑</button><span />
-                    <button type="button" disabled={!active} aria-label="Move left" onClick={() => { send({ revision: me.revision, direction: 'left' }); }}>←</button>
-                    <button type="button" disabled={!active} aria-label="Move down" onClick={() => { send({ revision: me.revision, direction: 'down' }); }}>↓</button>
-                    <button type="button" disabled={!active} aria-label="Move right" onClick={() => { send({ revision: me.revision, direction: 'right' }); }}>→</button>
-                </div>
                 <button type="button" className="secondary" disabled={!active} onClick={() => { send({ revision: me.revision, direction: 'reset' }); }}>Reset this floor</button>
             </>}
     </section>;
@@ -149,12 +160,8 @@ export const workshopWander: GamePlugin = {
         const data = state(round);
         if (data.finished) return null;
         if (now >= data.deadline) {
-            const progress = (id: string): number => {
-                const item = data.explorers[id]!, exit = floors[item.floor]!.exit;
-                return item.floor * 100 - Math.abs(item.position % 5 - exit % 5) - Math.abs(Math.floor(item.position / 5) - Math.floor(exit / 5));
-            };
-            const best = Math.max(...data.order.map(progress));
-            return finish(round, data.order.filter((id) => progress(id) === best));
+            const best = Math.max(...data.order.map((id) => progress(data.explorers[id]!)));
+            return finish(round, data.order.filter((id) => progress(data.explorers[id]!) === best));
         }
         if (!data.previewBots.length || now < data.nextBotMove) return null;
         const explorers = { ...data.explorers };

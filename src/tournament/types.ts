@@ -7,7 +7,11 @@ export interface Player {
     score: number;
     connected: boolean;
     avatarId: AvatarId | null;
+    teamId?: string;
 }
+
+/** Ordered ties; each entry represents one competitor (a player or a game team). */
+export type Placements = string[][][];
 
 export interface Round {
     id: string;
@@ -36,16 +40,15 @@ export interface GamePlugin {
     name: string;
     mode?: '2v2' | '1v3' | 'Teams';
     manualOnly?: boolean;
-    playerRound?: (round: Round, playerId: string) => Round;
     playerCount?: number;
     /** Total seats, including computer players, used for local test mode when playerCount is not fixed. */
     previewPlayerCount?: number;
-    createRound: (playerIds: string[]) => Round;
+    createRound: (playerIds: string[], teams?: string[][]) => Round;
     createPreviewRound?: (playerIds: string[]) => Round;
     addPlayer: (round: Round, playerId: string) => Round;
     playerRound?: (round: Round, playerId: string) => Round;
-    play: (round: Round, playerId: string, action: unknown) => { round: Round; points: number; awards?: Record<string, number> } | null;
-    tick?: (round: Round, now: number) => { round: Round; awards?: Record<string, number> } | null;
+    play: (round: Round, playerId: string, action: unknown) => { round: Round; points: number; awards?: Record<string, number>; placements?: Placements | undefined } | null;
+    tick?: (round: Round, now: number) => { round: Round; awards?: Record<string, number>; placements?: Placements | undefined } | null;
     previewBotAction?: (round: Round, playerId: string) => unknown;
     PlayerView: ComponentType<PlayerGameProps>;
 }

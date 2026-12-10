@@ -70,6 +70,7 @@ describe('simultaneous penguin slides', () => {
         const result = iceBump.tick!(slide, AIM_MS + ARROW_MS + SLIDE_MS)!;
         expect(iceState(result.round).phase).toBe('finished');
         expect(result.awards).toEqual({ a: 5, b: 1, c: 1, d: 1 });
+        expect(result.placements).toEqual([[['a']], [['b']], [['c'], ['d']]]);
         expect(iceBump.tick!(result.round, AIM_MS * 10)).toBeNull();
     });
 

@@ -9,7 +9,7 @@ import type { Player, Tournament } from '@/tournament/types';
 import GamePreview from '@/components/GamePreview';
 import HomeArtwork from '@/components/HomeArtwork';
 import { avatarName, avatars, isAvatarId, type AvatarId } from '@/tournament/avatars';
-import { applyGameScores } from '@/tournament/scoring';
+import { applyPlacements, gameSides } from '@/tournament/scoring';
 import { HolidayRoomsHost, holidayRoomsAdmin } from '@/tournament/holidayRooms';
 
 function message(error: unknown): string {
@@ -90,7 +90,7 @@ export default function Home(): React.ReactNode {
             try {
                 const result = getGame(current.round.gameId).tick?.(current.round, Date.now());
                 if (!result) return;
-                const players = applyGameScores(current.players, null, { points: 0, ...(result.awards ? { awards: result.awards } : {}) });
+                const players = result.placements ? applyPlacements(current.players, result.placements) : current.players;
                 commit({ ...current, players, round: result.round });
             } catch (error) {
                 clearInterval(timer);
@@ -162,7 +162,7 @@ export default function Home(): React.ReactNode {
                     if (!current?.round || !playerId || data.roundId !== current.round.id) return;
                     const result = getGame(current.round.gameId).play(current.round, playerId, data.action);
                     if (!result) return;
-                    const players = applyGameScores(current.players, playerId, result);
+                    const players = result.placements ? applyPlacements(current.players, result.placements) : current.players;
                     commit({ ...current, players, round: result.round });
                 }
             },
@@ -232,9 +232,10 @@ export default function Home(): React.ReactNode {
         if (!current || current.round) return;
         try {
             const game = getGame(current.gameId);
-            const playerIds = current.players.filter((player) => player.connected).map((player) => player.id);
+            const connected = current.players.filter((player) => player.connected);
+            const playerIds = connected.map((player) => player.id);
             if (game.playerCount !== undefined && playerIds.length !== game.playerCount) throw new Error(`${game.name} needs exactly ${game.playerCount} connected players. Shuffle to choose another game.`);
-            commit({ ...current, round: game.createRound(playerIds) });
+            commit({ ...current, round: game.createRound(playerIds, game.mode === 'Teams' ? gameSides(connected) : undefined) });
         } catch (error) { dispatch(setError(message(error))); }
     }
 
@@ -266,7 +267,7 @@ export default function Home(): React.ReactNode {
         if (current?.round?.gameId !== 'holiday-rooms') return;
         try {
             const result = holidayRoomsAdmin(current.round, action);
-            const players = applyGameScores(current.players, null, { points: 0, ...(result.awards ? { awards: result.awards } : {}) });
+            const players = result.placements ? applyPlacements(current.players, result.placements) : current.players;
             commit({ ...current, round: result.round, players });
             dispatch(setError(''));
         } catch (error) { dispatch(setError(message(error))); }
@@ -277,6 +278,16 @@ export default function Home(): React.ReactNode {
         if (!current || current.round) return;
         try { commit({ ...current, players: current.players.map((player) => player.id === id ? { ...player, score } : player) }); }
         catch (error) { dispatch(setError(`Could not save scores: ${message(error)}`)); }
+    }
+
+    function assignTeam(id: string, teamId: string): void {
+        const current = tournament.current;
+        const player = current?.players.find((item) => item.id === id);
+        if (!current || current.round || player?.score !== 0
+            || (teamId !== id && !current.players.some((item) => (item.teamId ?? item.id) === teamId))) return;
+        try {
+            commit({ ...current, players: current.players.map((item) => item.id === id ? { ...item, teamId } : item) });
+        } catch (error) { dispatch(setError(`Could not save teams: ${message(error)}`)); }
     }
 
     function sendAction(action: unknown): void {
@@ -290,6 +301,14 @@ export default function Home(): React.ReactNode {
     const game = state ? games.find((item) => item.id === state.gameId) : undefined;
     const PlayerView = game?.PlayerView;
     const localPlayer = state?.players.find((player) => player.id === identity?.id);
+    const teamGroups = new Map<string, Player[]>();
+    for (const player of state?.players ?? []) {
+        const id = player.teamId ?? player.id;
+        teamGroups.set(id, [...(teamGroups.get(id) ?? []), player]);
+    }
+    const standings = [...teamGroups.entries()].map(([id, members]) => ({
+        id, members, score: members.reduce((sum, player) => sum + player.score, 0)
+    })).sort((a, b) => b.score - a.score);
     return (
         <main className="app">
             <header className="header">
@@ -376,11 +395,22 @@ export default function Home(): React.ReactNode {
                         </section>
                         <section className="card">
                             <span className="badge green">THE LEADERBOARD</span><h2>Scores</h2>
-                            {lobby.role === 'host' && <p className="hint">You can edit scores between games.</p>}
+                            <p className="hint">Placements award 6, 5, 4, 3, 2, 1 points; ties share a rank. Individual points add to your tournament team; team-game points count once per team.</p>
+                            {lobby.role === 'host' && <p className="hint">Assign teams and edit contributions between games. Players with points keep their team.</p>}
                             {!state?.players.length ? <p>Players will appear here when they connect.</p> :
-                                <ol className="leaderboard">{[...state.players].sort((a, b) => b.score - a.score).map((player) =>
-                                    <li key={player.id}><div><strong>{player.name}</strong><span className="hint">{avatarName(player.avatarId)} · {player.connected ? 'Connected' : 'Offline'}</span></div>
-                                        {lobby.role === 'host' && !state.round ? <ScoreEditor key={`${player.id}:${player.score}`} player={player} onSave={overrideScore} /> : <strong>{player.score}</strong>}
+                                <ol className="leaderboard">{standings.map((team) =>
+                                    <li key={team.id}><div><strong>{team.members.map((player) => player.name).join(' & ')}</strong>
+                                        {team.members.map((player) => <div key={player.id}><span className="hint">{player.name}: {player.score} · {avatarName(player.avatarId)} · {player.connected ? 'Connected' : 'Offline'}</span>
+                                            {lobby.role === 'host' && !state.round && <>
+                                                <label htmlFor={`team-${player.id}`}> Tournament team </label>
+                                                <select id={`team-${player.id}`} value={player.teamId ?? player.id} disabled={player.score !== 0}
+                                                    onChange={(event) => { assignTeam(player.id, event.target.value); }}>
+                                                    {[...teamGroups].map(([id, members]) => <option key={id} value={id}>{members.map((member) => member.name).join(' & ')}</option>)}
+                                                    {!teamGroups.has(player.id) && <option value={player.id}>Play solo</option>}
+                                                </select>
+                                                <ScoreEditor key={`${player.id}:${player.score}`} player={player} onSave={overrideScore} />
+                                            </>}
+                                        </div>)}</div><strong>{team.score}</strong>
                                     </li>)}</ol>}
                         </section>
                     </div>
