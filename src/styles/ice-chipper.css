@@ -9,13 +9,12 @@
 
 .chipper-hud { position: absolute; inset: 3px; pointer-events: none; font-family: Fredoka, sans-serif; color: var(--ink); }
 .chipper-topbar {
-    position: absolute; top: 8px; left: 8px; right: 8px; display: flex; align-items: center; gap: 8px;
+    position: absolute; top: 8px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 8px;
     padding: 6px 10px; border: 3px solid var(--ink); border-radius: 12px; background: #FFF4E0; box-shadow: 0 4px 8px #1A142340;
     font-weight: 700; font-size: 1rem;
 }
 .chipper-timer { min-width: 4.2ch; }
 .chipper-timer.urgent { color: #D7263D; animation: chipper-pulse .5s ease-in-out infinite alternate; }
-.chipper-percent { min-width: 5.5ch; text-align: right; }
 .chipper-meter { flex: 1; height: 14px; border: 3px solid var(--ink); border-radius: 12px; background: #F4F7FB; overflow: hidden; }
 .chipper-meter > span { display: block; height: 100%; background: #8FD3E8; transition: width .12s ease-out; }
 .chipper-meter.small { flex: 1 1 0; min-width: 0; max-width: 140px; height: 12px; margin-left: auto; }
