@@ -18,18 +18,18 @@ export interface SliceState {
 export const CUT_MS = 15_000;
 export const CUT_RESULTS_MS = 4_000;
 export const sliceShapes: ArenaPoint[][] = [
-    [{ x: -1, z: -3 }, { x: 1, z: -3 }, { x: 1.5, z: -2 }, { x: 1, z: -1.5 },
-        { x: 3, z: -2 }, { x: 3.5, z: -1 }, { x: 1.5, z: 0 }, { x: 2.5, z: 2.5 },
-        { x: 1, z: 3 }, { x: 0, z: 1.5 }, { x: -1, z: 3 }, { x: -2.5, z: 2 },
-        { x: -1.5, z: 0 }, { x: -3, z: 1 }, { x: -3.5, z: 0 }, { x: -1, z: -1.5 }, { x: -1.5, z: -2 }],
-    [{ x: -3.5, z: -1 }, { x: -2, z: -2.5 }, { x: .5, z: -3 }, { x: 3, z: -1.5 },
-        { x: 2.5, z: 0 }, { x: 3.5, z: 1 }, { x: 2, z: 2.5 }, { x: -1, z: 3 }, { x: -3, z: 1.5 }],
+    [{ x: -1, z: -2.8 }, { x: 1, z: -2.8 }, { x: 1.5, z: -1.8 }, { x: 1, z: -1.3 },
+        { x: 3.3, z: -1.8 }, { x: 3.5, z: -.7 }, { x: 1.7, z: .1 }, { x: 2.8, z: 3 },
+        { x: 1.2, z: 3.5 }, { x: 0, z: 1.7 }, { x: -.9, z: 3.5 }, { x: -2.2, z: 2.4 },
+        { x: -1.4, z: 0 }, { x: -2.8, z: 1 }, { x: -3.2, z: 0 }, { x: -1, z: -1.3 }, { x: -1.5, z: -1.8 }],
+    [{ x: -3.5, z: -1 }, { x: -2.4, z: -2.3 }, { x: .3, z: -2.8 }, { x: 2.8, z: -1.4 },
+        { x: 2.3, z: 0 }, { x: 3.2, z: 1.2 }, { x: 1.8, z: 2.8 }, { x: -1.3, z: 3.3 }, { x: -3.2, z: 1.8 }],
     [{ x: -1, z: -3 }, { x: 1.5, z: -3 }, { x: .5, z: -2 }, { x: 3, z: -.5 },
-        { x: 3.5, z: 2 }, { x: 1, z: 3 }, { x: -2.5, z: 2.5 }, { x: -3, z: 0 }, { x: -1.5, z: -1.5 }]
+        { x: 3.5, z: 2 }, { x: 1, z: 3 }, { x: -2.3, z: 2.5 }, { x: -2.8, z: 0 }, { x: -1.5, z: -1.5 }]
 ];
 const names = ['Dancing gingerbread', 'Festive steak', "Santa's sack"];
 const state = (round: Round): SliceState => round.data as SliceState;
-const initialEnds = (): [ArenaPoint, ArenaPoint] => [{ x: 0, z: -4 }, { x: 0, z: 4 }];
+const initialEnds = (): [ArenaPoint, ArenaPoint] => [{ x: -2.5, z: -4 }, { x: -2.5, z: 4 }];
 const pairCount = (team: SliceTeam): number => Math.ceil(team.players.length / 2);
 const owner = (team: SliceTeam, stage: number, slot: number): string => {
     const first = (stage % pairCount(team)) * 2;

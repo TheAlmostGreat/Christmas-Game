@@ -17,7 +17,27 @@ describe('3D Gingerbread Slice', () => {
         const square = [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 100 }, { x: 0, y: 100 }];
         expect(sliceError(square, 50, 50)).toBe(0);
         expect(sliceError(square, 25, 25)).toBe(50);
-        for (const shape of sliceShapes) expect(endpointError(shape, { x: 0, z: -4 }, { x: 0, z: 4 })).toBeGreaterThanOrEqual(0);
+        for (const shape of sliceShapes) {
+            expect(endpointError(shape, { x: 0, z: -4 }, { x: 0, z: 4 })).toBeGreaterThan(5);
+            expect(endpointError(shape, { x: -4, z: 0 }, { x: 4, z: 0 })).toBeGreaterThan(5);
+        }
+    });
+    it('starts each cut with both endpoints to the side of the gingerbread', () => {
+        vi.useFakeTimers(); vi.setSystemTime(1000);
+        let round = gingerbreadSlice.createRound(ids, sides);
+        const checkStarts = (): void => {
+            for (const team of data(round).teams) {
+                expect(team.ends).toEqual([{ x: -2.5, z: -4 }, { x: -2.5, z: 4 }]);
+                expect(endpointError(sliceShapes[data(round).stage % sliceShapes.length]!, ...team.ends)).toBeGreaterThan(50);
+            }
+        };
+        checkStarts();
+        round = gingerbreadSlice.play(round, 'a', { stage: 0, type: 'move', slot: 0, x: 0, z: -4 })!.round;
+        vi.advanceTimersByTime(CUT_MS);
+        round = gingerbreadSlice.tick!(round, Date.now())!.round;
+        vi.advanceTimersByTime(CUT_RESULTS_MS);
+        round = gingerbreadSlice.tick!(round, Date.now())!.round;
+        checkStarts();
     });
     it('shows only the active pair at each team’s table, including for waiting teammates', () => {
         const round = gingerbreadSlice.createRound(ids, sides);
@@ -71,7 +91,7 @@ describe('3D Gingerbread Slice', () => {
         round = gingerbreadSlice.play(round, 'a', { stage: 0, type: 'move', slot: 0, x: 4, z: -1 })!.round;
         const firstError = endpointError(sliceShapes[0]!, data(round).teams[0]!.ends[0], data(round).teams[0]!.ends[1]);
         const otherError = endpointError(sliceShapes[0]!, data(round).teams[1]!.ends[0], data(round).teams[1]!.ends[1]);
-        expect(firstError).toBeGreaterThan(otherError);
+        expect(firstError).toBeLessThan(otherError);
         let result;
         for (let stage = 0; stage < 4; stage++) {
             vi.advanceTimersByTime(CUT_MS);
@@ -94,9 +114,9 @@ describe('3D Gingerbread Slice', () => {
         let round = gingerbreadSlice.createRound(groups.flat(), groups);
         for (let stage = 0; stage < 4; stage++) {
             const first = (stage % 2) * 2;
-            for (let side = 0; side < 2; side++) {
-                if (side === 0 && stage % 2 === 0) continue;
-                round = gingerbreadSlice.play(round, groups[side]![first]!, { stage, type: 'move', slot: 0, x: 4, z: -1 })!.round;
+            if (stage % 2 === 0) {
+                round = gingerbreadSlice.play(round, groups[0]![first]!, { stage, type: 'move', slot: 0, x: 0, z: -4 })!.round;
+                round = gingerbreadSlice.play(round, groups[0]![first + 1]!, { stage, type: 'move', slot: 1, x: 0, z: 4 })!.round;
             }
             vi.advanceTimersByTime(CUT_MS);
             round = gingerbreadSlice.tick!(round, Date.now())!.round;
