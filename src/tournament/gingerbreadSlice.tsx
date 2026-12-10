@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react';
+import { ArcadeJoystick } from './ArcadeJoystick';
+import { useJoystickMotion } from './useJoystickMotion';
 import { shufflePlayers } from './partyArt';
 import PartyArena, { type ArenaPoint } from './PartyArena';
 import { rankCompetitors } from './scoring';
@@ -73,6 +75,16 @@ export function sliceError(shape: Point[], top: number, bottom: number): number 
     return endpointError(shape.map((p) => ({ x: p.x, z: p.y })), { x: top, z: 0 }, { x: bottom, z: 100 });
 }
 
+export function moveEndpoint(end: ArenaPoint, other: ArenaPoint, x: number, y: number): ArenaPoint | null {
+    let next = { x: Math.max(-4.5, Math.min(4.5, end.x + x * .2)), z: Math.max(-4.5, Math.min(4.5, end.z + y * .2)) };
+    const radius = Math.hypot(next.x, next.z);
+    if (radius < 3.8) {
+        if (!radius) return null;
+        next = { x: next.x * 3.800001 / radius, z: next.z * 3.800001 / radius };
+    }
+    return Math.hypot(next.x - other.x, next.z - other.z) >= 4 ? next : null;
+}
+
 function resolveCut(round: Round, now: number): { round: Round; awards?: Record<string, number>; placements?: string[][][] } {
     const data = state(round);
     const teams = data.teams.map((team) => {
@@ -96,6 +108,17 @@ function SliceView({ round, playerId, players, send, hostClockOffset = 0 }: Play
         const timer = window.setInterval(() => { setNow(Date.now()); }, 100);
         return () => { clearInterval(timer); };
     }, []);
+    const controlledTeam = data.teams[index];
+    const joystickEnabled = !!controlledTeam && data.phase === 'cut' && now - hostClockOffset < data.deadline
+        && !controlledTeam.locked.includes(playerId) && pair(controlledTeam, data.stage).includes(playerId);
+    const joystick = useJoystickMotion(({ x, y }) => {
+        const team = data.teams[index];
+        if (!team || data.phase !== 'cut' || Date.now() - hostClockOffset >= data.deadline || team.locked.includes(playerId)) return;
+        const slot = team.players.length === 1 ? soloSlot : owner(team, data.stage, 0) === playerId ? 0 : owner(team, data.stage, 1) === playerId ? 1 : -1;
+        if (slot !== 0 && slot !== 1) return;
+        const point = moveEndpoint(team.ends[slot], team.ends[slot === 0 ? 1 : 0], x, y);
+        if (point) send({ stage: data.stage, type: 'move', slot, ...point });
+    }, joystickEnabled);
     if (index < 0 && !data.finished) return <p>This contest is underway. You can play in the next game.</p>;
     const team = data.teams[index] ?? data.teams[0]!;
     const slot = index < 0 ? -1 : team.players.length === 1 ? soloSlot : owner(team, data.stage, 0) === playerId ? 0 : owner(team, data.stage, 1) === playerId ? 1 : -1;
@@ -131,14 +154,17 @@ function SliceView({ round, playerId, players, send, hostClockOffset = 0 }: Play
                     {entry.last !== null && <small> · Last cut {entry.last.toFixed(2)}%</small>}</li>)}</ol>
             </div>}
         </div>
-        {data.phase === 'cut' && (slot < 0 ? <p role="status">{cutters.map(name).join(' and ')} are cutting. You will rotate in for a later cut.</p>
-            : <button type="button" disabled={!active} onClick={() => { send({ stage: data.stage, type: 'lock' }); }}>Lock cutting line</button>)}
+        {data.phase === 'cut' && <div className="slice-controls">
+        {active && <ArcadeJoystick label="Cutting endpoint joystick" onChange={joystick} />}
+        {slot < 0 ? <p role="status">{cutters.map(name).join(' and ')} are cutting. You will rotate in for a later cut.</p>
+            : <button type="button" disabled={!active} onPointerDown={(event) => { event.preventDefault(); send({ stage: data.stage, type: 'lock' }); }} onClick={(event) => { if (event.detail === 0) send({ stage: data.stage, type: 'lock' }); }}>Lock cutting line</button>}</div>}
         {team.players.length === 1 && data.phase === 'cut' && <button type="button" className="secondary" disabled={!active}
             onClick={() => { setSoloSlot(soloSlot === 0 ? 1 : 0); }}>Hold the other endpoint</button>}
     </section>;
 }
 
 export const gingerbreadSlice: GamePlugin = {
+    instructions: 'Use the joystick or arena arrow keys to move your endpoint, then lock the cutting line with your teammate. Divide each treat as evenly as possible.',
     id: 'gingerbread-slice', name: 'Gingerbread Slice', mode: 'Teams', previewPlayerCount: 4,
     createRound: (ids, sides) => {
         if (ids.length < 2 || ids.length > 12 || new Set(ids).size !== ids.length) throw new Error('Gingerbread Slice needs 2 to 12 different players.');

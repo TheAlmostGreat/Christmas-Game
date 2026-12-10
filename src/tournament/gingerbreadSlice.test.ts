@@ -1,7 +1,7 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { CUT_MS, CUT_RESULTS_MS, endpointError, gingerbreadSlice, sliceError, sliceShapes, type SliceState } from './gingerbreadSlice';
+import { CUT_MS, CUT_RESULTS_MS, endpointError, gingerbreadSlice, moveEndpoint, sliceError, sliceShapes, type SliceState } from './gingerbreadSlice';
 import { playPreview, PREVIEW_PLAYER_ID, startPreview, tickPreview } from './preview';
 import type { Player, Round } from './types';
 
@@ -13,6 +13,13 @@ const data = (round: Round): SliceState => round.data as SliceState;
 const markup = (round: Round, playerId: string): string => renderToStaticMarkup(createElement(gingerbreadSlice.PlayerView, { round, playerId, players, send: vi.fn() }));
 
 describe('3D Gingerbread Slice', () => {
+    it('moves an endpoint proportionally while respecting the cutting area and other endpoint', () => {
+        expect(moveEndpoint({ x: 0, z: -4 }, { x: 0, z: 4 }, .5, 0)).toEqual({ x: .1, z: -4 });
+        const projected = moveEndpoint({ x: 0, z: -3.8 }, { x: 0, z: 4 }, 0, 1)!;
+        expect(Math.hypot(projected.x, projected.z)).toBeGreaterThanOrEqual(3.8);
+        expect(moveEndpoint({ x: 4.5, z: 0 }, { x: 0, z: 0 }, 1, 0)).toEqual({ x: 4.5, z: 0 });
+        expect(moveEndpoint({ x: 4, z: 0 }, { x: 0, z: 0 }, -1, 0)).toBeNull();
+    });
     it('measures how far a cut is from a perfect half', () => {
         const square = [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 100 }, { x: 0, y: 100 }];
         expect(sliceError(square, 50, 50)).toBe(0);

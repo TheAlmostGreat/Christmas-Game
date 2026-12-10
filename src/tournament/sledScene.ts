@@ -5,7 +5,7 @@ const ground = (z: number): number => -z * .12;
 const colors = [0xd52e42, 0x14825b, 0xf2b134, 0x397ec2, 0x9b59b6, 0xf278a2];
 
 export function createSledScene(THREE: typeof Three, mount: HTMLElement, playerId: string): {
-    update: (state: SledState) => void; dispose: () => void;
+    update: (state: SledState, elapsed?: number) => void; dispose: () => void;
 } {
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0x9bd5ed);
@@ -47,13 +47,15 @@ export function createSledScene(THREE: typeof Three, mount: HTMLElement, playerI
     });
     const sleds = new Map<string, Three.Group>();
     let disposed = false;
+    let cameraReady = false;
+    const cameraTarget = new THREE.Vector3();
     const resize = (): void => {
         const width = Math.max(1, mount.clientWidth), height = Math.max(1, mount.clientHeight);
         camera.aspect = width / height; camera.updateProjectionMatrix(); renderer.setSize(width, height);
     };
     const observer = new ResizeObserver(resize); observer.observe(mount); resize();
     return {
-        update: (state) => {
+        update: (state, elapsed = 0) => {
             if (disposed) return;
             for (const [i, id] of state.order.entries()) {
                 let sled = sleds.get(id);
@@ -81,8 +83,12 @@ export function createSledScene(THREE: typeof Three, mount: HTMLElement, playerI
             }
             gifts.forEach((gift, i) => { gift.visible = !state.collected.includes(i); });
             const target = state.racers[playerId] ?? state.racers[state.order[0]!]!;
-            camera.position.set(target.x * .6, ground(target.z) + 13, target.z - 18);
-            camera.lookAt(target.x, ground(target.z + 5) + 1, target.z + 7);
+            const position = new THREE.Vector3(target.x * .6, ground(target.z) + 13, target.z - 18);
+            const lookAt = new THREE.Vector3(target.x, ground(target.z + 5) + 1, target.z + 7);
+            const blend = cameraReady ? 1 - Math.exp(-Math.max(0, elapsed) / 120) : 1;
+            camera.position.lerp(position, blend); cameraTarget.lerp(lookAt, blend);
+            cameraReady = true;
+            camera.lookAt(cameraTarget);
             renderer.render(scene, camera);
         },
         dispose: () => {

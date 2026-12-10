@@ -8,3 +8,5 @@
 .slice-leaderboard li span { display: inline-block; min-width: 55%; }
 @keyframes slice-results-in { from { opacity: 0; transform: translateY(20px); } to { opacity: 1; transform: translateY(0); } }
 @media (prefers-reduced-motion: reduce) { .slice-leaderboard { animation: none; } }
+.slice-controls { display: flex; justify-content: space-between; align-items: end; gap: .75rem; margin-block: .75rem; }
+.slice-controls button { min-height: 48px; }

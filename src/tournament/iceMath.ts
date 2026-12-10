@@ -23,6 +23,8 @@ export function limitAim(aim: Vector): Vector {
     return length > 1 ? { x: aim.x / length, z: aim.z / length } : aim;
 }
 
+export function joystickAim(x: number, y: number): Vector { return { x, z: -y }; }
+
 /** Converts a view-relative aim to a world vector, given the camera's ground-plane forward direction. */
 export function aimToWorld(forward: Vector, aim: Vector): Vector {
     return { x: forward.x * aim.z - forward.z * aim.x, z: forward.z * aim.z + forward.x * aim.x };

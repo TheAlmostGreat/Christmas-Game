@@ -31,7 +31,7 @@
         "lint": "eslint ./",
         "prepare": "ts-patch install",
         "test": "npm run test:Unit && npm run test:Integration",
-        "test:Unit": "vitest --run",
+        "test:Unit": "vitest --run src",
         "test:Integration": "echo Coming soon!",
         "typecheck": "react-router typegen && tsc",
         "generate:LicenseList": "generate-license-file --input ./package.json --output ./public/UI-LicenseList.txt --overwrite"

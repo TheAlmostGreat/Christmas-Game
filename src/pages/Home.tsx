@@ -54,6 +54,8 @@ export default function Home(): React.ReactNode {
     const tournament = useRef<Tournament | null>(null);
     const peers = useRef(new Map<string, string>());
     const lastHostTime = useRef(0);
+    const broadcastTimer = useRef<number | undefined>(undefined);
+    const lastBroadcast = useRef(0);
     const lobbySimulation = useRef(new LobbySimulation());
 
     useEffect(() => {
@@ -71,12 +73,24 @@ export default function Home(): React.ReactNode {
         }
         return () => {
             const current = session.current;
+            if (broadcastTimer.current !== undefined) clearTimeout(broadcastTimer.current);
             session.current = null;
             if (current) void current.close().catch((error: unknown) => { console.error('Unable to close lobby:', error); });
         };
     }, [dispatch]);
 
     function broadcast(next: Tournament): void {
+        const wait = Math.max(0, 50 - (Date.now() - lastBroadcast.current));
+        if (wait > 0) {
+            broadcastTimer.current ??= window.setTimeout(() => {
+                broadcastTimer.current = undefined;
+                if (tournament.current) broadcast(tournament.current);
+            }, wait);
+            return;
+        }
+        if (broadcastTimer.current !== undefined) clearTimeout(broadcastTimer.current);
+        broadcastTimer.current = undefined;
+        lastBroadcast.current = Date.now();
         const hostTime = Math.max(Date.now(), lastHostTime.current + 1);
         lastHostTime.current = hostTime;
         const round = next.round;
@@ -103,15 +117,13 @@ export default function Home(): React.ReactNode {
 
     useEffect(() => {
         if (lobby.role !== 'host' || !lobby.tournament || (lobby.tournament.round && !lobby.tournament.round.participantIds)) return;
-        let last = Date.now(), lastBroadcast = 0;
+        let last = Date.now();
         const timer = window.setInterval(() => {
             const current = tournament.current;
             if (!current || (current.round && !current.round.participantIds)) return;
             const now = Date.now();
             lobbySimulation.current.advance(waitingRoomPlayers(current.players, current.round), (now - last) / 1000);
             last = now;
-            if (now - lastBroadcast < 200) return;
-            lastBroadcast = now;
             const next = { ...current, lobbyPositions: lobbyPositions(lobbySimulation.current.bodies), lobbyTime: now };
             tournament.current = next;
             dispatch(setTournament(next));
@@ -133,7 +145,7 @@ export default function Home(): React.ReactNode {
                 clearInterval(timer);
                 dispatch(setError(`Game clock stopped: ${message(error)}`));
             }
-        }, 100);
+        }, 50);
         return () => { clearInterval(timer); };
     }, [lobby.role, lobby.tournament?.round?.id, lobby.tournament?.results?.endsAt]);
 

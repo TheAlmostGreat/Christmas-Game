@@ -22,3 +22,5 @@
 .ice-keyboard input { width: 60%; min-height: 48px; }
 .ice-roster svg,
 .ice-roster img { width: 2rem; height: 2rem; flex: none; object-fit: cover; border-radius: 6px; }
+.ice-controls { display: flex; justify-content: space-between; align-items: end; gap: .75rem; margin-top: .75rem; }
+.ice-controls button { min-height: 48px; }

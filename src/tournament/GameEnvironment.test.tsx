@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import { games } from './games';
-import { useGameEnvironment, withGameEnvironment } from './GameEnvironment';
+import { GameInstructions, scheduleInstructionDismiss, useGameEnvironment, withGameEnvironment } from './GameEnvironment';
 import { shouldSnow } from '../components/Snowfall';
 import type { PlayerGameProps } from './types';
 
@@ -39,6 +39,37 @@ describe('Christmas environments', () => {
                 expect(html).toContain('Christmas mountain slope');
             }
             expect(round, game.id).toEqual(before);
+        }
+    });
+});
+
+
+describe('game instructions', () => {
+    it('renders the title and instructions for every registered game', () => {
+        for (const game of games) {
+            expect(game.instructions, game.id).toBeTruthy();
+            const html = renderToStaticMarkup(<GameInstructions name={game.name} {...(game.instructions ? { instructions: game.instructions } : {})} />);
+            expect(html).toContain(game.name);
+            expect(html).toContain('Tap to dismiss');
+        }
+    });
+
+    it('dismisses after five seconds and cancels the timer on cleanup', () => {
+        vi.useFakeTimers();
+        try {
+            const dismiss = vi.fn();
+            const cancel = scheduleInstructionDismiss(dismiss);
+            vi.advanceTimersByTime(4_999);
+            expect(dismiss).not.toHaveBeenCalled();
+            vi.advanceTimersByTime(1);
+            expect(dismiss).toHaveBeenCalledOnce();
+            cancel();
+            const cancelNext = scheduleInstructionDismiss(dismiss);
+            cancelNext();
+            vi.advanceTimersByTime(5_000);
+            expect(dismiss).toHaveBeenCalledOnce();
+        } finally {
+            vi.useRealTimers();
         }
     });
 });

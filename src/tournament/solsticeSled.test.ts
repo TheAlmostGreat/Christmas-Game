@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createElement } from 'react';
+import { PerspectiveCamera, Vector3 } from 'three';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { solsticeSled } from './solsticeSled';
-import { SLED_DURATION, SLED_GIFTS, SLED_ICE, SLED_RAMPS, SLED_STEP, SLED_TREES, sledState, stepSled } from './sledSimulation';
+import { createSledPlayback, sledSteering, SLED_DURATION, SLED_GIFTS, SLED_ICE, SLED_RAMPS, SLED_STEP, SLED_TREES, sledState, stepSled } from './sledSimulation';
 
 afterEach(() => { vi.useRealTimers(); });
 
@@ -17,6 +18,63 @@ describe('Solstice Sled', () => {
         expect(markup).toContain('3D snowy sledding slope');
         expect(markup).toContain('Steer up');
         expect(markup).toContain('Steer down');
+        expect(markup).toContain('Sled steering joystick');
+    });
+
+    it('steers screen-left from the downhill camera and preserves analog input', () => {
+        const camera = new PerspectiveCamera(48, 1, .1, 200);
+        camera.position.set(0, 13, -18);
+        camera.lookAt(0, .4, 7);
+        camera.updateMatrixWorld();
+        const data = sledState(solsticeSled.createRound(['a', 'b']));
+        const racer = data.racers['a']!;
+        Object.assign(racer, { x: 0, z: 0 });
+        Object.assign(data.inputs['a']!, sledSteering(-.5, 0), { updatedAt: data.time });
+        const before = new Vector3(racer.x, 0, racer.z).project(camera).x;
+        stepSled(data);
+        const after = new Vector3(racer.x, 0, racer.z).project(camera).x;
+        expect(after).toBeLessThan(before);
+        expect(racer.x).toBeCloseTo(.175);
+        expect(sledSteering(1, 0).x).toBe(-1);
+    });
+
+    it('predicts locally, reconciles without snapping, and interpolates remote snapshots', () => {
+        const initial = sledState(solsticeSled.createRound(['a', 'b']));
+        initial.time = 0;
+        const playback = createSledPlayback(initial, 'a');
+        playback.setInput(1, 0, 0);
+        playback.frame(0, 0);
+        const start = initial.racers['a']!.x;
+        const moving = playback.frame(100, 100).racers['a']!.x;
+        expect(moving).toBeGreaterThan(start);
+        const snapshot = structuredClone(initial);
+        snapshot.time = 100;
+        snapshot.racers['a']!.x = start - 1;
+        snapshot.racers['b']!.x += 2;
+        playback.snapshot(snapshot);
+        const reconciled = playback.frame(0, 200);
+        expect(reconciled.racers['a']!.x).toBeCloseTo(moving);
+        expect(reconciled.racers['b']!.x).toBeCloseTo(initial.racers['b']!.x + 1);
+        const settling = playback.frame(150, 350).racers['a']!.x;
+        expect(settling).toBeLessThan(moving + 1.05);
+        expect(initial.racers['a']!.x).toBe(start);
+    });
+
+    it('converges toward host corrections over time without moving the authoritative state', () => {
+        const initial = sledState(solsticeSled.createRound(['a', 'b']));
+        initial.time = 0;
+        const playback = createSledPlayback(initial, 'a');
+        playback.setInput(0, 0, 0);
+        playback.frame(0, 0);
+        const before = playback.frame(100, 100).racers['a']!.x;
+        const snapshot = structuredClone(initial);
+        snapshot.time = 100;
+        snapshot.racers['a']!.x += 1;
+        playback.snapshot(snapshot);
+        expect(playback.frame(0, 100).racers['a']!.x).toBeCloseTo(before);
+        expect(playback.frame(150, 250).racers['a']!.x - before).toBeCloseTo(1 - Math.exp(-1));
+        expect(playback.frame(250, 500).racers['a']!.x).toBeGreaterThan(before + .9);
+        expect(snapshot.racers['a']!.x).toBe(before + 1);
     });
 
     it('validates input on the host and moves continuously in all directions until input expires', () => {

@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import NorthPoleLobby from './NorthPoleLobby';
+import NorthPoleLobby, { lobbyJoystickInput } from './NorthPoleLobby';
 import { LobbyCharacter } from './LobbyCharacter';
 import { avatars } from './avatars';
 import type { Player } from './types';
@@ -8,6 +8,11 @@ import type { Player } from './types';
 const player: Player = { id: 'a', name: 'A', connected: true, score: 7, avatarId: 'harry' };
 const players = [player];
 describe('North Pole lobby rendering', () => {
+    it('maps joystick axes and neutral to lobby controls', () => {
+        expect(lobbyJoystickInput(-.8, -.7)).toEqual({ left: true, right: false, jump: true });
+        expect(lobbyJoystickInput(.8, .8)).toEqual({ left: false, right: true, jump: false });
+        expect(lobbyJoystickInput(.3, -.3)).toEqual({ left: false, right: false, jump: false });
+    });
     afterEach(() => { vi.unstubAllEnvs(); });
     it('renders the supplied sprite with its synchronized jump pose, podium, and deployment base path', () => {
         vi.stubEnv('BASE_URL', '/Christmas-Game/');

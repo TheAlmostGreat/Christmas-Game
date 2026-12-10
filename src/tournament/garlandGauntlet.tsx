@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { PartyArena, type ArenaPoint } from './PartyArena';
 import { shufflePlayers } from './partyArt';
 import { rankCompetitors } from './scoring';
@@ -20,8 +20,8 @@ interface GauntletState {
     winners: string[];
 }
 
-const READY_MS = 10_000, JUMP_MS = 900, COOLDOWN_MS = 1_100;
-const TAU = Math.PI * 2, INITIAL_SPEED = TAU / 4, ACCELERATION = .08, PLATFORM_RADIUS = 3.2;
+const READY_MS = 10_000, JUMP_MS = 900, COOLDOWN_MS = 1_100, JUMP_BUFFER_MS = 150;
+const TAU = Math.PI * 2, INITIAL_SPEED = TAU / 8, ACCELERATION = .05, PLATFORM_RADIUS = 3.2;
 export const gauntletArena = {
     playerRadius: .55, garlandLength: 10, garlandWidth: .8,
     platforms: Array.from({ length: 4 }, (_, i) => ({
@@ -48,8 +48,10 @@ const protectedAt = (data: GauntletState, id: string, now: number): boolean => {
     const at = data.jumps[id];
     return at !== undefined && now >= at + 100 && now <= at + JUMP_MS - 100;
 };
-const canJump = (data: GauntletState, id: string, now: number): boolean =>
-    now >= data.startedAt && (data.jumps[id] === undefined || now >= data.jumps[id] + COOLDOWN_MS);
+const jumpReadyAt = (data: GauntletState, id: string): number =>
+    Math.max(data.startedAt, data.jumps[id] === undefined ? data.startedAt : data.jumps[id] + COOLDOWN_MS);
+const canJump = (data: GauntletState, id: string, now: number): boolean => now >= jumpReadyAt(data, id);
+const canBufferJump = (data: GauntletState, id: string, now: number): boolean => jumpReadyAt(data, id) - now <= JUMP_BUFFER_MS;
 const pathDistance = (from: ArenaPoint, to: ArenaPoint, obstacle: ArenaPoint): number => {
     const dx = to.x - from.x, dz = to.z - from.z, length = dx * dx + dz * dz;
     const t = length ? Math.max(0, Math.min(1, ((obstacle.x - from.x) * dx + (obstacle.z - from.z) * dz) / length)) : 0;
@@ -130,25 +132,40 @@ function crossesBar(from: ArenaPoint, to: ArenaPoint, angle: number): boolean {
 function GauntletView({ round, playerId, players, send, hostClockOffset = 0 }: PlayerGameProps): React.ReactNode {
     const data = state(round);
     const [now, setNow] = useState(() => Date.now()), [error, setError] = useState('');
+    const [predictedJumpAt, setPredictedJumpAt] = useState<number | null>(null);
     useEffect(() => {
         const timer = window.setInterval(() => { setNow(Date.now()); }, 30);
         return () => { clearInterval(timer); };
     }, []);
-    if (!data.order.includes(playerId)) return <p>This contest is underway. You can play in the next game.</p>;
     const hostNow = now - hostClockOffset, active = !data.finished && data.alive.includes(playerId);
     const rotating = hostNow >= data.startedAt, angle = sweepAngle(data, data.finished ? data.updatedAt : hostNow);
     const countdown = Math.max(0, Math.ceil((data.startedAt - hostNow) / 1000));
     const name = (id: string): string => players?.find((player) => player.id === id)?.name ?? 'Player';
+    const readyAt = Math.max(jumpReadyAt(data, playerId), predictedJumpAt === null ? Number.NEGATIVE_INFINITY : predictedJumpAt + COOLDOWN_MS);
+    const canInputJump = readyAt - hostNow <= JUMP_BUFFER_MS;
     const jump = (): void => {
-        if (!active || !canJump(data, playerId, hostNow)) return;
-        setError(''); send({ jump: true });
+        if (!active || !canInputJump) return;
+        const at = Math.max(hostNow, readyAt);
+        setPredictedJumpAt(at); setError(''); send({ jump: true });
     };
+    const jumpRef = useRef(jump);
+    useEffect(() => { jumpRef.current = jump; }, [jump]);
+    useEffect(() => {
+        const keydown = (event: KeyboardEvent): void => {
+            if ((event.code === 'Space' || event.key === 'ArrowUp') && active) {
+                event.preventDefault(); event.stopPropagation(); jumpRef.current();
+            }
+        };
+        window.addEventListener('keydown', keydown, true);
+        return () => { window.removeEventListener('keydown', keydown, true); };
+    }, [active]);
+    if (!data.order.includes(playerId)) return <p>This contest is underway. You can play in the next game.</p>;
     return <section className="gauntlet-game">
-        <p>Players are randomly spread evenly across four ice floes in the water, regardless of tournament teams. Floes are starting positions, not teams: everyone competes individually. Drag your finger to move around your floe and tap the arena to jump just before the thick garland reaches your feet. Arrow keys and the Jump button also work. The garland sweeps every floe continuously and gets faster. A hit launches you off. Last penguin standing wins!</p>
+        <p>Players are randomly spread evenly across four ice floes in the water, regardless of tournament teams. Floes are starting positions, not teams: everyone competes individually. Drag to move around your floe; tap or press Space/ArrowUp to jump over the garland. Use the big Jump button for quick jumps. The garland starts slowly and gets faster. Stay on the ice longer than everyone else!</p>
         <p><strong>{data.alive.length} / {data.order.length} standing</strong></p>
         <div className="gauntlet-arena">
         <PartyArena players={players} label="Garland Gauntlet four-platform rotating arena" playerId={playerId} size={10} walking platforms={gauntletArena.platforms}
-            onTap={active ? jump : undefined}
+            tapOnPointerDown onTap={active ? jump : undefined}
             onMove={active ? (move) => {
                 if (!Number.isFinite(move.x) || !Number.isFinite(move.z) || !onPlatform(data, playerId, move)) { setError('Stay on your assigned platform.'); return; }
                 const from = data.positions[playerId]!, distance = Math.hypot(move.x - from.x, move.z - from.z);
@@ -160,7 +177,9 @@ function GauntletView({ round, playerId, players, send, hostClockOffset = 0 }: P
             } : undefined}
             actors={data.order.map((id, index) => {
                 const hit = data.knocked[id], point = data.positions[id]!;
-                const elapsed = data.jumps[id] === undefined ? JUMP_MS : hostNow - data.jumps[id];
+                const prediction = id === playerId && predictedJumpAt !== null && hostNow < predictedJumpAt + JUMP_MS ? predictedJumpAt : undefined;
+                const jumpAt = Math.max(data.jumps[id] ?? Number.NEGATIVE_INFINITY, prediction ?? Number.NEGATIVE_INFINITY);
+                const elapsed = Number.isFinite(jumpAt) ? hostNow - jumpAt : JUMP_MS;
                 const flight = hit ? Math.max(0, Math.min(1.3, (hostNow - hit.at) / 1000)) : 0;
                 const radius = Math.hypot(point.x, point.z);
                 return { id, x: point.x + flight * (point.x * 14 - point.z * 6) / radius,
@@ -181,13 +200,15 @@ function GauntletView({ round, playerId, players, send, hostClockOffset = 0 }: P
             : !active ? <p role="status">The garland knocked you off. Cheer on the remaining penguins!</p>
                 : <><p className="gauntlet-signal" role="status"><strong>{rotating ? 'Jump over the garland!' : 'Get into position!'}</strong>
                     {!rotating && ` ${countdown}s`}</p>
-                    <div className="gauntlet-controls"><button type="button" disabled={!canJump(data, playerId, hostNow)}
-                        onClick={jump}>Jump</button></div>
+                    <div className="gauntlet-controls" style={{ justifyContent: 'center' }}><button type="button" aria-label="Jump over the garland" disabled={!canInputJump}
+                        onPointerDown={(event) => { event.preventDefault(); jump(); }}
+                        style={{ width: 96, height: 96, minHeight: 96, borderRadius: '50%', flex: '0 0 96px', touchAction: 'none', padding: 0, fontSize: '1.25rem', fontWeight: 800 }}>Jump</button></div>
                     <p>Jumps last 0.9 seconds. Land and recover before jumping again.</p></>}
     </section>;
 }
 
 export const garlandGauntlet: GamePlugin = {
+    instructions: 'Get ready during the countdown. Move around your floe and tap the arena, press Space/ArrowUp, or use Jump to hop over the slow-starting garland. Stay on the ice longest!',
     id: 'garland-gauntlet', name: 'Garland Gauntlet', previewPlayerCount: 12,
     createRound: (ids) => {
         if (ids.length < 2 || ids.length > 12 || new Set(ids).size !== ids.length) throw new Error('Garland Gauntlet needs 2 to 12 different players.');
@@ -226,8 +247,9 @@ export const garlandGauntlet: GamePlugin = {
             if (now >= data.startedAt && !protectedAt(data, playerId, now) && crossesBar(from, target, sweepAngle(data, now))) knockOff(next, playerId, now);
             return { ...result(current, next), points: 0 };
         }
-        if (!('jump' in action) || action.jump !== true || !canJump(data, playerId, now)) return null;
-        return { round: { ...current, data: { ...data, jumps: { ...data.jumps, [playerId]: now } } }, points: 0 };
+        if (!('jump' in action) || action.jump !== true || !canBufferJump(data, playerId, now)) return null;
+        const at = Math.max(now, jumpReadyAt(data, playerId));
+        return { round: { ...current, data: { ...data, jumps: { ...data.jumps, [playerId]: at } } }, points: 0 };
     },
     tick: advance,
     previewBotAction: (round, id) => {

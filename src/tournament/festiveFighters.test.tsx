@@ -184,7 +184,7 @@ describe('Festive Fighters', () => {
         expect(html).toContain('viewBox="0 1100 160 100"');
         expect(html).toContain('viewBox="0 0 160 100"');
         expect((html.match(/disabled=""/g) ?? []).length).toBe(6);
-        expect(html).toContain('data-disabled="true"');
+        expect(html).not.toContain('Fighter movement joystick');
     });
 
     it.each([[73, 24], [0, 100]])('renders mirrored health meters at %i and %i health', (left, right) => {

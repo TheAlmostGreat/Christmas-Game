@@ -163,6 +163,7 @@ function ChipperView({ round, playerId, players, player, send, hostClockOffset =
 }
 
 export const iceChipper: GamePlugin = {
+    instructions: 'Tap your iceberg rapidly, or focus it and press Space or Enter. Smash it first, or have the least ice left when time runs out.',
     id: 'ice-chipper', name: 'Ice Chipper', previewPlayerCount: 6,
     createRound: (ids) => {
         if (ids.length < 2 || ids.length > 12 || new Set(ids).size !== ids.length) throw new Error('Ice Chipper needs 2 to 12 different players.');

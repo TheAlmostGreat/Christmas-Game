@@ -15,7 +15,7 @@ import { withGameEnvironment } from './GameEnvironment';
 
 /** Register new games here. Game-specific assets, rendering, and scoring belong in their plugin. */
 export const games: readonly GamePlugin[] = [iceBump, holidayRooms, chameleon, presentPop, gingerbreadSlice, solsticeSled, garlandGauntlet, penguinParade, iceChipper, elfEscape, withFighterMatches(festiveFighters)]
-    .map((game) => ({ ...game, PlayerView: withGameEnvironment(game.PlayerView) }));
+    .map((game) => ({ ...game, PlayerView: withGameEnvironment(game.PlayerView, game) }));
 
 export function randomGame(excludeId?: string): GamePlugin {
     if (games.length === 0) throw new Error('No games are registered.');
