@@ -1,19 +1,57 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import NorthPoleLobby from './NorthPoleLobby';
+import { LobbyCharacter } from './LobbyCharacter';
+import { avatars } from './avatars';
 import type { Player } from './types';
 
-const players: Player[] = [{ id: 'a', name: 'A', connected: true, score: 7, avatarId: 'harry' }];
+const player: Player = { id: 'a', name: 'A', connected: true, score: 7, avatarId: 'harry' };
+const players = [player];
 describe('North Pole lobby rendering', () => {
     afterEach(() => { vi.unstubAllEnvs(); });
-    it('renders a full body with its synchronized jump pose, podium, and base-prefixed scenery', () => {
+    it('renders the supplied sprite with its synchronized jump pose, podium, and deployment base path', () => {
         vi.stubEnv('BASE_URL', '/Christmas-Game/');
         const markup = renderToStaticMarkup(<NorthPoleLobby players={players} positions={{ a: { x: 200, y: 100, facing: -1, moving: true, grounded: false } }} playerId="a" send={vi.fn()} />);
         expect(markup).toContain('/Christmas-Game/north-pole-lobby.svg');
-        expect(markup).toContain('lobby-rig jumping facing-left');
-        expect(markup).toContain('lobby-rig-arm');
-        expect(markup).toContain('lobby-rig-leg');
+        expect(markup).toContain('lobby-sprite jumping facing-left');
+        expect(markup).toContain('/Christmas-Game/sprites/lobby-characters.png');
+        expect(markup).not.toContain('lobby-rig');
         expect(markup).toContain('bottom:156px');
         expect(markup).toContain('7 pts');
+    });
+
+    it('shows the local player portrait above the waiting room, not another player portrait', () => {
+        const markup = renderToStaticMarkup(<NorthPoleLobby players={[...players,
+            { id: 'b', name: 'Bea', connected: true, score: 0, avatarId: 'lauren' }]}
+            positions={{}} playerId="b" send={vi.fn()} />);
+        expect(markup).toContain('alt="Lauren"');
+        expect(markup).toContain('YOUR CHARACTER');
+        expect(markup).not.toContain('alt="Harry"');
+        expect(markup.indexOf('alt="Lauren"')).toBeLessThan(markup.indexOf('North Pole waiting room'));
+    });
+
+    it('does not show a selected character for the host or an unknown player', () => {
+        for (const props of [{}, { playerId: 'unknown' }]) {
+            const markup = renderToStaticMarkup(<NorthPoleLobby players={players} positions={{}} send={vi.fn()} {...props} />);
+            expect(markup).not.toContain('Your selected character');
+            expect(markup).toContain('North Pole waiting room');
+        }
+    });
+
+    it('maps all twelve avatars to distinct sprite rows and preserves standing and running poses', () => {
+        const sprites = avatars.map(({ id }) => renderToStaticMarkup(<LobbyCharacter avatarId={id} position={{ x: 0, y: 0 }} />));
+        expect(new Set(sprites).size).toBe(12);
+        for (const sprite of sprites) expect(sprite).toContain('lobby-sprite standing facing-right');
+        const running = renderToStaticMarkup(<LobbyCharacter avatarId="chris" position={{ x: 0, y: 0, grounded: true, moving: true }} />);
+        expect(running).toContain('lobby-sprite running facing-right');
+        expect(running).toContain('background-position-y:-400px');
+    });
+
+    it('uses a neutral placeholder for restored players without a chosen avatar', () => {
+        const markup = renderToStaticMarkup(<NorthPoleLobby players={[{ ...player, avatarId: null }]}
+            positions={{}} playerId="a" send={vi.fn()} />);
+        expect(markup).toContain('No avatar');
+        expect(markup).toContain('lobby-character-placeholder');
+        expect(markup).not.toContain('sprites/lobby-characters.png');
     });
 });
