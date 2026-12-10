@@ -10,10 +10,11 @@ import { jingleJump } from './jingleJump';
 import { workshopWander } from './workshopWander';
 import { garlandGauntlet } from './garlandGauntlet';
 import { penguinParade } from './penguinParade';
+import { iceChipper } from './iceChipper';
 import { withGameEnvironment } from './GameEnvironment';
 
 /** Register new games here. Game-specific assets, rendering, and scoring belong in their plugin. */
-export const games: readonly GamePlugin[] = [iceBump, holidayRooms, chameleon, merryMugMatch, presentPop, gingerbreadSlice, solsticeSled, jingleJump, workshopWander, garlandGauntlet, penguinParade]
+export const games: readonly GamePlugin[] = [iceBump, holidayRooms, chameleon, merryMugMatch, presentPop, gingerbreadSlice, solsticeSled, jingleJump, workshopWander, garlandGauntlet, penguinParade, iceChipper]
     .map((game) => ({ ...game, PlayerView: withGameEnvironment(game.PlayerView) }));
 
 export function randomGame(excludeId?: string): GamePlugin {

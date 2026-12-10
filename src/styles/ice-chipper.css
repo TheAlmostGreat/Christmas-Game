@@ -1,0 +1,55 @@
+.chipper-game { max-width: 760px; margin: auto; overflow-wrap: anywhere; }
+.chipper-stage { position: relative; }
+.chipper-scene {
+    width: 100%; height: clamp(340px, 64vh, 620px); border: 3px solid var(--ink); border-radius: 12px; overflow: hidden;
+    background: #9ACFE6; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; cursor: pointer;
+}
+.chipper-scene canvas { display: block; width: 100%; height: 100%; }
+.chipper-scene:focus-visible { outline: 3px solid var(--gold); outline-offset: 3px; }
+
+.chipper-hud { position: absolute; inset: 3px; pointer-events: none; font-family: Fredoka, sans-serif; color: var(--ink); }
+.chipper-topbar {
+    position: absolute; top: 8px; left: 8px; right: 8px; display: flex; align-items: center; gap: 8px;
+    padding: 6px 10px; border: 3px solid var(--ink); border-radius: 12px; background: #FFF4E0; box-shadow: 0 4px 8px #1A142340;
+    font-weight: 700; font-size: 1rem;
+}
+.chipper-timer { min-width: 4.2ch; }
+.chipper-timer.urgent { color: #D7263D; animation: chipper-pulse .5s ease-in-out infinite alternate; }
+.chipper-percent { min-width: 5.5ch; text-align: right; }
+.chipper-meter { flex: 1; height: 14px; border: 3px solid var(--ink); border-radius: 12px; background: #F4F7FB; overflow: hidden; }
+.chipper-meter > span { display: block; height: 100%; background: #8FD3E8; transition: width .12s ease-out; }
+.chipper-meter.small { flex: 1 1 0; min-width: 0; max-width: 140px; height: 12px; margin-left: auto; }
+
+.chipper-banner {
+    position: absolute; top: 34%; left: 50%; transform: translate(-50%, -50%);
+    font-family: 'Luckiest Guy', Fredoka, sans-serif; font-size: clamp(2.2rem, 11vw, 4.5rem); line-height: 1; text-align: center;
+    color: #F2B134; -webkit-text-stroke: 3px #1A1423; paint-order: stroke fill; text-shadow: 0 4px 8px #1A142340;
+    animation: chipper-pop .35s ease-out both; width: 92%;
+}
+.chipper-banner.final { font-size: clamp(1.6rem, 7vw, 2.8rem); color: #F4F7FB; }
+
+.chipper-avatar {
+    position: absolute; left: 8px; bottom: 8px; display: flex; align-items: center; gap: 8px;
+    padding: 6px 12px 6px 6px; border: 3px solid var(--ink); border-radius: 12px; background: #FFF4E0; box-shadow: 0 4px 8px #1A142340;
+    font-weight: 700; font-size: .95rem; line-height: 1.15; animation: chipper-bump .16s ease-out;
+}
+.chipper-avatar small { font-weight: 500; font-size: .85rem; }
+.chipper-avatar svg, .chipper-avatar img { width: 56px; height: 56px; flex: none; object-fit: cover; border-radius: 8px; border: 2px solid var(--ink); background: #F4F7FB; }
+
+.chipper-leaderboard { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.chipper-leaderboard li {
+    display: flex; align-items: center; gap: 8px; padding: 6px 10px;
+    border: 3px solid var(--ink); border-radius: 12px; background: #FFF4E0;
+}
+.chipper-rank { font-weight: 700; min-width: 2.5ch; }
+.chipper-leaderboard strong { flex: none; min-width: 5ch; text-align: right; white-space: nowrap; overflow-wrap: normal; }
+.chipper-leaderboard li.me { background: #D8F1F8; }
+.chipper-leaderboard svg, .chipper-leaderboard img { width: 2.25rem; height: 2.25rem; flex: none; object-fit: cover; border-radius: 6px; }
+.chipper-name { flex: 0 1 auto; min-width: 3.5rem; overflow-wrap: break-word; }
+
+@keyframes chipper-pop { from { transform: translate(-50%, -50%) scale(.4); opacity: 0; } to { transform: translate(-50%, -50%) scale(1); opacity: 1; } }
+@keyframes chipper-bump { 0% { transform: translateY(0) rotate(0); } 40% { transform: translateY(-4px) rotate(-3deg); } 100% { transform: translateY(0) rotate(0); } }
+@keyframes chipper-pulse { to { transform: scale(1.12); } }
+@media (prefers-reduced-motion: reduce) {
+    .chipper-banner, .chipper-avatar, .chipper-timer.urgent { animation: none; }
+}
