@@ -1,6 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { useGameEnvironment } from './GameEnvironment';
 import { environmentPalette, paintEnvironmentTexture } from './arenaTextures';
+import { AvatarPortrait } from './AvatarPortrait';
+import { addAvatarFigure } from './avatarFigure';
+import { createAvatarMarker } from './avatarMarker';
+import type { Player } from './types';
 import '../styles/party-arena.css';
 
 export interface ArenaPoint { x: number; z: number }
@@ -14,7 +18,7 @@ export interface ArenaLine { id: string; from: ArenaPoint; to: ArenaPoint; y?: n
 interface ArenaProps {
     actors: ArenaActor[]; props?: ArenaProp[]; polygons?: ArenaPolygon[]; lines?: ArenaLine[];
     playerId: string; onMove?: ((point: ArenaPoint) => void) | undefined; onSelect?: ((id: string) => void) | undefined;
-    label: string; size?: number; walking?: boolean;
+    label: string; size?: number; walking?: boolean; players?: readonly Player[] | undefined;
 }
 
 const colors = ['#D7263D', '#1F7A4D', '#F2B134', '#8FD3E8'];
@@ -81,8 +85,7 @@ export function PartyArena(input: ArenaProps): React.ReactNode {
                 return group;
             };
             const actors = new Map<string, import('three').Group>();
-            const labelTextures: import('three').CanvasTexture[] = [];
-            const labelMaterials: import('three').SpriteMaterial[] = [];
+            const markers = new Map<string, () => void>();
             const props = new THREE.Group(), polygons = new THREE.Group(), lines = new THREE.Group();
             world.add(props, polygons, lines);
             const scenery = new THREE.Group(); world.add(scenery);
@@ -222,23 +225,22 @@ export function PartyArena(input: ArenaProps): React.ReactNode {
                         mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize());
                     }
                 }
-                for (const [id, group] of actors) if (!current.actors.some((actor) => actor.id === id)) { world.remove(group); actors.delete(id); }
+                for (const [id, group] of actors) if (!current.actors.some((actor) => actor.id === id)) {
+                    world.remove(group); actors.delete(id); markers.get(id)?.(); markers.delete(id);
+                }
                 current.actors.forEach((actor, index) => {
                     let group = actors.get(actor.id);
+                    const avatarId = current.players?.find((player) => player.id === actor.id)?.avatarId ?? null;
+                    if (group && group.userData['avatarId'] !== avatarId) {
+                        world.remove(group); actors.delete(actor.id); markers.get(actor.id)?.(); markers.delete(actor.id); group = undefined;
+                    }
                     if (!group) {
-                        group = character(actor.color ?? colors[index % colors.length]!);
-                        const canvas = document.createElement('canvas');
-                        canvas.width = 64; canvas.height = 64;
-                        const paint = canvas.getContext('2d');
-                        if (!paint) throw new Error('Player marker drawing is unavailable.');
-                        paint.fillStyle = '#1A1423'; paint.fillRect(0, 0, 64, 64);
-                        paint.fillStyle = '#FFF4E0'; paint.font = '600 40px Fredoka, sans-serif'; paint.textAlign = 'center';
-                        paint.fillText(String(index + 1), 32, 46);
-                        const texture = new THREE.CanvasTexture(canvas);
-                        const markerMaterial = new THREE.SpriteMaterial({ map: texture });
-                        labelTextures.push(texture); labelMaterials.push(markerMaterial);
-                        const marker = new THREE.Sprite(markerMaterial);
-                        marker.position.y = 1.7; marker.scale.set(.55, .55, 1); group.add(marker);
+                        group = new THREE.Group();
+                        group.userData['avatarId'] = avatarId;
+                        addAvatarFigure((color, x, y, z, w, h, d) => { cube(group!, color, x, y, z, w, h, d); }, avatarId, 'person', actor.color ?? colors[index % colors.length]!);
+                        const marker = createAvatarMarker(THREE, avatarId, index + 1);
+                        marker.sprite.position.y = 2.6; marker.sprite.scale.set(.8, .8, 1); group.add(marker.sprite);
+                        markers.set(actor.id, marker.dispose);
                         actors.set(actor.id, group); world.add(group); group.position.set(actor.x, actor.y ?? 0, actor.z);
                     }
                     const target = new THREE.Vector3(actor.x, actor.y ?? 0, actor.z);
@@ -257,7 +259,7 @@ export function PartyArena(input: ArenaProps): React.ReactNode {
                 renderer.domElement.removeEventListener('pointerup', up); renderer.domElement.removeEventListener('pointercancel', up);
                 container.removeEventListener('keydown', keydown);
                 geometry.dispose(); for (const item of dynamicGeometries) item.dispose(); for (const item of materials.values()) item.dispose();
-                for (const item of labelTextures) item.dispose(); for (const item of labelMaterials) item.dispose();
+                for (const disposeMarker of markers.values()) disposeMarker();
                 floorTexture.dispose(); floorMaterial.dispose();
                 renderer.dispose(); renderer.domElement.remove();
             };
@@ -271,7 +273,7 @@ export function PartyArena(input: ArenaProps): React.ReactNode {
         {error && <p role="alert">3D rendering unavailable: {error}</p>}
         <div ref={mount} className="party-arena" tabIndex={0} role="application" aria-label={input.label} />
         {input.onMove && <p className="hint">Drag or tap the arena to move. Focus the arena and use arrow keys with a keyboard.</p>}
-        <p className="hint">{input.actors.map((actor, i) => `${i + 1}: ${actor.label ?? actor.id}${actor.id === input.playerId ? ' (you)' : ''}`).join(' · ')}</p>
+        <div className="party-roster">{input.actors.map((actor, i) => <span key={actor.id}><AvatarPortrait avatarId={input.players?.find((player) => player.id === actor.id)?.avatarId ?? null} /> {i + 1}: {actor.label ?? actor.id}{actor.id === input.playerId ? ' (you)' : ''}</span>)}</div>
     </>;
 }
 

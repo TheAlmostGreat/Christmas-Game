@@ -6,8 +6,8 @@ export const avatars = [
     { id: 'alex', name: 'Alex' },
     { id: 'harry', name: 'Harry' },
     { id: 'amber', name: 'Amber' },
-    { id: 'julia-1', name: 'Julia 1' },
-    { id: 'julia-2', name: 'Julia 2' },
+    { id: 'julia-1', name: 'Julia B' },
+    { id: 'julia-2', name: 'Julia E' },
     { id: 'nina', name: 'Nina' },
     { id: 'taylor', name: 'Taylor' },
     { id: 'lauren', name: 'Lauren' }

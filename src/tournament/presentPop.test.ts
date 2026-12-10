@@ -23,7 +23,7 @@ describe('Present Pop', () => {
         const round = presentPop.createRound(['one', 'two']);
         const markup = renderToStaticMarkup(createElement(presentPop.PlayerView, { round, playerId: 'one', send: () => undefined }));
         expect(markup).toContain('Present Pop arena');
-        expect(markup).not.toContain('<svg');
+        expect(markup).toMatch(/<div class="party-arena"[^>]*role="application"[^>]*><\/div>/);
     });
     it('validates player counts and hides the pop box from every viewer', () => {
         expect(() => presentPop.createRound(['one'])).toThrow('2 to 12');

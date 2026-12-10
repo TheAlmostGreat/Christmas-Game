@@ -29,7 +29,7 @@ describe('Merry Mug Match', () => {
         const markup = renderToStaticMarkup(createElement(merryMugMatch.PlayerView, { round, playerId: 'one', send: vi.fn() }));
         expect(markup).toContain('Mug match:');
         expect(markup).not.toContain('type="range"');
-        expect(markup).not.toContain('<svg');
+        expect(markup).toMatch(/<div class="party-arena"[^>]*role="application"[^>]*><\/div>/);
     });
     it('accepts 2–12 different players', () => {
         expect(() => merryMugMatch.createRound(['one'])).toThrow('2 to 12');

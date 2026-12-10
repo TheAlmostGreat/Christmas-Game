@@ -1,5 +1,6 @@
 import type { ComponentType } from 'react';
 import type { AvatarId } from './avatars';
+import type { LobbyPosition } from './lobbyPhysics';
 
 export interface Player {
     id: string;
@@ -23,6 +24,8 @@ export interface Tournament {
     players: Player[];
     gameId: string;
     round: Round | null;
+    lobbyPositions?: Record<string, LobbyPosition>;
+    results?: { placements: Placements; endsAt: number };
 }
 
 export interface PlayerGameProps {

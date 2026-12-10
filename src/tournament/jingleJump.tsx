@@ -62,7 +62,7 @@ function JumpView({ round, playerId, players, send, hostClockOffset = 0 }: Playe
     return <section className="jingle-game">
         <p>Move your penguin on the ice with arrows or ground taps. The garland sweeps across everyone: jump just before it reaches your feet. Rivals block your path; each jump lasts 0.9 seconds and you get one per swing.</p>
         <p><strong>Swing {Math.min(data.turn + 1, MAX_TURNS)} / {MAX_TURNS} · {data.alive.length} still in · {Math.max(0, (data.deadline - hostNow) / 1000).toFixed(1)}s</strong></p>
-        <PartyArena label="Jingle Jump multiplayer ice arena" playerId={playerId} size={7} walking onMove={move}
+        <PartyArena players={players} label="Jingle Jump multiplayer ice arena" playerId={playerId} size={7} walking onMove={move}
             actors={data.order.map((id, i) => ({ id, ...data.positions[id]!, label: name(id),
                 color: data.alive.includes(id) ? ['#f25469', '#49b8ed', '#ffc857', '#9b79ec'][i % 4]! : '#888888',
                 y: data.phase === 'jump' && Object.hasOwn(data.jumps, id) ? Math.max(0, 1.8 * Math.sin(Math.PI * Math.max(0, Math.min(1, (hostNow - data.jumps[id]!) / AIR_MS)))) : 0 }))}

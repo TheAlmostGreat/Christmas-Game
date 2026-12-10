@@ -106,7 +106,7 @@ function WanderView({ round, playerId, players, send, hostClockOffset = 0 }: Pla
     return <section className="flash-game">
         <p>Race through three workshop floors. Push toy crates out of the way and reach each gold doorway. The first to finish wins. At the time limit, the highest floor wins, then the closest to its doorway.</p>
         <p><strong>Floor {Math.min(me.floor + 1, 3)} / 3 · {Math.max(0, Math.ceil((data.deadline + hostClockOffset - now) / 1000))}s · {me.moves} moves</strong></p>
-        <PartyArena label="Workshop maze: move with the arrow keys or tap the floor to push crates toward the gold exit."
+        <PartyArena players={players} label="Workshop maze: move with the arrow keys or tap the floor to push crates toward the gold exit."
             size={5} playerId={playerId}
             actors={data.order.filter((id) => data.explorers[id]!.floor === me.floor).map((id) => {
                 const position = data.explorers[id]!.position;

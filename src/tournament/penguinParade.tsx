@@ -45,7 +45,7 @@ function ParadeView({ round, playerId, players, send, hostClockOffset = 0 }: Pla
     return <section className="parade-game">
         <p>Race your penguin to the gold finish line! Use arrows or ground taps to run forward and weave between the shared penguin parade. Rivals block your path. Jump over penguins for 0.9 seconds, once per wave; a bump pushes you back.</p>
         <p><strong>Wave {Math.min(data.turn + 1, MAX_TURNS)} / {MAX_TURNS} · Progress {me.distance.toFixed(1)}/{FINISH} · {Math.max(0, (data.deadline - hostNow) / 1000).toFixed(1)}s</strong></p>
-        <PartyArena label="Penguin Parade multiplayer ice race" playerId={playerId} size={7}
+        <PartyArena players={players} label="Penguin Parade multiplayer ice race" playerId={playerId} size={7}
             onMove={(move) => {
                 if (!active) { setError('The race clock has expired. Wait for the next wave.'); return; }
                 if (!Number.isFinite(move.x) || !Number.isFinite(move.z) || Math.abs(move.x) > 6 || move.z < -6 || move.z > 6) { setError('Stay between the start and finish lines, inside the ice.'); return; }

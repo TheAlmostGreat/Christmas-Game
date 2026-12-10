@@ -41,7 +41,7 @@ function MatchView({ round, playerId, players, send }: PlayerGameProps): React.R
         <p>Match the target face. Walk to a tile in the eyes, nose, or smile lane and select it to set that feature; the far end is 10 and the near end is 0. Lock when ready. Closest ranks first.</p>
         <p><strong>{Object.keys(data.entries).length} / {data.order.length} faces locked</strong></p>
         <p>Target: eyes {data.target.eyes}, nose {data.target.nose}, smile {data.target.smile}. Yours: eyes {shown.eyes}, nose {shown.nose}, smile {shown.smile}.</p>
-        <PartyArena label="Mug match: walk along the left eyes lane, middle nose lane, or right smile lane."
+        <PartyArena players={players} label="Mug match: walk along the left eyes lane, middle nose lane, or right smile lane."
             size={6} playerId={playerId}
             actors={data.order.map((id) => ({ id, ...data.positions[id]!, label: display(id) }))}
             props={[...faceProps(data.target, -3, 'target'), ...faceProps(shown, 3, 'your'),

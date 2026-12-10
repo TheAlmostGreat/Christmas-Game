@@ -56,7 +56,7 @@ function GauntletView({ round, playerId, players, send, hostClockOffset = 0 }: P
         <p>Use the 2-second preparation to move into position with arrows or ground taps. Then jump a low rotating bar or duck a high one just before it reaches your penguin. A pose lasts 0.9 seconds, once per sweep; opponents and the center pole block movement.</p>
         <p><strong>Sweep {Math.min(data.turn + 1, MAX_TURNS)} / {MAX_TURNS} · Your team {team.alive.length}/{team.players.length} · Other team {other.alive.length}/{other.players.length}</strong></p>
         <p>Your team: {team.players.map(name).join(', ')} · Other team: {other.players.map(name).join(', ')}</p>
-        <PartyArena label="Garland Gauntlet shared rotating arena" playerId={playerId} size={8}
+        <PartyArena players={players} label="Garland Gauntlet shared rotating arena" playerId={playerId} size={8}
             onMove={(move) => {
                 if (!active) { setError('You cannot move while out or after the clock expires.'); return; }
                 if (!Number.isFinite(move.x) || !Number.isFinite(move.z) || Math.hypot(move.x, move.z) > 6) { setError('Stay inside the circular ice arena.'); return; }
