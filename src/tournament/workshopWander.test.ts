@@ -2,7 +2,6 @@ import { describe, expect, it, vi } from 'vitest';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { solveFloor, workshopWander } from './workshopWander';
-import { startPreview, tickPreview } from './preview';
 
 interface Explorer { floor: number; position: number; boxes: number[]; moves: number; revision: number }
 interface WanderTestState { explorers: Record<string, Explorer>; deadline: number; nextBotMove: number; finished: boolean }
@@ -49,23 +48,4 @@ describe('Workshop Wander', () => {
         expect(result.placements).toEqual([[['one']], [['two']]]);
     });
 
-    it('moves local preview bots over time rather than completing instantly', () => {
-        vi.useFakeTimers();
-        try {
-            let preview = startPreview('workshop-wander');
-            const initial = preview.round!.data as WanderTestState;
-            expect(initial.finished).toBe(false);
-            vi.setSystemTime(initial.nextBotMove);
-            preview = tickPreview(preview, initial.nextBotMove);
-            const next = preview.round!.data as WanderTestState;
-            expect(next.explorers['preview-bot-1']!.moves).toBe(1);
-            expect(next.explorers['local-preview-player']!.moves).toBe(0);
-            for (let i = 0; i < 50 && !(preview.round!.data as WanderTestState).finished; i++) {
-                const now = (preview.round!.data as WanderTestState).nextBotMove;
-                vi.setSystemTime(now);
-                preview = tickPreview(preview, now);
-            }
-            expect((preview.round!.data as WanderTestState).finished).toBe(true);
-        } finally { vi.useRealTimers(); }
-    });
 });

@@ -2,7 +2,6 @@ import { describe, expect, it, vi } from 'vitest';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { merryMugMatch } from './merryMugMatch';
-import { playPreview, startPreview } from './preview';
 import type { Round } from './types';
 
 interface Face { eyes: number; nose: number; smile: number }
@@ -60,21 +59,4 @@ describe('Merry Mug Match', () => {
         expect(merryMugMatch.play(result.round, 'two', target)).toBeNull();
     });
 
-    it('finishes in local preview with computer players', () => {
-        const preview = startPreview('merry-mug-match');
-        const result = playPreview(preview, { type: 'lock' });
-        expect(result.round!.data).toHaveProperty('finished', true);
-        expect([3, 4, 5, 6]).toContain(result.score);
-    });
-
-    it('lets preview bots reach extreme feature values without stalling', () => {
-        for (const random of [0, 0.999]) {
-            const spy = vi.spyOn(Math, 'random').mockReturnValue(random);
-            try {
-                const preview = startPreview('merry-mug-match');
-                const result = playPreview(preview, { type: 'lock' });
-                expect(result.round!.data).toHaveProperty('finished', true);
-            } finally { spy.mockRestore(); }
-        }
-    });
 });

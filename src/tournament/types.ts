@@ -18,6 +18,8 @@ export interface Round {
     id: string;
     gameId: string;
     data: unknown;
+    /** A host-selected roster; players outside it remain in the waiting room. */
+    participantIds?: string[];
 }
 
 export interface Tournament {

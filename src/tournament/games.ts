@@ -2,21 +2,19 @@ import type { GamePlugin } from './types';
 import { iceBump } from './iceBump';
 import { holidayRooms } from './holidayRooms';
 import { chameleon } from './chameleon';
-import { merryMugMatch } from './merryMugMatch';
 import { presentPop } from './presentPop';
 import { gingerbreadSlice } from './gingerbreadSlice';
 import { solsticeSled } from './solsticeSled';
-import { jingleJump } from './jingleJump';
-import { workshopWander } from './workshopWander';
 import { garlandGauntlet } from './garlandGauntlet';
 import { penguinParade } from './penguinParade';
 import { iceChipper } from './iceChipper';
 import { elfEscape } from './elfEscape';
 import { festiveFighters } from './festiveFighters';
+import { withFighterMatches } from './fighterMatches';
 import { withGameEnvironment } from './GameEnvironment';
 
 /** Register new games here. Game-specific assets, rendering, and scoring belong in their plugin. */
-export const games: readonly GamePlugin[] = [iceBump, holidayRooms, chameleon, merryMugMatch, presentPop, gingerbreadSlice, solsticeSled, jingleJump, workshopWander, garlandGauntlet, penguinParade, iceChipper, elfEscape, festiveFighters]
+export const games: readonly GamePlugin[] = [iceBump, holidayRooms, chameleon, presentPop, gingerbreadSlice, solsticeSled, garlandGauntlet, penguinParade, iceChipper, elfEscape, withFighterMatches(festiveFighters)]
     .map((game) => ({ ...game, PlayerView: withGameEnvironment(game.PlayerView) }));
 
 export function randomGame(excludeId?: string): GamePlugin {

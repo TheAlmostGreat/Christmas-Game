@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { jingleJump } from './jingleJump';
-import { playPreview, PREVIEW_PLAYER_ID, startPreview, tickPreview } from './preview';
 
 interface JumpTestState {
     phase: string; turn: number; deadline: number; alive: string[]; order: string[];
@@ -61,19 +60,4 @@ describe('Jingle Jump arena', () => {
         expect(result.awards).toEqual({ one: 2, two: 2 });
     });
 
-    it('runs a full local 3D preview with timed computer jumps', () => {
-        let preview = startPreview('jingle-jump');
-        for (let i = 0; i < 600; i++) {
-            vi.advanceTimersByTime(100);
-            preview = tickPreview(preview, Date.now());
-            const data = preview.round!.data as JumpTestState;
-            if (data.phase === 'finished') break;
-            const crossing = data.deadline - 3_000 + (data.positions[PREVIEW_PLAYER_ID]!.z + 7) / 14 * 3_000;
-            if (data.phase === 'jump' && !data.jumped.includes(PREVIEW_PLAYER_ID) && crossing - Date.now() >= 150 && crossing - Date.now() <= 650) {
-                preview = playPreview(preview, { turn: data.turn, jump: true });
-            }
-        }
-        expect((preview.round!.data as JumpTestState).phase).toBe('finished');
-        expect(preview.score).toBe(6);
-    });
 });

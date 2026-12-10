@@ -7,7 +7,7 @@ export type ChristmasEnvironment = 'forest' | 'ice' | 'kitchen' | 'workshop' | '
 const environments: Record<string, ChristmasEnvironment> = {
     'ice-bump': 'ice', 'holiday-rooms': 'village', chameleon: 'forest',
     'merry-mug-match': 'workshop', 'present-pop': 'village', 'gingerbread-slice': 'kitchen',
-    'solstice-sled': 'sky', 'jingle-jump': 'forest', 'workshop-wander': 'workshop',
+    'solstice-sled': 'forest', 'jingle-jump': 'forest', 'workshop-wander': 'workshop',
     'garland-gauntlet': 'ice', 'penguin-parade': 'ice', 'ice-chipper': 'ice', 'elf-escape': 'workshop', 'festive-fighters': 'village'
 };
 export const environmentForGame = (gameId: string): ChristmasEnvironment => environments[gameId] ?? 'village';
@@ -19,7 +19,8 @@ export function withGameEnvironment(View: React.ComponentType<PlayerGameProps>):
         const theme = environmentForGame(props.round.gameId);
         return <EnvironmentContext value={{ theme, seed: props.round.id }}>
             <div className={`game-environment environment-${theme}`} data-environment={theme}>
-                <span className="environment-caption">{theme === 'ice' ? 'Christmas ice floes' : `Christmas ${theme}`}</span>
+                <span className="environment-caption">{props.round.gameId === 'solstice-sled' ? 'Christmas mountain slope'
+                    : theme === 'ice' ? 'Christmas ice floes' : `Christmas ${theme}`}</span>
                 <View {...props} />
                 <Snowfall seed={props.round.id} />
             </div>

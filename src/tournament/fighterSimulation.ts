@@ -16,6 +16,10 @@ export interface Fighter extends LobbyBody {
     stun: number;
     blocking: boolean;
     hit: boolean;
+    queuedAttack: 'jab' | 'special' | null;
+    bufferTicks: number;
+    jabHeld: boolean;
+    specialHeld: boolean;
 }
 export interface FighterState {
     order: string[];
@@ -32,8 +36,13 @@ export const fighterState = (round: Round): FighterState => round.data as Fighte
 
 export function createFighter(x: number, facing: -1 | 1): Fighter {
     return { ...lobbyBody({ x, y: 0, facing }), health: 100, attack: null, attackTicks: 0,
-        cooldown: 0, stun: 0, blocking: false, hit: false };
+        cooldown: 0, stun: 0, blocking: false, hit: false, queuedAttack: null, bufferTicks: 0, jabHeld: false, specialHeld: false };
 }
+
+export const fighterAttackTiming = {
+    jab: { duration: 18, cooldown: 26, activeStart: 13, activeEnd: 10 },
+    special: { duration: 30, cooldown: 46, activeStart: 20, activeEnd: 16 }
+} as const;
 
 export function encodeFighterCommands(commands: readonly FighterCommand[]): FighterBatch {
     if (!commands.length) throw new Error('Cannot send empty fighter inputs.');
@@ -58,17 +67,26 @@ export function decodeFighterCommands(value: unknown): FighterCommand[] | null {
 /** Shared 60 Hz movement and attack wind-up, used by host authority and local prediction. */
 export function stepFighter(body: Fighter, input: FighterInput): Fighter {
     const next = { ...body, cooldown: Math.max(0, body.cooldown - 1), stun: Math.max(0, body.stun - 1),
-        attackTicks: Math.max(0, body.attackTicks - 1), blocking: false };
+        attackTicks: Math.max(0, body.attackTicks - 1), blocking: false,
+        bufferTicks: Math.max(0, body.bufferTicks - 1), jabHeld: input.jab, specialHeld: input.special };
+    if (!next.bufferTicks) next.queuedAttack = null;
+    // A short press during recovery must survive until the next legal swing.
+    if (input.special && !body.specialHeld || input.jab && !body.jabHeld) {
+        next.queuedAttack = input.special ? 'special' : 'jab';
+        next.bufferTicks = fighterAttackTiming.special.cooldown;
+    }
     if (!next.attackTicks) { next.attack = null; next.hit = false; }
     next.blocking = input.block && body.grounded && !body.stun && !next.attack;
     const locked = body.stun > 0 || next.blocking || next.attack !== null;
     Object.assign(next, stepLobbyBody(body, locked ? idleFighterInput : input, LOBBY_STEP, []), { jumpHeld: input.jump });
     next.x = Math.min(FIGHTER_WIDTH - 36, next.x);
-    if (!body.stun && !next.blocking && !next.cooldown && !next.attack && (input.jab || input.special)) {
-        next.attack = input.special ? 'special' : 'jab';
-        next.attackTicks = input.special ? 30 : 18;
-        next.cooldown = input.special ? 46 : 26;
+    if (!body.stun && !next.blocking && !next.cooldown && !next.attack && (next.queuedAttack || input.jab || input.special)) {
+        next.attack = next.queuedAttack ?? (input.special ? 'special' : 'jab');
+        next.attackTicks = fighterAttackTiming[next.attack].duration;
+        next.cooldown = fighterAttackTiming[next.attack].cooldown;
         next.hit = false;
+        next.queuedAttack = null;
+        next.bufferTicks = 0;
     }
     return next;
 }
@@ -101,8 +119,8 @@ export function stepFight(fighters: Record<string, Fighter>, order: readonly str
     const hits: { target: Fighter; source: Fighter; damage: number; blocked: boolean }[] = [];
     for (const [source, target] of [[a, b], [b, a]]) {
         if (!source || !target || !source.attack || source.hit || source.stun) continue;
-        const active = source.attack === 'jab' ? source.attackTicks <= 13 && source.attackTicks >= 10
-            : source.attackTicks <= 20 && source.attackTicks >= 16;
+        const timing = fighterAttackTiming[source.attack];
+        const active = source.attackTicks <= timing.activeStart && source.attackTicks >= timing.activeEnd;
         const distance = (target.x - source.x) * source.facing;
         if (!active || distance < 0 || distance > (source.attack === 'jab' ? 88 : 120) || Math.abs(source.y - target.y) > 65) continue;
         source.hit = true;

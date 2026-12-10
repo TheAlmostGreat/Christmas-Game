@@ -5,72 +5,137 @@ import { rankCompetitors } from './scoring';
 import type { GamePlugin, PlayerGameProps, Round } from './types';
 import '../styles/penguin-parade.css';
 
-interface Racer extends ArenaPoint { distance: number; hits: number; movedAt: number; jumpAt: number | null }
+interface Racer extends ArenaPoint { hits: number; movedAt: number; safeUntil: number }
 interface ParadeState {
     order: string[];
     racers: Record<string, Racer>;
-    penguins: number[];
-    bumped: string[];
-    penguinZ: number;
-    turn: number;
+    startsAt: number;
+    simulatedAt: number;
     deadline: number;
     finished: boolean;
     winners: string[];
 }
 
-const FINISH = 12, MAX_TURNS = 24, AIR_MS = 900;
-const lanes = [-4, -2, 0, 2, 4];
+const EDGE = 6, RACE_MS = 75_000, SPEED = .004, IMMUNITY_MS = 1_000;
+const TRAFFIC_SPAN = 16, PENGUINS_PER_LANE = 3;
+const LANES = [
+    { z: 3.5, speed: 2.1, phase: 0 },
+    { z: 1, speed: -2.6, phase: 1.3 },
+    { z: -1.5, speed: 2.9, phase: 2.7 },
+    { z: -4, speed: -2.3, phase: 4.1 }
+];
 const state = (round: Round): ParadeState => round.data as ParadeState;
-const duration = (turn: number): number => Math.max(2_400, 4_000 - turn * 100);
-const penguins = (): number[] => [...lanes].sort(() => Math.random() - .5).slice(0, 2 + Math.floor(Math.random() * 2));
-const penguinZ = (data: ParadeState, now: number): number => -7 + 14 * Math.max(0, Math.min(1, (now - data.deadline + duration(data.turn)) / duration(data.turn)));
-const airborne = (racer: Racer, now: number): boolean => racer.jumpAt !== null && now >= racer.jumpAt + 100 && now <= racer.jumpAt + AIR_MS - 100;
-const pathDistance = (from: ArenaPoint, to: ArenaPoint, obstacle: ArenaPoint): number => {
-    const dx = to.x - from.x, dz = to.z - from.z;
-    const t = Math.max(0, Math.min(1, ((obstacle.x - from.x) * dx + (obstacle.z - from.z) * dz) / (dx * dx + dz * dz)));
-    return Math.hypot(from.x + t * dx - obstacle.x, from.z + t * dz - obstacle.z);
-};
+const wrap = (n: number): number => ((n % TRAFFIC_SPAN) + TRAFFIC_SPAN) % TRAFFIC_SPAN;
+const penguinX = (lane: typeof LANES[number], index: number, elapsed: number): number =>
+    -TRAFFIC_SPAN / 2 + wrap(lane.phase + index * TRAFFIC_SPAN / PENGUINS_PER_LANE + lane.speed * elapsed / 1000);
+const progress = (racer: Racer): number => EDGE - racer.z;
+
+// Find the first time a continuously moving penguin reaches a stationary racer, including wraps.
+function nextTrafficHit(racer: Racer, startsAt: number, from: number, to: number): number | undefined {
+    let first: number | undefined;
+    for (const lane of LANES) {
+        if (Math.abs(racer.z - lane.z) >= .7) continue;
+        for (let i = 0; i < PENGUINS_PER_LANE; i++) {
+            const base = lane.phase + i * TRAFFIC_SPAN / PENGUINS_PER_LANE;
+            const position = (time: number): number => base + lane.speed * (time - startsAt) / 1000;
+            const a = position(from), b = position(to), center = racer.x + TRAFFIC_SPAN / 2;
+            const low = Math.min(a, b), high = Math.max(a, b);
+            const k = lane.speed > 0
+                ? Math.ceil((low - center - .75) / TRAFFIC_SPAN)
+                : Math.floor((high - center + .75) / TRAFFIC_SPAN);
+            const left = center + k * TRAFFIC_SPAN - .75, right = left + 1.5;
+            if (left > high || right < low) continue;
+            const contact = lane.speed > 0 ? Math.max(a, left) : Math.min(a, right);
+            const time = startsAt + (contact - base) / lane.speed * 1000;
+            if (time >= from - .001 && time <= to + .001 && (first === undefined || time < first)) first = time;
+        }
+    }
+    return first;
+}
+
+function bump(racer: Racer, at: number): Racer {
+    return { ...racer, z: Math.min(EDGE, racer.z + 1.2), hits: racer.hits + 1, safeUntil: at + IMMUNITY_MS, movedAt: at };
+}
+
+function advance(data: ParadeState, now: number): ParadeState {
+    const to = Math.max(data.simulatedAt, Math.min(now, data.deadline));
+    const racers = Object.fromEntries(data.order.map((id) => {
+        let racer = data.racers[id]!;
+        let from = Math.max(data.simulatedAt, racer.safeUntil);
+        while (from <= to) {
+            const hit = nextTrafficHit(racer, data.startsAt, from, to);
+            if (hit === undefined) break;
+            racer = bump(racer, hit);
+            from = racer.safeUntil;
+        }
+        return [id, racer];
+    }));
+    return { ...data, racers, simulatedAt: to };
+}
+
+function pathHitsTraffic(from: ArenaPoint, to: ArenaPoint, data: ParadeState, now: number): boolean {
+    const dx = (to.x - from.x) / .75, dz = (to.z - from.z) / .7;
+    const length = dx * dx + dz * dz;
+    return LANES.some((lane) => Array.from({ length: PENGUINS_PER_LANE }, (_, i) => {
+        const x = (penguinX(lane, i, now - data.startsAt) - from.x) / .75, z = (lane.z - from.z) / .7;
+        const t = length ? Math.max(0, Math.min(1, (x * dx + z * dz) / length)) : 0;
+        return Math.hypot(x - t * dx, z - t * dz) < 1;
+    }).some(Boolean));
+}
+
+function finish(data: ParadeState): { data: ParadeState; awards: Record<string, number>; placements: ReturnType<typeof rankCompetitors> } {
+    const best = Math.max(...data.order.map((id) => progress(data.racers[id]!)));
+    const winners = data.order.filter((id) => progress(data.racers[id]!) === best);
+    return { data: { ...data, finished: true, winners },
+        awards: Object.fromEntries(winners.map((id) => [id, winners.length === 1 ? 5 : 2])),
+        placements: rankCompetitors(data.order.map((id) => ({ players: [id], value: progress(data.racers[id]!) }))) };
+}
 
 function ParadeView({ round, playerId, players, send, hostClockOffset = 0 }: PlayerGameProps): React.ReactNode {
     const data = state(round), me = data.racers[playerId];
-    const [now, setNow] = useState(() => Date.now()), [error, setError] = useState('');
+    const [now, setNow] = useState(() => Date.now()), [reducedMotion, setReducedMotion] = useState(false);
     useEffect(() => {
         const timer = window.setInterval(() => { setNow(Date.now()); }, 50);
         return () => { clearInterval(timer); };
     }, []);
+    useEffect(() => {
+        const media = window.matchMedia('(prefers-reduced-motion: reduce)');
+        const update = (): void => { setReducedMotion(media.matches); };
+        update();
+        media.addEventListener('change', update);
+        return () => { media.removeEventListener('change', update); };
+    }, []);
     if (!me) return <p>This contest is underway. You can play in the next game.</p>;
-    const hostNow = now - hostClockOffset, active = !data.finished && hostNow < data.deadline;
+    const hostNow = Math.min(now - hostClockOffset, data.deadline), active = !data.finished && hostNow < data.deadline;
     const name = (id: string): string => players?.find((player) => player.id === id)?.name ?? 'Player';
-    const standings = [...data.order].sort((a, b) => data.racers[b]!.distance - data.racers[a]!.distance);
+    const standings = [...data.order].sort((a, b) => progress(data.racers[b]!) - progress(data.racers[a]!));
+    const move = (point: ArenaPoint): void => {
+        if (!active) return;
+        const x = Math.max(-EDGE, Math.min(EDGE, point.x)), z = Math.max(-EDGE, Math.min(EDGE, point.z));
+        const distance = Math.hypot(x - me.x, z - me.z);
+        const step = Math.min(distance, 1.1, Math.max(0, hostNow - me.movedAt - 25) * SPEED);
+        if (step < .01) return;
+        send({ move: { x: me.x + (x - me.x) * step / distance, z: me.z + (z - me.z) * step / distance } });
+    };
     return <section className="parade-game">
-        <p>Race your penguin to the gold finish line! Use arrows or ground taps to run forward and weave between the shared penguin parade. Rivals block your path. Jump over penguins for 0.9 seconds, once per wave; a bump pushes you back.</p>
-        <p><strong>Wave {Math.min(data.turn + 1, MAX_TURNS)} / {MAX_TURNS} · Progress {me.distance.toFixed(1)}/{FINISH} · {Math.max(0, (data.deadline - hostNow) / 1000).toFixed(1)}s</strong></p>
-        <PartyArena players={players} label="Penguin Parade multiplayer ice race" playerId={playerId} size={7}
-            onMove={(move) => {
-                if (!active) { setError('The race clock has expired. Wait for the next wave.'); return; }
-                if (!Number.isFinite(move.x) || !Number.isFinite(move.z) || Math.abs(move.x) > 6 || move.z < -6 || move.z > 6) { setError('Stay between the start and finish lines, inside the ice.'); return; }
-                const distance = Math.hypot(move.x - me.x, move.z - me.z);
-                const step = Math.min(distance, 1.1, Math.max(0, hostNow - me.movedAt - 20) * .004);
-                if (step < .01) return;
-                const to = { x: me.x + (move.x - me.x) / distance * step, z: me.z + (move.z - me.z) / distance * step };
-                if (data.order.some((id) => id !== playerId && pathDistance(me, to, data.racers[id]!) < .9)) { setError('Another racer blocks that path. Weave around them.'); return; }
-                setError(''); send({ turn: data.turn, move: to });
-            }}
-            actors={data.order.map((id, i) => {
-                const racer = data.racers[id]!;
-                return { id, x: racer.x, z: racer.z, label: name(id), color: ['#ef5b73', '#49b8ed', '#ffc857', '#9b79ec'][i % 4]!,
-                    y: racer.jumpAt !== null && !data.finished ? 1.8 * Math.sin(Math.PI * Math.max(0, Math.min(1, (hostNow - racer.jumpAt) / AIR_MS))) : 0 };
-            })}
-            props={data.penguins.map((x, i) => ({ id: `parading-penguin-${i}`, kind: 'penguin', x, z: penguinZ(data, hostNow), color: '#203c51' }))}
-            lines={[{ id: 'finish-line', from: { x: -6, z: -6 }, to: { x: 6, z: -6 }, y: .05, color: '#ffc857' },
-                { id: 'starting-line', from: { x: -6, z: 6 }, to: { x: 6, z: 6 }, y: .05, color: '#ffffff' }]} />
-        {error && <p role="alert">{error}</p>}
+        <p>Cross the ice while penguins march across each lane! Dodge the traffic and reach the gold finish line first. Bumps push you back.</p>
+        <p><strong>Progress {progress(me).toFixed(1)}/12 · {Math.max(0, Math.ceil((data.deadline - hostNow) / 1000))}s · {me.hits} bumps</strong></p>
+        <PartyArena players={players} label="Penguin Parade 3D crossing" playerId={playerId} size={7}
+            onMove={active ? move : undefined}
+            actors={data.order.map((id, i) => ({ id, x: data.racers[id]!.x, z: data.racers[id]!.z, label: name(id), color: ['#ef5b73', '#49b8ed', '#ffc857', '#9b79ec'][i % 4]! }))}
+            props={LANES.flatMap((lane, laneIndex) => Array.from({ length: PENGUINS_PER_LANE }, (_, i) => ({
+                id: `penguin-${laneIndex}-${i}`, kind: 'penguin' as const, x: penguinX(lane, i, hostNow - data.startsAt), z: lane.z,
+                y: reducedMotion ? 0 : .07 * (1 + Math.sin((hostNow - data.startsAt) / 140 + i * 2)), color: '#203c51'
+            })))}
+            lines={[...LANES.map((lane, i) => ({ id: `lane-${i}`, from: { x: -7, z: lane.z }, to: { x: 7, z: lane.z }, y: .03, color: '#8fd3e8', width: .06 })),
+                { id: 'finish', from: { x: -6, z: -6 }, to: { x: 6, z: -6 }, y: .05, color: '#ffc857' },
+                { id: 'start', from: { x: -6, z: 6 }, to: { x: 6, z: 6 }, y: .05, color: '#ffffff' }]} />
         {data.finished ? <p role="status">{data.winners.includes(playerId) ? data.winners.length === 1 ? 'You win!' : 'You tie for first!' : `${data.winners.map(name).join(', ')} wins.`}</p>
-            : <div className="parade-controls"><button type="button" disabled={!active || me.jumpAt !== null}
-                onClick={() => { setError(''); send({ turn: data.turn, jump: true }); }}>Jump</button></div>}
+            : <div className="parade-controls" aria-label="Crossing controls">{([['Forward', 0, -.7], ['Left', -.7, 0], ['Right', .7, 0], ['Back', 0, .7]] as const).map(([label, x, z]) =>
+                <button key={label} type="button" disabled={!active} onClick={() => { move({ x: me.x + x, z: me.z + z }); }}>{label}</button>)}</div>}
         <h4>Standings</h4>
-        <ol>{standings.map((id) => <li key={id}>{name(id)}{id === playerId ? ' (you)' : ''}: {data.racers[id]!.distance.toFixed(1)}/{FINISH}, {data.racers[id]!.hits} bumps</li>)}</ol>
-        <p>First to the finish wins. After 24 waves, furthest racers win. The host rejects teleports, moves outside the ice, and paths through opponents.</p>
+        <ol>{standings.map((id) => <li key={id}>{name(id)}{id === playerId ? ' (you)' : ''}: {progress(data.racers[id]!).toFixed(1)}/12, {data.racers[id]!.hits} bumps</li>)}</ol>
+        <p>First to the finish wins. If time runs out, the furthest across wins.</p>
     </section>;
 }
 
@@ -80,69 +145,51 @@ export const penguinParade: GamePlugin = {
         if (ids.length < 2 || ids.length > 12 || new Set(ids).size !== ids.length) throw new Error('Penguin Parade needs 2 to 12 different players.');
         const order = shufflePlayers(ids), now = Date.now();
         return { id: crypto.randomUUID(), gameId: 'penguin-parade', data: {
-            order, racers: Object.fromEntries(order.map((id, i) => [id, { x: i - (ids.length - 1) / 2, z: 6, distance: 0, hits: 0, movedAt: now, jumpAt: null }])),
-            bumped: [], penguins: penguins(), penguinZ: -7, turn: 0, deadline: now + duration(0), finished: false, winners: []
+            order, racers: Object.fromEntries(order.map((id, i) => [id, { x: i - (ids.length - 1) / 2, z: EDGE, hits: 0, movedAt: now, safeUntil: now }])),
+            startsAt: now, simulatedAt: now, deadline: now + RACE_MS, finished: false, winners: []
         } };
     },
     addPlayer: (round) => round,
     play: (round, playerId, action) => {
-        const data = state(round), now = Date.now(), racer = Object.hasOwn(data.racers, playerId) ? data.racers[playerId] : undefined;
-        if (data.finished || now >= data.deadline || !racer || typeof action !== 'object' || action === null
-            || !('turn' in action) || action.turn !== data.turn) return null;
-        if ('move' in action) {
-            const point = action.move;
-            if (!point || typeof point !== 'object' || !('x' in point) || !('z' in point) || typeof point.x !== 'number' || typeof point.z !== 'number'
-                || !Number.isFinite(point.x) || !Number.isFinite(point.z) || Math.abs(point.x) > 6 || point.z < -6 || point.z > 6) return null;
-            const target = { x: point.x, z: point.z };
-            const distance = Math.hypot(point.x - racer.x, point.z - racer.z);
-            if (distance < .01 || distance > Math.min(1.2, Math.max(0, now - racer.movedAt) * .004)
-                || data.order.some((id) => id !== playerId && pathDistance(racer, target, data.racers[id]!) < .9)) return null;
-            const z = penguinZ(data, now);
-            const hit = !data.bumped.includes(playerId) && !airborne(racer, now) && data.penguins.some((x) =>
-                Math.abs(target.x - x) < .9 && (Math.abs(target.z - z) < .7 || (racer.z - z) * (target.z - z) < 0));
-            const nextZ = hit ? Math.min(6, point.z + 1.2) : point.z;
-            return { round: { ...round, data: { ...data, bumped: hit ? [...data.bumped, playerId] : data.bumped,
-                racers: { ...data.racers, [playerId]: { ...racer, x: point.x, z: nextZ, distance: 6 - nextZ, hits: racer.hits + (hit ? 1 : 0), movedAt: now } } } }, points: 0 };
+        const initial = state(round), now = Date.now();
+        if (initial.finished || now >= initial.deadline || !Object.hasOwn(initial.racers, playerId)
+            || typeof action !== 'object' || action === null || !('move' in action)) return null;
+        const point = action.move;
+        if (!point || typeof point !== 'object' || !('x' in point) || !('z' in point) || typeof point.x !== 'number' || typeof point.z !== 'number'
+            || !Number.isFinite(point.x) || !Number.isFinite(point.z) || Math.abs(point.x) > EDGE || Math.abs(point.z) > EDGE) return null;
+        const data = advance(initial, now), racer = data.racers[playerId]!;
+        if (racer.hits !== initial.racers[playerId]!.hits) return { round: { ...round, data }, points: 0 };
+        const distance = Math.hypot(point.x - racer.x, point.z - racer.z);
+        if (distance < .01 || distance > Math.min(1.2, Math.max(0, now - racer.movedAt) * SPEED)) return null;
+        const target = { x: point.x, z: point.z };
+        const hit = now >= racer.safeUntil && pathHitsTraffic(racer, target, data, now);
+        const nextRacer = { ...racer, ...target, movedAt: now };
+        const next = { ...data, racers: { ...data.racers, [playerId]: hit ? bump(nextRacer, now) : nextRacer } };
+        if (next.racers[playerId]!.z <= -EDGE) {
+            const result = finish(next);
+            return { round: { ...round, data: result.data }, points: 0, awards: result.awards, placements: result.placements };
         }
-        if (!('jump' in action) || action.jump !== true || racer.jumpAt !== null) return null;
-        return { round: { ...round, data: { ...data, racers: { ...data.racers, [playerId]: { ...racer, jumpAt: now } } } }, points: 0 };
+        return { round: { ...round, data: next }, points: 0 };
     },
     tick: (round, now) => {
         const data = state(round);
-        if (data.finished) return null;
-        const z = penguinZ(data, now);
-        if (z <= data.penguinZ && now < data.deadline && !data.order.some((id) => data.racers[id]!.distance >= FINISH)) return null;
-        const bumped = [...data.bumped];
-        const racers = Object.fromEntries(data.order.map((id) => {
-            const racer = data.racers[id]!;
-            const crossing = data.deadline - duration(data.turn) + (racer.z + 7) / 14 * duration(data.turn);
-            const hit = !bumped.includes(id) && racer.z >= data.penguinZ && racer.z <= z && !airborne(racer, crossing)
-                && data.penguins.some((x) => Math.abs(racer.x - x) < .9);
-            if (!hit) return [id, racer];
-            bumped.push(id);
-            const nextZ = Math.min(6, racer.z + 1.2);
-            return [id, { ...racer, z: nextZ, distance: 6 - nextZ, hits: racer.hits + 1 }];
-        }));
-        const best = Math.max(...data.order.map((id) => racers[id]!.distance));
-        const finished = best >= FINISH || (now >= data.deadline && data.turn + 1 >= MAX_TURNS);
-        const winners = finished ? data.order.filter((id) => racers[id]!.distance === best) : [];
-        const awards = finished ? Object.fromEntries(winners.map((id) => [id, winners.length === 1 ? 5 : 2])) : undefined;
-        const placements = finished ? rankCompetitors(data.order.map((id) => ({ players: [id], value: racers[id]!.distance }))) : undefined;
-        const nextWave = !finished && now >= data.deadline;
-        return { round: { ...round, data: { ...data, racers: nextWave ? Object.fromEntries(data.order.map((id) => [id, { ...racers[id]!, jumpAt: null }])) : racers,
-            bumped: nextWave ? [] : bumped, penguins: nextWave ? penguins() : data.penguins, penguinZ: nextWave ? -7 : z,
-            turn: nextWave ? data.turn + 1 : data.turn, deadline: nextWave ? now + duration(data.turn + 1) : data.deadline, finished, winners } }, ...(awards ? { awards, placements } : {}) };
+        if (data.finished || now <= data.simulatedAt) return null;
+        const next = advance(data, now);
+        if (now >= data.deadline || data.order.some((id) => next.racers[id]!.z <= -EDGE)) {
+            const result = finish(next);
+            return { round: { ...round, data: result.data }, awards: result.awards, placements: result.placements };
+        }
+        return { round: { ...round, data: next } };
     },
     previewBotAction: (round, id) => {
         const data = state(round), racer = data.racers[id], now = Date.now();
-        if (data.finished || now >= data.deadline || !racer) return null;
-        const z = penguinZ(data, now), remaining = data.deadline - duration(data.turn) + (racer.z + 7) / 14 * duration(data.turn) - now;
-        if (racer.jumpAt === null && data.penguins.some((x) => Math.abs(x - racer.x) < .9) && remaining >= 150 && remaining <= 650) return { turn: data.turn, jump: true };
-        if (now - racer.movedAt < 250 || racer.z <= -6) return null;
-        const point = { x: racer.x, z: Math.max(-6, racer.z - Math.min(.9, (now - racer.movedAt) * .004)) };
-        if (data.order.some((other) => other !== id && pathDistance(racer, point, data.racers[other]!) < .9)
-            || (Math.abs(point.z - z) < 1 && racer.jumpAt === null)) return null;
-        return { turn: data.turn, move: point };
+        if (data.finished || now >= data.deadline || !racer || now - racer.movedAt < 250) return null;
+        const step = Math.min(.85, (now - racer.movedAt) * SPEED);
+        const forward = { x: racer.x, z: Math.max(-EDGE, racer.z - step) };
+        if (now < racer.safeUntil || !pathHitsTraffic(racer, forward, data, now)) return { move: forward };
+        const direction = racer.x > 3 ? -1 : racer.x < -3 ? 1 : (id.charCodeAt(id.length - 1) % 2 ? 1 : -1);
+        const sideways = { x: Math.max(-EDGE, Math.min(EDGE, racer.x + direction * step)), z: racer.z };
+        return !pathHitsTraffic(racer, sideways, data, now) ? { move: sideways } : null;
     },
     PlayerView: ParadeView
 };

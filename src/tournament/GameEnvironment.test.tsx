@@ -34,6 +34,10 @@ describe('Christmas environments', () => {
                 expect(html).toContain('data-environment="ice"');
                 expect(html).toContain('Christmas ice floes');
             }
+            if (game.id === 'solstice-sled') {
+                expect(html).toContain('data-environment="forest"');
+                expect(html).toContain('Christmas mountain slope');
+            }
             expect(round, game.id).toEqual(before);
         }
     });

@@ -56,6 +56,19 @@ describe('Festive Fighters', () => {
         expect(advance(start, { special: true }, {}, 11)['b']!.health).toBe(85);
     });
 
+    it('resolves a quick buffered special on the host after a jab, with normal special wind-up', () => {
+        let fighters = advance(closeFighters(), { jab: true }, {}, 6);
+        fighters = advance(fighters, { jab: true, special: true }, {}, 1);
+        fighters = advance(fighters, {}, {}, 20);
+        expect(fighters['a']!.attack).toBe('special');
+        expect(fighters['a']!.attackTicks).toBe(30);
+        expect(fighters['b']!.health).toBe(92);
+        fighters = advance(fighters, {}, {}, 9);
+        expect(fighters['b']!.health).toBe(92);
+        fighters = advance(fighters, {}, {}, 1);
+        expect(fighters['b']!.health).toBe(77);
+    });
+
     it('blocks frontal hits and prevents movement and jumping during guard or hit-stun', () => {
         const blocked = advance(closeFighters(), { jab: true }, { block: true, left: true, jump: true }, 12);
         expect(blocked['b']!.health).toBe(100);
@@ -160,6 +173,38 @@ describe('Festive Fighters', () => {
             players={[{ id: 'a', name: 'Selected', avatarId: id, score: 0, connected: true }]} />));
         expect(new Set(pictures.map((html) => /viewBox="0 \d+ 160 100"/.exec(html)?.[0])).size).toBe(12);
         expect(pictures.every((html) => html.includes('/Christmas-Game/sprites/fighter-characters.png'))).toBe(true);
+        expect(pictures.every((html) => html.includes('Arcade joystick') && html.includes('Arcade action buttons'))).toBe(true);
+    });
+
+    it('renders per-match avatar overrides for both sides and disables spectator controls', () => {
+        const View = festiveFighters.PlayerView;
+        const html = renderToStaticMarkup(<View round={festiveFighters.createRound(ids)} playerId="spectator" send={vi.fn()}
+            players={[{ id: 'a', name: 'First', avatarId: 'taylor', score: 0, connected: true },
+                { id: 'b', name: 'Second', avatarId: 'harry', score: 0, connected: true }]} />);
+        expect(html).toContain('viewBox="0 1100 160 100"');
+        expect(html).toContain('viewBox="0 0 160 100"');
+        expect((html.match(/disabled=""/g) ?? []).length).toBe(6);
+        expect(html).toContain('data-disabled="true"');
+    });
+
+    it.each([[73, 24], [0, 100]])('renders mirrored health meters at %i and %i health', (left, right) => {
+        const round = festiveFighters.createRound(ids);
+        const data = fighterState(round);
+        data.fighters['a']!.health = left;
+        data.fighters['b']!.health = right;
+        const View = festiveFighters.PlayerView;
+        const html = renderToStaticMarkup(<View round={round} playerId="a" send={vi.fn()}
+            players={[{ id: 'a', name: 'Harry', avatarId: 'harry', score: 0, connected: true },
+                { id: 'b', name: 'Chris', avatarId: 'chris', score: 0, connected: true }]} />);
+        expect(html).toContain('fighter-health fighter-health-left');
+        expect(html).toContain('fighter-health fighter-health-right');
+        for (const [id, health] of [['a', left], ['b', right]] as const) {
+            expect(html).toContain(`role="meter" aria-labelledby="fighter-name-${id}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${health}"`);
+            expect(html).toContain(`class="fighter-health-fill" style="width:${health}%"`);
+        }
+        expect(html).toContain('/avatars/harry.png');
+        expect(html).toContain('/avatars/chris.png');
+        expect((html.match(/aria-label="Seconds remaining"/g) ?? []).length).toBe(1);
     });
 
     it('runs a local match with a moving, attacking computer and terminates with a score', () => {
