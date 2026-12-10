@@ -17,7 +17,7 @@ describe('3D player portrait markers', () => {
         vi.stubGlobal('document', { createElement: () => canvas });
         vi.stubGlobal('Image', FakeImage);
         const marker = createAvatarMarker(THREE, 'lauren', 3);
-        expect(decodeURIComponent(images[0]!.src)).toContain('aria-label="Lauren"');
+        expect(decodeURIComponent(images[0]!.src)).toContain('/avatars/lauren.png');
         expect(paint.fillText).toHaveBeenCalledWith('3', 64, 90);
         expect(marker.sprite.material.map?.image).toBe(canvas);
         images[0]!.onload!();

@@ -4,4 +4,5 @@
 
 .party-roster { display: flex; flex-wrap: wrap; gap: .5rem 1rem; align-items: center; }
 .party-roster span { display: inline-flex; align-items: center; gap: .25rem; }
-.party-roster svg { width: 2rem; height: 2rem; flex: none; }
+.party-roster svg,
+.party-roster img { width: 2rem; height: 2rem; flex: none; object-fit: cover; border-radius: 6px; }

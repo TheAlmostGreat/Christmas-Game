@@ -1,9 +1,26 @@
 import { avatarName, type AvatarId } from './avatars';
 import { avatarLooks } from './avatarLooks';
 
-/** Original vector portraits; the IDs are the persisted avatar IDs. */
+const avatarPortraitFiles: Partial<Record<AvatarId, string>> = {
+    harry: 'harry.png',
+    andrew: 'andrew.png',
+    nina: 'nina.png',
+    lauren: 'lauren.png',
+    mark: 'mark.png',
+    alex: 'alex.png',
+    graham: 'graham.png',
+};
+
+export function avatarPortraitSource(avatarId: AvatarId): string | undefined {
+    const file = avatarPortraitFiles[avatarId];
+    return file ? `${import.meta.env.BASE_URL}avatars/${file}` : undefined;
+}
+
+/** Portrait art from the supplied character sheet, with vector fallbacks where not yet exported. */
 export function AvatarPortrait({ avatarId, className }: { avatarId: AvatarId | null; className?: string }): React.ReactNode {
     if (!avatarId) return <svg className={className} viewBox="0 0 120 120" role="img" aria-label="No avatar"><circle cx="60" cy="60" r="58" fill="#d5e0e1"/><circle cx="60" cy="48" r="20" fill="#96a9ac"/><path d="M22 114 Q27 76 60 76 T98 114" fill="#96a9ac"/></svg>;
+    const portraitSource = avatarPortraitSource(avatarId);
+    if (portraitSource) return <img className={className} src={portraitSource} alt={avatarName(avatarId)} />;
     const look = avatarLooks[avatarId];
     const long = look.hairStyle === 'long';
     return <svg className={className} viewBox="0 0 120 120" role="img" aria-label={avatarName(avatarId)}>

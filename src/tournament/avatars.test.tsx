@@ -1,16 +1,18 @@
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { avatars, isAvatarId } from './avatars';
 import { AvatarPortrait } from './AvatarPortrait';
 import { addAvatarFigure, type FigureBlock } from './avatarFigure';
 import { PartyArena } from './PartyArena';
 
 describe('character artwork', () => {
+    afterEach(() => { vi.unstubAllEnvs(); });
+
     it('renders a distinct accessible portrait for each persisted avatar, including both Julias', () => {
         const pictures = avatars.map(({ id, name }) => {
             expect(isAvatarId(id)).toBe(true);
             const svg = renderToStaticMarkup(<AvatarPortrait avatarId={id} />);
-            expect(svg).toContain(`aria-label="${name}"`);
+            expect(svg.includes(`aria-label="${name}"`) || svg.includes(`alt="${name}"`)).toBe(true);
             return svg.replace(`aria-label="${name}"`, '');
         });
         expect(new Set(pictures).size).toBe(12);
@@ -34,7 +36,13 @@ describe('character artwork', () => {
     it('shows the player portrait alongside their arena marker', () => {
         const html = renderToStaticMarkup(<PartyArena label="Arena" playerId="p" actors={[{ id: 'p', x: 0, z: 0 }]}
             players={[{ id: 'p', name: 'Pat', score: 0, connected: true, avatarId: 'lauren' }]} />);
-        expect(html).toContain('aria-label="Lauren"');
+        expect(html).toContain('alt="Lauren"');
         expect(html).toContain('(you)');
+    });
+
+    it('uses the deployment base path for portrait artwork', () => {
+        vi.stubEnv('BASE_URL', '/Christmas-Game/');
+        const html = renderToStaticMarkup(<AvatarPortrait avatarId="harry" />);
+        expect(html).toContain('/Christmas-Game/avatars/harry.png');
     });
 });
