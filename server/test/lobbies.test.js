@@ -55,6 +55,27 @@ test('host and players exchange signaling without sharing credentials', async ()
   assert.equal((await call(`/lobbies/${host.code}/messages`, { token: host.token })).status, 404);
 });
 
+test('relays authenticated game data in both directions without cross-player access', async () => {
+  const host = await createLobby();
+  const player = await joinLobby(host);
+  const other = await joinLobby(host);
+  const path = `/lobbies/${host.code}/messages`;
+  await call(path, { token: host.token });
+  const post = (token, body) => call(path, { method: 'POST', token, body });
+  assert.equal((await post(player.token, { to: 'host', data: { type: 'action', action: 1 } })).status, 204);
+  assert.equal((await post(player.token, { to: other.peerId, data: 'spoof' })).status, 404);
+  assert.equal((await post(host.token, { to: player.peerId, data: { type: 'state', round: 2 } })).status, 204);
+  assert.equal((await post(host.token, { to: 'host', data: 'invalid' })).status, 404);
+  assert.equal((await post(player.token, { to: 'host', data: 'x'.repeat(100001) })).status, 400);
+  assert.equal((await post(player.token, { to: 'host', data: 1, from: 'host' })).status, 400);
+  assert.deepEqual((await (await call(path, { token: host.token })).json()).messages,
+    [{ type: 'data', from: player.peerId, data: { type: 'action', action: 1 } }]);
+  assert.deepEqual((await (await call(path, { token: player.token })).json()).messages,
+    [{ type: 'data', from: 'host', data: { type: 'state', round: 2 } }]);
+  assert.deepEqual((await (await call(path, { token: other.token })).json()).messages, []);
+  await call(`/lobbies/${host.code}`, { method: 'DELETE', token: host.token });
+});
+
 test('validates input, CORS, and expires abandoned lobbies', async () => {
   const host = await (await call('/lobbies', { method: 'POST', origin: 'https://party.example' })).json();
   const invalid = await call(`/lobbies/${host.code}/players`, { method: 'POST', body: { playerId: 'bad', displayName: 'X' } });

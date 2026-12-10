@@ -55,7 +55,7 @@ In another terminal:
 npm start
 ```
 
-Open `http://localhost:3000/` in the host and player browsers. The server defaults to port 3001 and accepts `http://localhost:3000` as a frontend origin. For other local origins set `FRONTEND_ORIGINS` on the server and `VITE_LOBBY_API_URL` on the frontend. `crypto.randomUUID()` and WebRTC require HTTPS or a trustworthy localhost origin.
+Open `http://localhost:3000/` in the host and player browsers. The server defaults to port 3001 and accepts `http://localhost:3000` as a frontend origin. For other local origins set `FRONTEND_ORIGINS` on the server and `VITE_LOBBY_API_URL` on the frontend. `crypto.randomUUID()` requires HTTPS or a trustworthy localhost origin.
 
 ## Deployment
 
@@ -69,7 +69,7 @@ To build the static site manually:
 BASE_PATH=/Christmas-Game/ npm run build:Prod
 ```
 
-Publish the contents of `out/client/` to GitHub Pages. Use `/` as `BASE_PATH` for a custom domain or user site at the origin root. The current app uses a single route, so it does not depend on GitHub Pages supporting SPA route rewrites. `VITE_LOBBY_API_URL` overrides the production endpoint if needed. The server URL and ICE configuration are embedded at build time; rebuild after changing them.
+Publish the contents of `out/client/` to GitHub Pages. Use `/` as `BASE_PATH` for a custom domain or user site at the origin root. The current app uses a single route, so it does not depend on GitHub Pages supporting SPA route rewrites. `VITE_LOBBY_API_URL` overrides the production endpoint if needed. The server URL is embedded at build time; rebuild after changing it.
 
 ### Azure lobby server
 
@@ -77,15 +77,15 @@ The **Build lobby server ZIP** workflow runs on server changes to `main` and can
 
 Deploy that ZIP as a Node application to Azure App Service. The configured production endpoint is `https://alex-christmas-game-fbbvfeevhzcngeg2.westcentralus-01.azurewebsites.net`. If `SCM_DO_BUILD_DURING_DEPLOYMENT` was previously enabled, set it to `false` to use the packaged dependencies without rebuilding. Set `FRONTEND_ORIGINS` to the exact HTTPS origin of the GitHub Pages site, for example `https://thealmostgreat.github.io`. Separate multiple allowed origins with commas; do not include paths or trailing slashes. The app starts with `npm start` and listens on App Service's `PORT`.
 
-The server is an **in-memory signaling service**, not a scoreboard database. Use one App Service instance: restarts, deployments, or scaling out interrupt open lobbies. A host must create a new lobby after interruption; saved scores can be restored on the same browser and device, or explicitly discarded by choosing **Start fresh**. Host scores and player IDs are stored in browser local storage, which can be cleared or unavailable in private browsing; it is not a backup. Keep the host tab open during play.
+The server is an **in-memory message relay**, not a scoreboard database. Use one App Service instance: restarts, deployments, or scaling out interrupt open lobbies. A host must create a new lobby after interruption; saved scores can be restored on the same browser and device, or explicitly discarded by choosing **Start fresh**. Host scores and player IDs are stored in browser local storage, which can be cleared or unavailable in private browsing; it is not a backup. Keep the host tab open during play.
 
-WebRTC sends game actions and scores directly between each player and the host. A public STUN server is configured by default. Some networks require a TURN relay; configure `VITE_ICE_SERVERS` at build time as a JSON array, for example `[{"urls":"stun:example.org:3478"},{"urls":"turn:example.org:3478","username":"...","credential":"..."}]`. Anything embedded in a frontend build is public, so use appropriately scoped, short-lived TURN credentials rather than a long-lived secret. Without a usable direct route or relay, players cannot connect.
+Game actions and state travel through authenticated HTTPS requests to the relay. Each browser polls for messages every 200 ms; network delay and server load affect responsiveness. The server must be updated before deploying the matching frontend. Existing WebRTC clients can continue using the signaling endpoints until they reload, but lobbies must not mix WebRTC and HTTPS clients.
 
 Lobby codes grant access to a casual party room; they are not user authentication. The server uses per-connection tokens, CORS allowlisting, bounded message sizes, and temporary rooms, but should be placed behind appropriate rate limiting and monitoring before public deployment. Do not use it to store sensitive information.
 
 ## Add a game
 
-Implement `GamePlugin` from `src/tournament/types.ts` and register it in `src/tournament/games.ts`. A plugin creates a serializable round, adds or handles players who join during a round, validates and applies player actions on the host, and emits `placements` exactly once on completion: ordered tie groups containing competitors, each competitor a player-ID array. A team competitor includes all its players; individual competitors contain one ID. The host converts placements into tournament points. Keep game-specific art and assets with the plugin. State and actions travel over an ordered WebRTC data channel; never trust a player to submit their own score. Round state is sent to every player by default. Games with secrets must implement `playerRound` to produce a separate, redacted view for each player, including spectators; the host retains the complete state.
+Implement `GamePlugin` from `src/tournament/types.ts` and register it in `src/tournament/games.ts`. A plugin creates a serializable round, adds or handles players who join during a round, validates and applies player actions on the host, and emits `placements` exactly once on completion: ordered tie groups containing competitors, each competitor a player-ID array. A team competitor includes all its players; individual competitors contain one ID. The host converts placements into tournament points. Keep game-specific art and assets with the plugin. State and actions travel through the HTTPS relay; never trust a player to submit their own score. Round state is sent to every player by default. Games with secrets must implement `playerRound` to produce a separate, redacted view for each player, including spectators; the host retains the complete state.
 
 Player-facing game components receive the lobby player, including the selected `avatarId`, when available. The ID is stable across reconnects; restored scores created before avatars were introduced may have a null avatar until the player joins again.
 
