@@ -68,6 +68,27 @@ describe('Garland Gauntlet arena', () => {
         expect(vi.mocked(PartyArena).mock.calls.at(-1)![0].lines![0]!.to.z).toBe(0);
     });
 
+    it('lets arena taps jump only after the countdown and outside jump recovery', () => {
+        const round = garlandGauntlet.createRound(['one', 'two']), send = vi.fn(), data = state(round);
+        const render = (current = round): void => {
+            renderToStaticMarkup(createElement(garlandGauntlet.PlayerView, { round: current, playerId: 'one', send }));
+        };
+        render();
+        vi.mocked(PartyArena).mock.calls.at(-1)![0].onTap!();
+        expect(send).not.toHaveBeenCalled();
+        vi.setSystemTime(data.startedAt);
+        render();
+        vi.mocked(PartyArena).mock.calls.at(-1)![0].onTap!();
+        expect(send).toHaveBeenCalledExactlyOnceWith({ jump: true });
+        const jumped = garlandGauntlet.play(round, 'one', { jump: true })!.round;
+        send.mockClear();
+        render(jumped);
+        vi.mocked(PartyArena).mock.calls.at(-1)![0].onTap!();
+        expect(send).not.toHaveBeenCalled();
+        render({ ...round, data: { ...data, alive: ['two'] } });
+        expect(vi.mocked(PartyArena).mock.calls.at(-1)![0].onTap).toBeUndefined();
+    });
+
     it('balances every supported player count across four distinct roomy platforms', () => {
         expect(gauntletArena.platforms).toHaveLength(4);
         for (const [i, platform] of gauntletArena.platforms.entries()) {

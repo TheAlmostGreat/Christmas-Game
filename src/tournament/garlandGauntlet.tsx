@@ -139,11 +139,16 @@ function GauntletView({ round, playerId, players, send, hostClockOffset = 0 }: P
     const rotating = hostNow >= data.startedAt, angle = sweepAngle(data, data.finished ? data.updatedAt : hostNow);
     const countdown = Math.max(0, Math.ceil((data.startedAt - hostNow) / 1000));
     const name = (id: string): string => players?.find((player) => player.id === id)?.name ?? 'Player';
+    const jump = (): void => {
+        if (!active || !canJump(data, playerId, hostNow)) return;
+        setError(''); send({ jump: true });
+    };
     return <section className="gauntlet-game">
-        <p>Players are randomly spread evenly across four platforms, regardless of tournament teams. Platforms are starting positions, not teams: everyone competes individually. Move around your platform with arrows or ground taps and jump just before the thick garland reaches your feet. It sweeps every platform continuously and gets faster. A hit launches you off. Last penguin standing wins!</p>
+        <p>Players are randomly spread evenly across four ice floes in the water, regardless of tournament teams. Floes are starting positions, not teams: everyone competes individually. Drag your finger to move around your floe and tap the arena to jump just before the thick garland reaches your feet. Arrow keys and the Jump button also work. The garland sweeps every floe continuously and gets faster. A hit launches you off. Last penguin standing wins!</p>
         <p><strong>{data.alive.length} / {data.order.length} standing</strong></p>
         <div className="gauntlet-arena">
         <PartyArena players={players} label="Garland Gauntlet four-platform rotating arena" playerId={playerId} size={10} walking platforms={gauntletArena.platforms}
+            onTap={active ? jump : undefined}
             onMove={active ? (move) => {
                 if (!Number.isFinite(move.x) || !Number.isFinite(move.z) || !onPlatform(data, playerId, move)) { setError('Stay on your assigned platform.'); return; }
                 const from = data.positions[playerId]!, distance = Math.hypot(move.x - from.x, move.z - from.z);
@@ -177,7 +182,7 @@ function GauntletView({ round, playerId, players, send, hostClockOffset = 0 }: P
                 : <><p className="gauntlet-signal" role="status"><strong>{rotating ? 'Jump over the garland!' : 'Get into position!'}</strong>
                     {!rotating && ` ${countdown}s`}</p>
                     <div className="gauntlet-controls"><button type="button" disabled={!canJump(data, playerId, hostNow)}
-                        onClick={() => { setError(''); send({ jump: true }); }}>Jump</button></div>
+                        onClick={jump}>Jump</button></div>
                     <p>Jumps last 0.9 seconds. Land and recover before jumping again.</p></>}
     </section>;
 }
