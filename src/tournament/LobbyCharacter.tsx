@@ -2,7 +2,7 @@ import { AvatarPortrait } from './AvatarPortrait';
 import type { AvatarId } from './avatars';
 import type { LobbyPosition } from './lobbyPhysics';
 
-const spriteRows: Record<AvatarId, number> = {
+export const characterSpriteRows: Record<AvatarId, number> = {
     harry: 0,
     amber: 1,
     andrew: 2,
@@ -21,6 +21,6 @@ export function LobbyCharacter({ avatarId, position, ref }: { avatarId: AvatarId
     if (!avatarId) return <div ref={ref} className="lobby-character-placeholder" aria-hidden="true"><AvatarPortrait avatarId={null} /></div>;
     const pose = position.grounded === false ? 'jumping' : position.moving ? 'running' : 'standing';
     return <div ref={ref} className={`lobby-sprite ${pose} ${position.facing === -1 ? 'facing-left' : 'facing-right'}`} aria-hidden="true"
-        style={{ backgroundImage: `url("${import.meta.env.BASE_URL}sprites/lobby-characters.png")`, backgroundPositionY: -spriteRows[avatarId] * 100 }} />;
+        style={{ backgroundImage: `url("${import.meta.env.BASE_URL}sprites/lobby-characters.png")`, backgroundPositionY: -characterSpriteRows[avatarId] * 100 }} />;
 }
 import type { Ref } from 'react';

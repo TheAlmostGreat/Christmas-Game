@@ -2,9 +2,9 @@
 
 This is the **target specification** for future work on the home page and every game; it does not assert that the current implementation meets it. The single direction is **Cozy North Pole cartoon**: cartoony, code-drawn flat vector shapes, thick dark outlines, rounded silhouettes, soft drop shadows, and lively motion and effects. Use flat colour fills; gradients are only for sky backgrounds and glow. No Street Fighter-style pixel art or detailed shaded sprites.
 
-The North Pole waiting room is an explicit exception: it uses the supplied pixel
+The North Pole waiting room and Festive Fighters are explicit exceptions: they use the supplied pixel
 character sprites in `public/sprites/` and the selected character portrait above
-the room, rather than code-drawn character bodies.
+the room or health display, rather than code-drawn character bodies.
 
 ## Colour, shape and type
 
