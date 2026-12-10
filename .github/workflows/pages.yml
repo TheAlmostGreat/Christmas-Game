@@ -1,16 +1,20 @@
-name: Deploy GitHub Pages
+name: Deploy frontend and relay
 
 on:
   push:
     branches: [main]
+  pull_request:
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: github-pages
+  group: github-pages-${{ github.event_name == 'pull_request' && github.ref || 'production' }}
   cancel-in-progress: false
+
+env:
+  RELAY_URL: https://alex-christmas-game-fbbvfeevhzcngeg2.westcentralus-01.azurewebsites.net
 
 jobs:
   build:
@@ -23,21 +27,44 @@ jobs:
         with:
           node-version: 26.14.0
           cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            server/package-lock.json
       - name: Configure Pages
         id: pages
         uses: actions/configure-pages@v6
       - name: Install dependencies
-        run: npm ci
+        run: |
+          npm ci
+          npm --prefix server ci --omit=dev
+      - name: Test frontend and relay
+        run: |
+          npx vitest run src --maxWorkers=4
+          npm --prefix server test
       - name: Build site
         run: npm run build:Prod
         env:
           BASE_PATH: ${{ steps.pages.outputs.base_path }}/
+          VITE_LOBBY_API_URL: ${{ env.RELAY_URL }}
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v5
         with:
           path: out/client
+      - name: Stamp and package matching relay
+        working-directory: server
+        run: |
+          npm pkg set deploymentRevision="$GITHUB_SHA"
+          zip -q -r "$RUNNER_TEMP/christmas-game-lobby-server.zip" package.json package-lock.json src/ node_modules/
+      - name: Upload relay artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: lobby-server
+          path: ${{ runner.temp }}/christmas-game-lobby-server.zip
+          if-no-files-found: error
+          retention-days: 30
 
   deploy:
+    if: github.event_name != 'pull_request'
     needs: build
     runs-on: ubuntu-latest
     permissions:
@@ -47,6 +74,44 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
+      - name: Validate Azure deployment configuration
+        env:
+          AZURE_WEBAPP_NAME: ${{ vars.AZURE_WEBAPP_NAME }}
+          AZURE_WEBAPP_PUBLISH_PROFILE: ${{ secrets.AZURE_WEBAPP_PUBLISH_PROFILE }}
+        run: |
+          if [ -z "$AZURE_WEBAPP_NAME" ]; then
+            echo "::error::Set the AZURE_WEBAPP_NAME variable in the github-pages environment or repository."
+            exit 1
+          fi
+          if [ -z "$AZURE_WEBAPP_PUBLISH_PROFILE" ]; then
+            echo "::error::Set the AZURE_WEBAPP_PUBLISH_PROFILE secret in the github-pages environment or repository."
+            exit 1
+          fi
+      - name: Download matching relay artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: lobby-server
+          path: relay-package
+      - name: Deploy relay to Azure App Service
+        uses: Azure/webapps-deploy@v3
+        with:
+          app-name: ${{ vars.AZURE_WEBAPP_NAME }}
+          publish-profile: ${{ secrets.AZURE_WEBAPP_PUBLISH_PROFILE }}
+          package: relay-package/christmas-game-lobby-server.zip
+      - name: Verify the deployed relay revision
+        timeout-minutes: 8
+        run: |
+          for attempt in {1..30}; do
+            if curl --fail --silent --show-error --connect-timeout 5 --max-time 10 "$RELAY_URL/api/health" |
+              jq --exit-status --arg revision "$GITHUB_SHA" '.ok == true and .revision == $revision' >/dev/null; then
+              echo "Relay is serving revision $GITHUB_SHA."
+              exit 0
+            fi
+            echo "Waiting for relay revision $GITHUB_SHA ($attempt/30)."
+            sleep 5
+          done
+          echo "::error::The relay did not serve the expected revision. The frontend has not been published."
+          exit 1
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v5

@@ -16,7 +16,7 @@ describe('North Pole lobby rendering', () => {
         expect(markup).toContain('lobby-sprite jumping facing-left');
         expect(markup).toContain('/Christmas-Game/sprites/lobby-characters.png');
         expect(markup).not.toContain('lobby-rig');
-        expect(markup).toContain('bottom:156px');
+        expect(markup).toContain('translate3d(200px, -100px, 0)');
         expect(markup).toContain('7 pts');
     });
 

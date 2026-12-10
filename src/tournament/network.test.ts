@@ -34,7 +34,7 @@ describe('HTTPS lobby connection', () => {
         const states: unknown[] = [];
         const closed: string[] = [];
         const host = await LobbyConnection.host({
-            onOpen: (peerId) => { host.send(peerId, { type: 'state', value: 1 }); },
+            onOpen: () => { host.broadcast({ type: 'state', value: 1 }); },
             onClose: (peerId) => { closed.push(peerId); },
             onData: (_peer, data) => {
                 actions.push(data);
@@ -60,6 +60,48 @@ describe('HTTPS lobby connection', () => {
         } finally {
             await player.close();
             await host.close();
+        }
+    }, 10000);
+
+    it('replaces queued movement batches on a slow connection without dropping game actions', async () => {
+        let opened!: () => void;
+        const connected = new Promise<void>((resolve) => { opened = resolve; });
+        const errors: string[] = [];
+        const host = await LobbyConnection.host({
+            onOpen: (peerId) => { host.send(peerId, { type: 'state' }); },
+            onClose: () => undefined, onData: () => undefined, onError: (message) => { errors.push(message); }
+        });
+        const player = await LobbyConnection.join(host.code, crypto.randomUUID(), 'Player', 'harry', {
+            onOpen: () => { opened(); }, onClose: () => undefined, onData: () => undefined,
+            onError: (message) => { errors.push(message); }
+        });
+        const realFetch = globalThis.fetch;
+        let release!: () => void;
+        const gate = new Promise<void>((resolve) => { release = resolve; });
+        const sent: { type: string; value: number }[] = [];
+        try {
+            await connected;
+            vi.stubGlobal('fetch', async (input: string, init?: RequestInit) => {
+                if (init?.method === 'POST' && input.endsWith('/messages')) {
+                    if (typeof init.body !== 'string') throw new Error('Expected a JSON message body.');
+                    const { data } = JSON.parse(init.body) as { data: { type: string; value: number } };
+                    sent.push(data);
+                    if (data.type === 'lobby-inputs' && data.value === 1) await gate;
+                }
+                return realFetch(input, init);
+            });
+            player.send('host', { type: 'lobby-inputs', value: 1 });
+            player.send('host', { type: 'lobby-inputs', value: 2 });
+            player.send('host', { type: 'action', value: 3 });
+            player.send('host', { type: 'lobby-inputs', value: 4 });
+            release();
+            await vi.waitFor(() => { expect(sent).toEqual([
+                { type: 'lobby-inputs', value: 1 }, { type: 'action', value: 3 }, { type: 'lobby-inputs', value: 4 }
+            ]); });
+            expect(errors).toEqual([]);
+        } finally {
+            release(); vi.stubGlobal('fetch', realFetch);
+            await player.close(); await host.close();
         }
     }, 10000);
 });

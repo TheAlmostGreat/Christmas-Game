@@ -2,6 +2,7 @@ import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { createApp } from '../src/app.js';
+import { readFileSync } from 'node:fs';
 
 let server;
 let base;
@@ -21,6 +22,13 @@ async function call(path, { method = 'GET', token, body, origin } = {}) {
   if (origin) headers.Origin = origin;
   return fetch(base + path, { method, headers, body: body && JSON.stringify(body) });
 }
+
+test('health reports the packaged revision used to gate frontend publication', async () => {
+  const { deploymentRevision } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+  const response = await call('/health');
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { ok: true, revision: deploymentRevision });
+});
 
 test('host and players exchange signaling without sharing credentials', async () => {
   const created = await call('/lobbies', { method: 'POST' });
@@ -64,6 +72,7 @@ test('relays authenticated game data in both directions without cross-player acc
   const post = (token, body) => call(path, { method: 'POST', token, body });
   assert.equal((await post(player.token, { to: 'host', data: { type: 'action', action: 1 } })).status, 204);
   assert.equal((await post(player.token, { to: other.peerId, data: 'spoof' })).status, 404);
+  assert.equal((await post(player.token, { to: '*', data: 'spoof' })).status, 404);
   assert.equal((await post(host.token, { to: player.peerId, data: { type: 'state', round: 2 } })).status, 204);
   assert.equal((await post(host.token, { to: 'host', data: 'invalid' })).status, 404);
   assert.equal((await post(player.token, { to: 'host', data: 'x'.repeat(100001) })).status, 400);
@@ -73,6 +82,65 @@ test('relays authenticated game data in both directions without cross-player acc
   assert.deepEqual((await (await call(path, { token: player.token })).json()).messages,
     [{ type: 'data', from: 'host', data: { type: 'state', round: 2 } }]);
   assert.deepEqual((await (await call(path, { token: other.token })).json()).messages, []);
+  assert.equal((await post(host.token, { to: '*', data: { type: 'state', round: 3 } })).status, 204);
+  for (const recipient of [player, other]) {
+    assert.deepEqual((await (await call(path, { token: recipient.token })).json()).messages,
+      [{ type: 'data', from: 'host', data: { type: 'state', round: 3 } }]);
+  }
+  await post(host.token, { to: player.peerId, data: { type: 'state', hostTime: 200, round: 'private' } });
+  await post(host.token, { to: '*', data: { type: 'state', hostTime: 100, round: 'older shared state' } });
+  assert.equal((await (await call(path, { token: player.token })).json()).messages[0].data.round, 'private');
+  assert.equal((await (await call(path, { token: other.token })).json()).messages[0].data.round, 'older shared state');
+  await call(`/lobbies/${host.code}`, { method: 'DELETE', token: host.token });
+});
+
+test('coalesces replaceable lobby inputs and state without losing ordered game actions', async () => {
+  const host = await createLobby();
+  const player = await joinLobby(host);
+  const other = await joinLobby(host);
+  const path = `/lobbies/${host.code}/messages`;
+  await call(path, { token: host.token });
+  const post = (token, to, data) => call(path, { method: 'POST', token, body: { to, data } });
+  await post(player.token, 'host', { type: 'action', action: 1 });
+  await post(player.token, 'host', { type: 'lobby-inputs', batch: { sequence: 1, buttons: [2] } });
+  await post(other.token, 'host', { type: 'lobby-inputs', batch: { sequence: 1, buttons: [1] } });
+  await post(player.token, 'host', { type: 'lobby-inputs', batch: { sequence: 1, buttons: [2, 0] } });
+  await post(player.token, 'host', { type: 'action', action: 2 });
+  const messages = (await (await call(path, { token: host.token })).json()).messages;
+  assert.deepEqual(messages.filter((item) => item.data.type === 'action').map((item) => item.data.action), [1, 2]);
+  assert.equal(messages.length, 4);
+  assert.deepEqual(messages.find((item) => item.from === player.peerId && item.data.type === 'lobby-inputs').data.batch.buttons, [2, 0]);
+  await post(host.token, player.peerId, { type: 'state', value: 1 });
+  await post(host.token, player.peerId, { type: 'state', value: 2 });
+  assert.deepEqual((await (await call(path, { token: player.token })).json()).messages,
+    [{ type: 'data', from: 'host', data: { type: 'state', value: 2 } }]);
+  await call(`/lobbies/${host.code}`, { method: 'DELETE', token: host.token });
+});
+
+test('a full 50-player room keeps only each player latest movement batch and reserves leave capacity', async () => {
+  const host = await createLobby();
+  const players = [];
+  for (let index = 0; index < 50; index++) players.push(await joinLobby(host));
+  const path = `/lobbies/${host.code}/messages`;
+  await call(path, { token: host.token });
+  assert.equal((await call(path, { method: 'POST', token: host.token, body: { to: '*', data: { type: 'state', players: 50 } } })).status, 204);
+  for (const player of players) {
+    assert.deepEqual((await (await call(path, { token: player.token })).json()).messages,
+      [{ type: 'data', from: 'host', data: { type: 'state', players: 50 } }]);
+  }
+  for (let tick = 1; tick <= 3; tick++) {
+    const responses = await Promise.all(players.map((player) => call(path, {
+      method: 'POST', token: player.token, body: { to: 'host', data: {
+        type: 'lobby-inputs', batch: { sequence: 1, buttons: Array(tick * 15).fill(2) }
+      } }
+    })));
+    assert.ok(responses.every((response) => response.status === 204));
+  }
+  for (const player of players) await call(`/lobbies/${host.code}/players/${player.peerId}`, { method: 'DELETE', token: player.token });
+  const messages = (await (await call(path, { token: host.token })).json()).messages;
+  assert.equal(messages.filter((item) => item.type === 'data').length, 50);
+  assert.equal(messages.filter((item) => item.type === 'leave').length, 50);
+  assert.ok(messages.filter((item) => item.type === 'data').every((item) => item.data.batch.buttons.length === 45));
   await call(`/lobbies/${host.code}`, { method: 'DELETE', token: host.token });
 });
 

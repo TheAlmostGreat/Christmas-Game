@@ -4,6 +4,8 @@ A browser-only tournament app with host-owned scores. The host opens a lobby and
 
 Between games, players gather in the North Pole waiting room behind score podiums. Each player's selected portrait appears above the room on their own screen; the room uses the supplied pixel character sprites with standing, running, and jumping poses. Move with the arrow keys or A/D, jump with Up, W, or Space, or use the on-screen controls. Players can jump onto one another. Each player follows their own character; the host watches the room. When a game finishes, results and updated scores appear for 10 seconds before everyone returns to the lobby automatically. The host can still end an unfinished game without awarding points.
 
+Lobby movement renders on animation frames, independently of network snapshots. Your own character predicts fixed 60 Hz input ticks immediately, then replays only unacknowledged ticks against the host's authoritative state. Other players use a 300 ms snapshot buffer and at most 100 ms of extrapolation to absorb polling jitter. The camera and characters use the same rendered positions, rather than combining camera jumps with CSS position transitions. Compact input batches repeat unacknowledged ticks every 250 ms and on input changes, so a quick tap survives packet coalescing. Prediction history is bounded to three seconds during a connection outage; the host limits simulation by elapsed time and settles idle airborne players.
+
 The host assigns tournament teams on the leaderboard before players earn points (everyone starts solo). First through sixth place earn 6, 5, 4, 3, 2 and 1 points; later places earn zero. Ties share the same competition rank, so two tied for first both earn 6 and the next place earns 4. Individual results add to the player's tournament team; in team games each tournament team on a side receives that side's points once, not once per partner. Gingerbread Slice and Garland Gauntlet keep tournament partners on the same side and need at least two tournament teams. Scores and assignments are saved on the host device; players who already have points cannot change teams. Ending an unfinished round awards nothing.
 
 The eight new party games use shared Three.js arenas with blocky characters and portrait markers. Ice Bump uses character-inspired penguins. Drag or tap the ground to position your character; arrow keys work when the arena has focus. Teammates and opponents occupy the same 3D scene. A WebGL-capable browser is required; rendering failures are displayed rather than replaced with a 2D game.
@@ -63,7 +65,7 @@ Open `http://localhost:3000/` in the host and player browsers. The server defaul
 
 ### GitHub Pages
 
-In the repository's **Settings → Pages**, select **GitHub Actions** as the source. The **Deploy GitHub Pages** workflow builds and publishes the site on pushes to `main`; it can also be started from the **Actions** tab. It obtains the correct base path from the Pages configuration, including for a custom domain.
+In the repository's **Settings → Pages**, select **GitHub Actions** as the source. The **Deploy frontend and relay** workflow tests and builds both artifacts from the same commit. Pull requests only build and test. On pushes to `main` (or a manual run on `main`), it deploys the relay first, waits for `/api/health` to report that exact commit, and only then publishes the matching Pages artifact. Production runs are serialized and use the existing `github-pages` environment protection. A failed relay deployment or revision check leaves the frontend unpublished. It obtains the correct base path from the Pages configuration, including for a custom domain.
 
 To build the static site manually:
 
@@ -75,13 +77,24 @@ Publish the contents of `out/client/` to GitHub Pages. Use `/` as `BASE_PATH` fo
 
 ### Azure lobby server
 
-The **Build lobby server ZIP** workflow runs on server changes to `main` and can also be started manually from the **Actions** tab. Open a successful run and download the `christmas-game-lobby-server.zip` artifact. The ZIP contains `package.json`, `package-lock.json`, `src/`, and production `node_modules/` at its root; it does not deploy anything automatically.
+For coordinated production releases, configure these in **Settings → Environments → github-pages** (repository-level values are also supported):
+
+| Kind | Name | Value |
+| --- | --- | --- |
+| Variable | `AZURE_WEBAPP_NAME` | The existing App Service resource name for the relay URL in `.github/workflows/pages.yml`. |
+| Secret | `AZURE_WEBAPP_PUBLISH_PROFILE` | That App Service's downloaded publish profile. Never commit it or paste it into a PR. SCM publishing must be permitted by your Azure policy. |
+
+The workflow uses the same relay URL when building the frontend and checking readiness. Missing Azure configuration fails the deployment before either service is published. Both production deployments are restricted to `main`; merge the PR before releasing, rather than deploying a PR branch or relaxing environment protections.
+
+The **Build lobby server ZIP** workflow remains available manually from the **Actions** tab for recovery or a manual deployment. It packages the selected commit but does not deploy anything. Open a successful run and download the `christmas-game-lobby-server.zip` artifact. Both workflows stamp `deploymentRevision` in the packaged `package.json`; `/api/health` returns it as `revision`. The ZIP contains `package.json`, `package-lock.json`, `src/`, and production `node_modules/` at its root.
 
 Deploy that ZIP as a Node application to Azure App Service. The configured production endpoint is `https://alex-christmas-game-fbbvfeevhzcngeg2.westcentralus-01.azurewebsites.net`. If `SCM_DO_BUILD_DURING_DEPLOYMENT` was previously enabled, set it to `false` to use the packaged dependencies without rebuilding. Set `FRONTEND_ORIGINS` to the exact HTTPS origin of the GitHub Pages site, for example `https://thealmostgreat.github.io`. Separate multiple allowed origins with commas; do not include paths or trailing slashes. The app starts with `npm start` and listens on App Service's `PORT`.
 
 The server is an **in-memory message relay**, not a scoreboard database. Use one App Service instance: restarts, deployments, or scaling out interrupt open lobbies. A host must create a new lobby after interruption; saved scores can be restored on the same browser and device, or explicitly discarded by choosing **Start fresh**. Host scores and player IDs are stored in browser local storage, which can be cleared or unavailable in private browsing; it is not a backup. Keep the host tab open during play.
 
 Game actions and state travel through authenticated HTTPS requests to the relay. Each browser polls for messages every 200 ms; network delay and server load affect responsiveness. The server must be updated before deploying the matching frontend. Existing WebRTC clients can continue using the signaling endpoints until they reload, but lobbies must not mix WebRTC and HTTPS clients.
+
+Deploy the matching frontend and relay for the batched lobby movement protocol, and reload all host/player tabs together. Shared snapshots use one host request per broadcast instead of one per player; secret game states still use their per-player views. The relay keeps only the latest unconsumed input batch per player and latest complete state per recipient, while preserving ordered game actions and leave notifications. This prevents replaceable movement traffic from filling a 50-player room's mailbox. The transport is still HTTP polling, not a low-latency WebSocket game server; high network latency and a backgrounded host remain limits even though rendering and local controls no longer wait for each poll.
 
 Lobby codes grant access to a casual party room; they are not user authentication. The server uses per-connection tokens, CORS allowlisting, bounded message sizes, and temporary rooms, but should be placed behind appropriate rate limiting and monitoring before public deployment. Do not use it to store sensitive information.
 

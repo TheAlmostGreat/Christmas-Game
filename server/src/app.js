@@ -1,5 +1,8 @@
 import express from 'express';
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+
+const { deploymentRevision } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
 
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const MAX_PLAYERS = 50;
@@ -82,7 +85,7 @@ export function createApp({ allowedOrigins = [], now = Date.now } = {}) {
     next();
   }
 
-  app.get('/api/health', (_req, res) => res.json({ ok: true }));
+  app.get('/api/health', (_req, res) => res.json({ ok: true, revision: deploymentRevision }));
   app.post('/api/lobbies', (_req, res) => {
     // Drop abandoned rooms on creation as well as access.
     for (const [key, lobby] of lobbies) {
@@ -137,12 +140,29 @@ export function createApp({ allowedOrigins = [], now = Date.now } = {}) {
       const lobby = req.lobby;
       const validDirection = req.peerId === 'host' ? to !== 'host' : to === 'host';
       const mailbox = to === 'host' ? lobby.hostMessages : lobby.players.get(to)?.messages;
-      if (!validDirection || !mailbox) return res.status(404).json({ error: 'Peer not found.' });
+      const broadcast = req.peerId === 'host' && to === '*';
+      if (!validDirection || (!mailbox && !broadcast)) return res.status(404).json({ error: 'Peer not found.' });
       const message = { type: 'data', from: req.peerId, data };
-      if (!mailboxFits(mailbox, message, to === 'host' ? lobby.players.size : 0)) {
+      const replaceable = req.peerId === 'host' ? data?.type === 'state' : data?.type === 'lobby-inputs';
+      const targets = broadcast ? [...lobby.players.values()].map((player) => player.messages) : [mailbox];
+      const deliveries = targets.map((messages) => {
+        const previous = replaceable
+          ? messages.findIndex((item) => item.type === 'data' && item.from === req.peerId && item.data?.type === data.type)
+          : -1;
+        const previousTime = messages[previous]?.data?.hostTime;
+        const stale = req.peerId === 'host' && data?.type === 'state'
+          && Number.isFinite(previousTime) && Number.isFinite(data.hostTime) && data.hostTime <= previousTime;
+        const remaining = previous < 0 ? messages : messages.filter((_item, index) => index !== previous);
+        return { messages, previous, stale, fits: stale || mailboxFits(remaining, message, to === 'host' ? lobby.players.size : 0) };
+      });
+      if (deliveries.some((delivery) => !delivery.fits)) {
         return res.status(429).json({ error: 'Peer mailbox is full.' });
       }
-      mailbox.push(message);
+      for (const { messages, previous, stale } of deliveries) {
+        if (stale) continue;
+        if (previous >= 0) messages.splice(previous, 1);
+        messages.push(message);
+      }
       return res.sendStatus(204);
     }
     if (error !== undefined) {
