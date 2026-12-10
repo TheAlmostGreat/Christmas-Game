@@ -53,6 +53,13 @@ function Penguin({ x, y, color = 'var(--pine)' }: { x: number; y: number; color?
 
 function PosterScene({ gameId }: { gameId: string }): React.ReactNode {
     switch (gameId) {
+        case 'elf-escape':
+            return <>
+                <rect x="25" y="22" width="190" height="170" rx="8" fill="var(--pine)" />
+                <path d="M47 46 H191 V166 H47 Z M47 91 H139 V46 M94 91 V166 M139 123 H191" fill="none" stroke="var(--cream)" strokeWidth="13" />
+                <path d="M170 146 L176 157 L189 159 L179 168 L182 181 L170 175 L158 181 L161 168 L151 159 L164 157 Z" fill="var(--gold)" />
+                <Elf x={66} y={110} color="var(--candy)" /><Elf x={164} y={68} />
+            </>;
         case 'festive-fighters':
             return <>
                 <path d="M12 173 Q120 147 228 173 V207 H12 Z" fill="var(--snow)" />
