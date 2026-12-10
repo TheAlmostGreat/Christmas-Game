@@ -10,7 +10,7 @@ import type { Player } from './types';
 import '../styles/party-arena.css';
 
 export interface ArenaPoint { x: number; z: number }
-export interface ArenaActor extends ArenaPoint { id: string; y?: number; color?: string | undefined; label?: string; jumping?: boolean }
+export interface ArenaActor extends ArenaPoint { id: string; y?: number; color?: string | undefined; label?: string; jumping?: boolean; kind?: 'elf'; facing?: number }
 export interface ArenaProp extends ArenaPoint {
     id: string; kind: 'box' | 'penguin' | 'wall' | 'ramp' | 'pole' | 'face' | 'star';
     y?: number; width?: number; depth?: number; height?: number; color?: string | undefined;
@@ -21,7 +21,7 @@ export interface ArenaPlatform extends ArenaPoint { id: string; radius: number; 
 interface ArenaProps {
     actors: ArenaActor[]; props?: ArenaProp[]; polygons?: ArenaPolygon[]; lines?: ArenaLine[];
     playerId: string; onMove?: ((point: ArenaPoint) => void) | undefined; onSelect?: ((id: string) => void) | undefined; onTap?: (() => void) | undefined;
-    label: string; size?: number; floorRadius?: number; platforms?: ArenaPlatform[]; walking?: boolean; players?: readonly Player[] | undefined;
+    label: string; size?: number; floorRadius?: number; platforms?: ArenaPlatform[]; walking?: boolean; players?: readonly Player[] | undefined; followCamera?: boolean;
 }
 
 const colors = ['#D7263D', '#1F7A4D', '#F2B134', '#8FD3E8'];
@@ -196,7 +196,8 @@ export function PartyArena(input: ArenaProps): React.ReactNode {
                 const me = latest.current.actors.find((actor) => actor.id === latest.current.playerId);
                 if (!me || !latest.current.onMove) return;
                 const directions: Record<string, ArenaPoint> = { ArrowUp: { x: 0, z: -1 }, ArrowDown: { x: 0, z: 1 }, ArrowLeft: { x: -1, z: 0 }, ArrowRight: { x: 1, z: 0 } };
-                const direction = directions[event.key];
+                const aliases: Record<string, string> = { w: 'ArrowUp', a: 'ArrowLeft', s: 'ArrowDown', d: 'ArrowRight' };
+                const direction = directions[event.key] ?? (latest.current.followCamera !== undefined ? directions[aliases[event.key.toLowerCase()] ?? ''] : undefined);
                 if (!direction) return;
                 event.preventDefault();
                 if (latest.current.walking) movementTarget = { x: me.x + direction.x * .5, z: me.z + direction.z * .5 };
@@ -299,26 +300,42 @@ export function PartyArena(input: ArenaProps): React.ReactNode {
                 current.actors.forEach((actor, index) => {
                     let group = actors.get(actor.id);
                     const avatarId = current.players?.find((player) => player.id === actor.id)?.avatarId ?? null;
-                    if (group && group.userData['avatarId'] !== avatarId) {
+                    if (group && (group.userData['avatarId'] !== avatarId || group.userData['kind'] !== actor.kind)) {
                         world.remove(group); actors.delete(actor.id); markers.get(actor.id)?.(); markers.delete(actor.id); group = undefined;
                     }
                     if (!group) {
                         group = new THREE.Group();
                         group.userData['avatarId'] = avatarId;
+                        group.userData['kind'] = actor.kind;
                         addAvatarFigure((color, x, y, z, w, h, d) => { cube(group!, color, x, y, z, w, h, d); }, avatarId, 'person', actor.color ?? colors[index % colors.length]!);
-                        const marker = createAvatarMarker(THREE, avatarId, index + 1);
-                        marker.sprite.position.y = 2.6; marker.sprite.scale.set(.8, .8, 1); group.add(marker.sprite);
-                        markers.set(actor.id, marker.dispose);
+                        if (actor.kind === 'elf') {
+                            cube(group, '#20754e', 0, 1.85, 0, .65, .3, .55);
+                            cube(group, '#4bba83', .14, 2.06, 0, .35, .2, .4);
+                            cube(group, '#ffda75', .32, 2.13, 0, .15, .15, .15);
+                            cube(group, '#ffda75', 0, .52, .23, .18, .16, .06);
+                        } else {
+                            const marker = createAvatarMarker(THREE, avatarId, index + 1);
+                            marker.sprite.position.y = 2.6; marker.sprite.scale.set(.8, .8, 1); group.add(marker.sprite);
+                            markers.set(actor.id, marker.dispose);
+                        }
                         actors.set(actor.id, group); world.add(group); group.position.set(actor.x, actor.y ?? 0, actor.z);
                     }
                     const jump = actor.jumping ? Math.abs(Math.sin(performance.now() / 300)) * 1.1 : 0;
                     const target = new THREE.Vector3(actor.x, (actor.y ?? 0) + jump, actor.z);
                     group.position.lerp(target, .3);
+                    if (actor.facing !== undefined) group.rotation.y = actor.facing;
                     if (actor.id === current.playerId) group.scale.setScalar(1.15);
                 });
-                camera.position.set(0, size * 1.7 + 6, size * 1.4 + 6);
-                camera.position.multiplyScalar(Math.max(1, 1 / camera.aspect));
-                camera.lookAt(0, 0, 0);
+                const followed = current.followCamera ? actors.get(current.playerId) : undefined;
+                if (followed) {
+                    const zoom = Math.max(1, .75 / camera.aspect);
+                    camera.position.set(followed.position.x, 13 * zoom, followed.position.z + 10 * zoom);
+                    camera.lookAt(followed.position.x, 0, followed.position.z);
+                } else {
+                    camera.position.set(0, size * 1.7 + 6, size * 1.4 + 6);
+                    camera.position.multiplyScalar(Math.max(1, 1 / camera.aspect));
+                    camera.lookAt(0, 0, 0);
+                }
                 if (waterGeometry && !reducedMotion && !document.hidden) {
                     const position = waterGeometry.getAttribute('position'), time = performance.now() / 1000;
                     for (let i = 0; i < position.count; i++) {
