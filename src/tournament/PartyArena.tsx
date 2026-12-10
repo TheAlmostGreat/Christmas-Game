@@ -10,7 +10,7 @@ import type { Player } from './types';
 import '../styles/party-arena.css';
 
 export interface ArenaPoint { x: number; z: number }
-export interface ArenaActor extends ArenaPoint { id: string; y?: number; color?: string | undefined; label?: string; jumping?: boolean; ragdoll?: number }
+export interface ArenaActor extends ArenaPoint { id: string; y?: number; color?: string | undefined; label?: string; jumping?: boolean; kind?: 'elf'; facing?: number; ragdoll?: number }
 export interface ArenaProp extends ArenaPoint {
     id: string; kind: 'box' | 'gift' | 'penguin' | 'wall' | 'ramp' | 'pole' | 'face' | 'star';
     y?: number; width?: number; depth?: number; height?: number; color?: string | undefined;
@@ -22,7 +22,7 @@ interface ArenaBurst extends ArenaPoint { id: string; age: number; phrase: strin
 interface ArenaProps {
     actors: ArenaActor[]; props?: ArenaProp[]; polygons?: ArenaPolygon[]; lines?: ArenaLine[];
     playerId: string; onMove?: ((point: ArenaPoint) => void) | undefined; onSelect?: ((id: string) => void) | undefined; onTap?: (() => void) | undefined;
-    label: string; size?: number; floorRadius?: number; platforms?: ArenaPlatform[]; walking?: boolean; players?: readonly Player[] | undefined;
+    label: string; size?: number; floorRadius?: number; platforms?: ArenaPlatform[]; walking?: boolean; players?: readonly Player[] | undefined; followCamera?: boolean;
     firstPerson?: boolean; cameraResetKey?: number; bursts?: ArenaBurst[];
 }
 
@@ -229,7 +229,8 @@ export function PartyArena(input: ArenaProps): React.ReactNode {
                     event.preventDefault(); keys.add(event.key.toLowerCase()); return;
                 }
                 const directions: Record<string, ArenaPoint> = { ArrowUp: { x: 0, z: -1 }, ArrowDown: { x: 0, z: 1 }, ArrowLeft: { x: -1, z: 0 }, ArrowRight: { x: 1, z: 0 } };
-                const direction = directions[event.key];
+                const aliases: Record<string, string> = { w: 'ArrowUp', a: 'ArrowLeft', s: 'ArrowDown', d: 'ArrowRight' };
+                const direction = directions[event.key] ?? (latest.current.followCamera !== undefined ? directions[aliases[event.key.toLowerCase()] ?? ''] : undefined);
                 if (!direction) return;
                 event.preventDefault();
                 if (latest.current.walking) movementTarget = { x: me.x + direction.x * .5, z: me.z + direction.z * .5 };
@@ -360,12 +361,13 @@ export function PartyArena(input: ArenaProps): React.ReactNode {
                 current.actors.forEach((actor, index) => {
                     let group = actors.get(actor.id);
                     const avatarId = current.players?.find((player) => player.id === actor.id)?.avatarId ?? null;
-                    if (group && group.userData['avatarId'] !== avatarId) {
+                    if (group && (group.userData['avatarId'] !== avatarId || group.userData['kind'] !== actor.kind)) {
                         world.remove(group); actors.delete(actor.id); markers.get(actor.id)?.(); markers.delete(actor.id); group = undefined;
                     }
                     if (!group) {
                         group = new THREE.Group();
                         group.userData['avatarId'] = avatarId;
+                        group.userData['kind'] = actor.kind;
                         const joints = new Map<string, import('three').Group>();
                         addAvatarFigure((color, x, y, z, w, h, d) => {
                             const limb = Math.abs(x) > .3 && y < 1.15 ? 'arm' : y < .4 ? 'leg' : 'body';
@@ -379,9 +381,16 @@ export function PartyArena(input: ArenaProps): React.ReactNode {
                             }
                             cube(joint, color, x - joint.position.x, y - joint.position.y, z, w, h, d);
                         }, avatarId, 'person', actor.color ?? colors[index % colors.length]!);
-                        const marker = createAvatarMarker(THREE, avatarId, index + 1);
-                        marker.sprite.position.y = 2.6; marker.sprite.scale.set(.8, .8, 1); group.add(marker.sprite);
-                        markers.set(actor.id, marker.dispose);
+                        if (actor.kind === 'elf') {
+                            cube(group, '#20754e', 0, 1.85, 0, .65, .3, .55);
+                            cube(group, '#4bba83', .14, 2.06, 0, .35, .2, .4);
+                            cube(group, '#ffda75', .32, 2.13, 0, .15, .15, .15);
+                            cube(group, '#ffda75', 0, .52, .23, .18, .16, .06);
+                        } else {
+                            const marker = createAvatarMarker(THREE, avatarId, index + 1);
+                            marker.sprite.position.y = 2.6; marker.sprite.scale.set(.8, .8, 1); group.add(marker.sprite);
+                            markers.set(actor.id, marker.dispose);
+                        }
                         actors.set(actor.id, group); world.add(group); group.position.set(actor.x, actor.y ?? 0, actor.z);
                     }
                     const jump = actor.jumping ? Math.abs(Math.sin(performance.now() / 300)) * 1.1 : 0;
@@ -409,6 +418,7 @@ export function PartyArena(input: ArenaProps): React.ReactNode {
                     } else {
                         group.position.lerp(target, .3);
                         if (current.firstPerson) group.rotation.y = Math.atan2(-actor.x, -actor.z);
+                        else if (actor.facing !== undefined) group.rotation.y = actor.facing;
                         group.children.forEach((child) => { if (child.userData['limb']) child.rotation.set(0, 0, 0); });
                     }
                     group.visible = !current.firstPerson || actor.id !== current.playerId;
@@ -452,6 +462,11 @@ export function PartyArena(input: ArenaProps): React.ReactNode {
                     const yaw = viewYaw.current;
                     camera.lookAt(camera.position.x + Math.sin(yaw) * Math.cos(pitch), camera.position.y + Math.sin(pitch), camera.position.z - Math.cos(yaw) * Math.cos(pitch));
                     if (self.ragdoll !== undefined && !reducedMotion) camera.rotateZ(Math.sin(Math.min(self.ragdoll, 2) * 12) * Math.max(0, 1 - self.ragdoll / 2) * .6);
+                } else if (current.followCamera && actors.has(current.playerId)) {
+                    const followed = actors.get(current.playerId)!;
+                    const zoom = Math.max(1, .75 / camera.aspect);
+                    camera.position.set(followed.position.x, 13 * zoom, followed.position.z + 10 * zoom);
+                    camera.lookAt(followed.position.x, 0, followed.position.z);
                 } else {
                     camera.position.set(0, size * 1.7 + 6, size * 1.4 + 6);
                     camera.position.multiplyScalar(Math.max(1, 1 / camera.aspect));
