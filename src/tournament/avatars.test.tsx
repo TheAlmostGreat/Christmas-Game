@@ -1,7 +1,9 @@
 import { renderToStaticMarkup } from 'react-dom/server';
+import { existsSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { avatars, isAvatarId } from './avatars';
-import { AvatarPortrait } from './AvatarPortrait';
+import { AvatarPortrait, avatarPortraitSource } from './AvatarPortrait';
 import { addAvatarFigure, type FigureBlock } from './avatarFigure';
 import { PartyArena } from './PartyArena';
 
@@ -44,5 +46,15 @@ describe('character artwork', () => {
         vi.stubEnv('BASE_URL', '/Christmas-Game/');
         const html = renderToStaticMarkup(<AvatarPortrait avatarId="harry" />);
         expect(html).toContain('/Christmas-Game/avatars/harry.png');
+    });
+
+    it('uses an available portrait image for every character', () => {
+        vi.stubEnv('BASE_URL', '/Christmas-Game/');
+        for (const { id, name } of avatars) {
+            const source = avatarPortraitSource(id);
+            expect(source).toBe(`/Christmas-Game/avatars/${id}.png`);
+            expect(existsSync(resolve('public/avatars', `${id}.png`))).toBe(true);
+            expect(renderToStaticMarkup(<AvatarPortrait avatarId={id} />)).toContain(`alt="${name}"`);
+        }
     });
 });
