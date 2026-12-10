@@ -128,7 +128,23 @@ export function createApp({ allowedOrigins = [], now = Date.now } = {}) {
   });
 
   app.post('/api/lobbies/:code/messages', getLobby, authenticate, (req, res) => {
-    const { to, description, error } = req.body ?? {};
+    const { to, description, error, data } = req.body ?? {};
+    if (Object.hasOwn(req.body ?? {}, 'data')) {
+      if (typeof to !== 'string' || Object.keys(req.body).some((key) => key !== 'to' && key !== 'data')
+        || Buffer.byteLength(JSON.stringify(data)) > 100000) {
+        return res.status(400).json({ error: 'Invalid relay message.' });
+      }
+      const lobby = req.lobby;
+      const validDirection = req.peerId === 'host' ? to !== 'host' : to === 'host';
+      const mailbox = to === 'host' ? lobby.hostMessages : lobby.players.get(to)?.messages;
+      if (!validDirection || !mailbox) return res.status(404).json({ error: 'Peer not found.' });
+      const message = { type: 'data', from: req.peerId, data };
+      if (!mailboxFits(mailbox, message, to === 'host' ? lobby.players.size : 0)) {
+        return res.status(429).json({ error: 'Peer mailbox is full.' });
+      }
+      mailbox.push(message);
+      return res.sendStatus(204);
+    }
     if (error !== undefined) {
       if (typeof to !== 'string' || typeof error !== 'string' || !error.trim()
         || error.length > MAX_ERROR_LENGTH || Object.keys(req.body).some((key) => key !== 'to' && key !== 'error')) {
