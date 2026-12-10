@@ -1,5 +1,5 @@
 import { renderToStaticMarkup } from 'react-dom/server';
-import { AvatarPortrait } from './AvatarPortrait';
+import { AvatarPortrait, avatarPortraitSource } from './AvatarPortrait';
 import type { AvatarId } from './avatars';
 
 /** Create a camera-facing portrait from public avatar data only. */
@@ -28,9 +28,14 @@ export function createAvatarMarker(THREE: typeof import('three'), avatarId: Avat
         paint.drawImage(image, 0, 0, 128, 128);
         texture.needsUpdate = true;
     };
-    const svg = renderToStaticMarkup(<AvatarPortrait avatarId={avatarId} />)
-        .replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120" ');
-    image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+    const portraitSource = avatarId ? avatarPortraitSource(avatarId) : undefined;
+    if (portraitSource) {
+        image.src = portraitSource;
+    } else {
+        const svg = renderToStaticMarkup(<AvatarPortrait avatarId={avatarId} />)
+            .replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120" ');
+        image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+    }
     return {
         sprite,
         dispose: () => {
