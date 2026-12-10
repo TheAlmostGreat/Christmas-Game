@@ -1,4 +1,5 @@
 .flash-game { max-width: 430px; margin: auto; font-size: 1rem; }
+.flash-game.present-pop { max-width: 960px; }
 .flash-game p { margin: .6rem 0; overflow-wrap: anywhere; }
 .flash-board { display: block; width: min(100%, 300px); margin: .5rem auto; }
 .flash-directions { display: grid; grid-template-columns: repeat(3, 48px); gap: 8px; justify-content: center; margin: .75rem 0; }

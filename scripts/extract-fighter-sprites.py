@@ -1,0 +1,144 @@
+"""Rebuild selected-character atlases from supplied artwork (requires Pillow)."""
+
+from collections import deque
+from pathlib import Path
+
+from PIL import Image
+
+ROOT = Path(__file__).resolve().parents[1]
+SHEETS = {name: Image.open(ROOT / f"public/sprites/{name}.png").convert("RGBA")
+          for name in ("allsprites", "chrissprites")}
+ROWS = [(51, 129), (132, 208), (211, 287), (290, 365), (368, 446),
+        (449, 520), (523, 597), (600, 673), (676, 748), (751, 825),
+        (828, 904), (907, 1002)]
+CATEGORIES = [(178, 302), (440, 619), (622, 746), (748, 899),
+              (901, 1123), (1125, 1223), (1225, 1377), (1379, 1532)]
+ATLAS = Image.new("RGBA", (160 * 19, 100 * 12))
+LOBBY = Image.new("RGBA", (48 * 5, 80 * 12))
+
+
+def cutout(image):
+    """Flood smooth paper gradients without crossing the supplied dark outlines."""
+    pixels = image.load()
+    width, height = image.size
+    colors = list(image.get_flattened_data())
+    queue = deque([(x, y) for x in range(width) for y in (0, height - 1)]
+                  + [(x, y) for y in range(height) for x in (0, width - 1)])
+    queue.extend((x, y) for x in (5, 10, width - 11, width - 6) for y in (5, 10, height - 11, height - 6))
+    seen = set()
+    while queue:
+        x, y = queue.popleft()
+        if (x, y) in seen or not (0 <= x < width and 0 <= y < height):
+            continue
+        seen.add((x, y))
+        red, green, blue, _ = pixels[x, y]
+        if not (red > 75 and green > 65 and blue > 45 and 0 <= red - green < 65
+                and 0 <= green - blue < 65 and red - blue < 110):
+            continue
+        pixels[x, y] = (0, 0, 0, 0)
+        for nx, ny in ((x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)):
+            if 0 <= nx < width and 0 <= ny < height:
+                neighbor = colors[ny * width + nx]
+                if max(abs(a - b) for a, b in zip((red, green, blue), neighbor[:3])) < 32:
+                    queue.append((nx, ny))
+    return image
+
+
+def silhouettes(image):
+    pixels = image.load()
+    remaining = {(x, y) for y in range(image.height) for x in range(image.width)
+                 if pixels[x, y][3]}
+    boxes = []
+    while remaining:
+        seed = remaining.pop()
+        queue, points = [seed], [seed]
+        while queue:
+            x, y = queue.pop()
+            for point in ((x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)):
+                if point in remaining:
+                    remaining.remove(point)
+                    queue.append(point)
+                    points.append(point)
+        xs, ys = [p[0] for p in points], [p[1] for p in points]
+        if len(points) > 400 and max(xs) - min(xs) > 8:
+            boxes.append((min(xs), min(ys), max(xs) + 1, max(ys) + 1))
+    return sorted(boxes)
+
+
+def frames(image, count):
+    """Split touching hands/shadows at the source's animation-cell boundaries."""
+    width = image.width / count
+    edges = [round(frame * width) for frame in range(count + 1)]
+    result = []
+    for left, right in zip(edges, edges[1:]):
+        cell = image.crop((left, 0, right, image.height))
+        boxes = silhouettes(cell)
+        if not boxes:
+            raise ValueError(f"No character in frame {left}-{right}")
+        box = max(boxes, key=lambda item: (item[2] - item[0]) * (item[3] - item[1]))
+        result.append(cell.crop(box))
+    return result
+
+
+def place(image, column, row, scale, center=None, max_height=96):
+    bounds = image.getbbox()
+    if not bounds:
+        raise ValueError(f"Empty sprite at row {row}, column {column}")
+    if center is None:
+        center = (bounds[0] + bounds[2]) / 2
+    scale = min(scale, max_height / (bounds[3] - bounds[1]))
+    cropped = image.crop(bounds)
+    cropped = cropped.resize((round(cropped.width * scale), round(cropped.height * scale)),
+                             Image.Resampling.LANCZOS)
+    cell = Image.new("RGBA", (160, 100))
+    cell.alpha_composite(cropped, (round(48 + (bounds[0] - center) * scale), 100 - cropped.height))
+    ATLAS.alpha_composite(cell, (column * 160, row * 100))
+    if column < 5:
+        LOBBY.alpha_composite(cell.crop((24, 20, 72, 100)), (column * 48, row * 80))
+
+
+for row, (top, bottom) in enumerate(ROWS):
+    # Only Chris uses the alternate sheet, whose frame grid differs slightly.
+    chris = row == 4
+    source = SHEETS["chrissprites" if chris else "allsprites"]
+    if chris:
+        top, bottom = 363, 440
+        categories = [(176, 304), (440, 616), (618, 744), (747, 896),
+                      (898, 1126), (1129, 1226), (1229, 1384), (1388, 1530)]
+    else:
+        categories = CATEGORIES
+    images = [cutout(source.crop((left, top, right, bottom))) for left, right in categories]
+    idle = frames(images[0], 3)[0]
+    scale = 80 / idle.height
+    place(idle, 0, row, scale, max_height=80)
+    running = frames(images[1], 5)
+    for frame in range(3):
+        place(running[frame], 1 + frame, row, scale, max_height=80)
+    place(frames(images[2], 3)[1], 4, row, scale, max_height=80)
+    for start, category, count in [(5, 3, 3), (11, 5, 2)]:
+        poses = frames(images[category], count)
+        for frame in range(count):
+            place(poses[frame], start + frame, row, scale)
+    for frame, (left, right) in enumerate([(0, 46), (46, 88), (85, images[6].width)]):
+        image = images[6].crop((left, 0, right, images[6].height))
+        place(image, 13 + frame, row, scale)
+    victory = images[7].crop((0, 0, 46, images[7].height))
+    for frame in range(3):
+        place(victory, 16 + frame, row, scale)
+    if chris:
+        specials = [(907, 961, 930), (961, 1025, 990), (1025, 1122, 1048)]
+        for frame, (left, right, center) in enumerate(specials):
+            place(images[4].crop((left - 898, 0, right - 898, bottom - top)),
+                  8 + frame, row, scale, center - left)
+    else:
+        # Hold a complete signature pose rather than swapping the body for a prop.
+        boxes = silhouettes(images[4])
+        for frame in range(3):
+            box = boxes[0]
+            pose = images[4].crop(box)
+            place(pose, 8 + frame, row, scale)
+
+ATLAS.quantize(colors=256, method=Image.Quantize.FASTOCTREE).save(
+    ROOT / "public/sprites/fighter-characters.png", optimize=True)
+LOBBY.quantize(colors=256, method=Image.Quantize.FASTOCTREE).save(
+    ROOT / "public/sprites/lobby-characters.png", optimize=True)
