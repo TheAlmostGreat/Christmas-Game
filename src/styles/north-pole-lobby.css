@@ -8,13 +8,13 @@
 .north-pole-heading h2 { margin: .4rem 0; }
 .north-pole-heading p { margin: .4rem 0; }
 .north-pole-viewport { position: relative; overflow: hidden; height: 330px; border: 3px solid #20384c; border-radius: 12px; background: #8ed3e0; }
-.north-pole-world { position: absolute; inset: 0 auto 0 0; height: 100%; background-repeat: repeat-x; background-position: left bottom; background-size: 800px 330px; }
+.north-pole-world { position: absolute; inset: 0 auto 0 0; height: 100%; background-repeat: repeat-x; background-position: left bottom; background-size: 800px 330px; will-change: transform; }
 .north-pole-world::before, .north-pole-world::after { content: ''; position: absolute; top: 0; width: 100vw; height: 100%; background-image: inherit; background-repeat: repeat-x; background-size: 800px 330px; pointer-events: none; }
 .north-pole-world::before { right: 100%; background-position: right bottom; }
 .north-pole-world::after { left: 100%; background-position: -400px bottom; }
 .north-pole-sign { position: absolute; top: 20px; left: 1030px; width: 340px; padding: .5rem; border: 3px solid #5c261f; border-radius: 10px; text-align: center; color: #fff7da; background: #b53131; font-weight: 600; letter-spacing: .06em; box-shadow: 0 4px #722c2c; }
 .north-pole-sign span { color: #ffe083; }
-.north-pole-character { position: absolute; width: 80px; height: 100px; transform: translateX(-50%); transition: left .18s linear, bottom .18s linear; z-index: 2; text-align: center; pointer-events: none; }
+.north-pole-character { position: absolute; left: 0; bottom: 56px; width: 80px; height: 100px; margin-left: -40px; will-change: transform; z-index: 2; text-align: center; pointer-events: none; }
 .north-pole-character > span { display: block; position: absolute; bottom: 103px; left: 50%; transform: translateX(-50%); padding: .15rem .4rem; border-radius: .4rem; white-space: nowrap; color: white; background: #20384cdd; font-size: .75rem; }
 .north-pole-character.is-you span { background: #9c1d2b; }
 .lobby-sprite { width: 60px; height: 100px; margin: 0 auto; background-repeat: no-repeat; background-size: 300px 1200px; background-position-x: 0; image-rendering: pixelated; }

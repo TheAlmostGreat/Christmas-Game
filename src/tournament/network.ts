@@ -33,7 +33,7 @@ async function request<T>(path: string, options: RequestInit = {}, token?: strin
 
 export class LobbyConnection {
     private peers = new Set<string>();
-    private pending = new Map<string, string[]>();
+    private pending = new Map<string, { body: string; replaceable: boolean }[]>();
     private sending = new Set<string>();
     private stopped = false;
     private timer: number | undefined;
@@ -120,10 +120,10 @@ export class LobbyConnection {
     private flush(id: string): void {
         if (this.stopped || this.sending.has(id)) return;
         const queue = this.pending.get(id);
-        const body = queue?.shift();
-        if (!body) return;
+        const message = queue?.shift();
+        if (!message) return;
         this.sending.add(id);
-        void request(this.messagesPath, { method: 'POST', body }, this.token)
+        void request(this.messagesPath, { method: 'POST', body: message.body }, this.token)
             .then(() => {
                 this.sending.delete(id);
                 this.flush(id);
@@ -137,18 +137,28 @@ export class LobbyConnection {
 
     send(peerId: string, data: unknown): void {
         if (!this.peers.has(peerId)) throw new Error('The player is not connected.');
+        this.enqueue(peerId, data);
+    }
+
+    private enqueue(peerId: string, data: unknown): void {
         const body = JSON.stringify({ to: peerId, data });
         if (!body || body.length > 100000) throw new Error('Invalid peer message.');
         const queue = this.pending.get(peerId) ?? [];
-        if (this.role === 'host') queue.splice(0, queue.length);
+        const replaceable = this.role === 'host'
+            || (typeof data === 'object' && data !== null && 'type' in data && data.type === 'lobby-inputs');
+        if (replaceable) {
+            for (let index = queue.length - 1; index >= 0; index--) if (queue[index]!.replaceable) queue.splice(index, 1);
+        }
         if (queue.length >= 100) throw new Error('The connection is busy. Try again.');
-        queue.push(body);
+        queue.push({ body, replaceable });
         this.pending.set(peerId, queue);
         this.flush(peerId);
     }
 
     broadcast(data: unknown): void {
-        for (const id of this.peers) this.send(id, data);
+        if (this.role === 'host') {
+            if (this.peers.size) this.enqueue('*', data);
+        } else for (const id of this.peers) this.send(id, data);
     }
 
     broadcastToPeers(dataForPeer: (peerId: string) => unknown): void {

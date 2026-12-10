@@ -17,9 +17,10 @@ const spriteRows: Record<AvatarId, number> = {
     taylor: 11,
 };
 
-export function LobbyCharacter({ avatarId, position }: { avatarId: AvatarId | null; position: LobbyPosition }): React.ReactNode {
-    if (!avatarId) return <div className="lobby-character-placeholder" aria-hidden="true"><AvatarPortrait avatarId={null} /></div>;
+export function LobbyCharacter({ avatarId, position, ref }: { avatarId: AvatarId | null; position: LobbyPosition; ref?: Ref<HTMLDivElement> }): React.ReactNode {
+    if (!avatarId) return <div ref={ref} className="lobby-character-placeholder" aria-hidden="true"><AvatarPortrait avatarId={null} /></div>;
     const pose = position.grounded === false ? 'jumping' : position.moving ? 'running' : 'standing';
-    return <div className={`lobby-sprite ${pose} ${position.facing === -1 ? 'facing-left' : 'facing-right'}`} aria-hidden="true"
+    return <div ref={ref} className={`lobby-sprite ${pose} ${position.facing === -1 ? 'facing-left' : 'facing-right'}`} aria-hidden="true"
         style={{ backgroundImage: `url("${import.meta.env.BASE_URL}sprites/lobby-characters.png")`, backgroundPositionY: -spriteRows[avatarId] * 100 }} />;
 }
+import type { Ref } from 'react';

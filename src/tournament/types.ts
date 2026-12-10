@@ -25,6 +25,7 @@ export interface Tournament {
     gameId: string;
     round: Round | null;
     lobbyPositions?: Record<string, LobbyPosition>;
+    lobbyTime?: number;
     results?: { placements: Placements; endsAt: number };
 }
 

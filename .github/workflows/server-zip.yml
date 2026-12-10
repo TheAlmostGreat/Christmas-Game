@@ -1,11 +1,6 @@
 name: Build lobby server ZIP
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - server/**
-      - .github/workflows/server-zip.yml
   workflow_dispatch:
 
 permissions:
@@ -31,7 +26,9 @@ jobs:
       - name: Test server
         run: npm test
       - name: Create deployment ZIP
-        run: zip -q -r "$RUNNER_TEMP/christmas-game-lobby-server.zip" package.json package-lock.json src/ node_modules/
+        run: |
+          npm pkg set deploymentRevision="$GITHUB_SHA"
+          zip -q -r "$RUNNER_TEMP/christmas-game-lobby-server.zip" package.json package-lock.json src/ node_modules/
       - name: Upload deployment ZIP
         uses: actions/upload-artifact@v7
         with:

@@ -1,6 +1,7 @@
 {
   "name": "christmas-game-lobby-server",
   "version": "1.0.0",
+  "deploymentRevision": "development",
   "private": true,
   "type": "module",
   "engines": { "node": ">=20" },
