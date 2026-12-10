@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
+import { AvatarPortrait } from './AvatarPortrait';
+import { avatarName } from './avatars';
 import { LobbyCharacter } from './LobbyCharacter';
 import { LOBBY_WIDTH, podiumX, type LobbyInput, type LobbyPosition } from './lobbyPhysics';
 import type { Player } from './types';
@@ -50,19 +52,26 @@ export default function NorthPoleLobby({ players, positions, playerId, send }: {
     const focus = playerId ? positions[playerId]?.x ?? podiumX(Math.max(0, connected.findIndex((player) => player.id === playerId)))
         : positions[connected[0]?.id ?? '']?.x ?? podiumX(0);
     const offset = focus - width / 2;
-    return <section className="north-pole card" aria-label="North Pole waiting room">
-        <div className="north-pole-heading"><div><span className="badge green">THE NORTH POLE</span><h2>Waiting room</h2></div><p>{playerId ? 'Move with ← → or A / D. Jump with ↑, W or Space!' : 'Watch the players gather for the next game.'}</p></div>
-        <div className="north-pole-viewport" ref={viewport}>
-            <div className="north-pole-world" style={{ width: LOBBY_WIDTH, transform: `translateX(${-offset}px)`,
-                backgroundImage: `url("${import.meta.env.BASE_URL}north-pole-lobby.svg")` }}>
-                <div className="north-pole-sign">NORTH POLE <span>✦</span> GAME NIGHT</div>
-                {connected.map((player, index) => <div key={`podium-${player.id}`} className="north-pole-podium" style={{ left: podiumX(index) }}><strong>{player.name}</strong><span>{player.score} pts</span></div>)}
-                {connected.map((player, index) => {
-                    const position = positions[player.id] ?? { x: podiumX(index), y: 0 };
-                    return <div key={player.id} className={`north-pole-character${player.id === playerId ? ' is-you' : ''}`} style={{ left: position.x, bottom: 56 + position.y }}><LobbyCharacter avatarId={player.avatarId} position={position} /><span>{player.name}{player.id === playerId ? ' (you)' : ''}</span></div>;
-                })}
+    const localPlayer = players.find((player) => player.id === playerId);
+    return <>
+        {localPlayer && <section className="north-pole-player card" aria-label="Your selected character">
+            <AvatarPortrait avatarId={localPlayer.avatarId} className="north-pole-portrait" />
+            <div><span className="eyebrow">YOUR CHARACTER</span><h2>{avatarName(localPlayer.avatarId)}</h2><p>{localPlayer.name}</p></div>
+        </section>}
+        <section className="north-pole card" aria-label="North Pole waiting room">
+            <div className="north-pole-heading"><div><span className="badge green">THE NORTH POLE</span><h2>Waiting room</h2></div><p>{playerId ? 'Move with ← → or A / D. Jump with ↑, W or Space!' : 'Watch the players gather for the next game.'}</p></div>
+            <div className="north-pole-viewport" ref={viewport}>
+                <div className="north-pole-world" style={{ width: LOBBY_WIDTH, transform: `translateX(${-offset}px)`,
+                    backgroundImage: `url("${import.meta.env.BASE_URL}north-pole-lobby.svg")` }}>
+                    <div className="north-pole-sign">NORTH POLE <span>✦</span> GAME NIGHT</div>
+                    {connected.map((player, index) => <div key={`podium-${player.id}`} className="north-pole-podium" style={{ left: podiumX(index) }}><strong>{player.name}</strong><span>{player.score} pts</span></div>)}
+                    {connected.map((player, index) => {
+                        const position = positions[player.id] ?? { x: podiumX(index), y: 0 };
+                        return <div key={player.id} className={`north-pole-character${player.id === playerId ? ' is-you' : ''}`} style={{ left: position.x, bottom: 56 + position.y }}><LobbyCharacter avatarId={player.avatarId} position={position} /><span>{player.name}{player.id === playerId ? ' (you)' : ''}</span></div>;
+                    })}
+                </div>
             </div>
-        </div>
-        {playerId && <div className="north-pole-controls" aria-label="Movement controls">{(['left', 'jump', 'right'] as const).map((key) => <button key={key} type="button" className="secondary" aria-label={key === 'jump' ? 'Jump' : `Move ${key}`} onPointerDown={(event) => { event.preventDefault(); event.currentTarget.setPointerCapture(event.pointerId); button(key, true); }} onPointerUp={() => { button(key, false); }} onPointerCancel={() => { button(key, false); }} onLostPointerCapture={() => { button(key, false); }}>{key === 'left' ? '◀' : key === 'right' ? '▶' : 'JUMP'}</button>)}</div>}
-    </section>;
+            {playerId && <div className="north-pole-controls" aria-label="Movement controls">{(['left', 'jump', 'right'] as const).map((key) => <button key={key} type="button" className="secondary" aria-label={key === 'jump' ? 'Jump' : `Move ${key}`} onPointerDown={(event) => { event.preventDefault(); event.currentTarget.setPointerCapture(event.pointerId); button(key, true); }} onPointerUp={() => { button(key, false); }} onPointerCancel={() => { button(key, false); }} onLostPointerCapture={() => { button(key, false); }}>{key === 'left' ? '◀' : key === 'right' ? '▶' : 'JUMP'}</button>)}</div>}
+        </section>
+    </>;
 }
