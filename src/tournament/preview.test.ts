@@ -1,7 +1,10 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { games } from './games';
-import { playPreview, PREVIEW_PLAYER_ID, startPreview } from './preview';
+import { playPreview, PREVIEW_PLAYER_ID, startPreview, tickPreview } from './preview';
 import type { SliceState } from './gingerbreadSlice';
+import { CUT_RESULTS_MS } from './gingerbreadSlice';
+
+afterEach(() => { vi.useRealTimers(); });
 
 describe('local game preview', () => {
     it('starts every previewable game for a local player', () => {
@@ -18,11 +21,15 @@ describe('local game preview', () => {
     });
 
     it('applies game actions and keeps scores separate between restarts', () => {
+        vi.useFakeTimers();
         const preview = startPreview('gingerbread-slice');
         let result = preview;
         for (let i = 0; i < 3; i++) {
-            const team = (result.round!.data as SliceState).teams.find((item) => item.players.includes(PREVIEW_PLAYER_ID))!;
-            result = playPreview(result, { stage: team.stage, type: 'lock' });
+            result = playPreview(result, { stage: (result.round!.data as SliceState).stage, type: 'lock' });
+            if (i < 2) {
+                vi.advanceTimersByTime(CUT_RESULTS_MS);
+                result = tickPreview(result, Date.now());
+            }
         }
         expect(result).not.toBe(preview);
         expect(result.score).toBe(6);

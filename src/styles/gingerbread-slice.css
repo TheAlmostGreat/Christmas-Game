@@ -1,2 +1,10 @@
 .slice-game { max-width: 600px; margin: auto; overflow-wrap: anywhere; }
 .slice-game > button { min-height: 48px; margin-top: 8px; }
+.slice-scene { position: relative; }
+.slice-leaderboard { position: absolute; inset: 12px; overflow: auto; padding: 1rem; border: 3px solid #6b3e26; border-radius: 12px; color: #281c18; background: #fff4e0b8; animation: slice-results-in .45s ease-out; }
+.slice-leaderboard h3, .slice-leaderboard p { margin: 0 0 .4rem; }
+.slice-leaderboard ol { margin: 0; padding-left: 1.7rem; }
+.slice-leaderboard li { padding: .2rem; }
+.slice-leaderboard li span { display: inline-block; min-width: 55%; }
+@keyframes slice-results-in { from { opacity: 0; transform: translateY(20px); } to { opacity: 1; transform: translateY(0); } }
+@media (prefers-reduced-motion: reduce) { .slice-leaderboard { animation: none; } }
