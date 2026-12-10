@@ -68,7 +68,7 @@ function SliceView({ round, playerId, players, send }: PlayerGameProps): React.R
     return <section className="slice-game">
         <p><strong>{names[Math.min(team.stage, 2)]} · Cut {Math.min(team.stage + 1, 3)}/3 · Difference {team.error.toFixed(2)}</strong></p>
         <p>Walk your character around the shape to drag your end of the cutting line. Coordinate with your partner, then both lock the line. The most even three cuts win.</p>
-        <PartyArena playerId={playerId} actors={actors} size={12} label="Two 3D cutting tables with partner-held cutting lines"
+        <PartyArena players={players} playerId={playerId} actors={actors} size={12} label="Two 3D cutting tables with partner-held cutting lines"
             polygons={data.teams.map((item, i) => ({ id: `shape-${i}`, points: sliceShapes[Math.min(item.stage, 2)]!.map((p) => ({ x: p.x + (i === 0 ? -6 : 6), z: p.z })), color: i === 0 ? '#6B3E26' : '#D7263D', height: .7 }))}
             lines={data.teams.map((item, i) => ({ id: `cut-${i}`, from: { x: item.ends[0].x + (i === 0 ? -6 : 6), z: item.ends[0].z }, to: { x: item.ends[1].x + (i === 0 ? -6 : 6), z: item.ends[1].z }, y: .95 }))}
             {...(active ? { onMove: (p: ArenaPoint) => { send({ stage: team.stage, type: 'move', slot, x: p.x - (index === 0 ? -6 : 6), z: p.z }); } } : {})} />

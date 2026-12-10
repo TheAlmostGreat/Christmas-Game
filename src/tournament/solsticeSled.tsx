@@ -123,7 +123,7 @@ export function sledArenaPositions(data: SledState, playerId: string, lane: Lane
     });
 }
 
-function SledControls({ data, me, playerId, send }: { data: SledState; me: Racer; playerId: string; send: (action: unknown) => void }): React.ReactNode {
+function SledControls({ data, me, playerId, players, send }: { data: SledState; me: Racer; playerId: string; players: PlayerGameProps['players']; send: (action: unknown) => void }): React.ReactNode {
     const [lane, setLane] = useState<Lane>(me.lane);
     const [stunt, setStunt] = useState(false);
     const locked = Object.hasOwn(data.moves, playerId), canPlay = !data.finished && me.finish === null && !locked;
@@ -138,7 +138,7 @@ function SledControls({ data, me, playerId, send }: { data: SledState; me: Racer
         { id: 'finish-right', kind: 'pole', x: 5, z: -6, height: 2, color: '#d52e42' }
     ];
     return <>
-        <PartyArena label="Solstice Sled course: move left or right to choose your lane."
+        <PartyArena players={players} label="Solstice Sled course: move left or right to choose your lane."
             size={8} playerId={playerId} actors={racers} props={props}
             lines={[-1.5, 1.5].map((x) => ({ id: `divider-${x}`, from: { x, z: -6 }, to: { x, z: 6 }, y: .05, color: '#ffffff' }))}
             onMove={canPlay ? (point) => {
@@ -174,7 +174,7 @@ function SledView({ round, playerId, players, send, hostClockOffset = 0 }: Playe
         <p><strong>{data.finished ? 'Race complete' : `Leg ${data.turn + 1} · ${Math.max(0, Math.ceil((data.deadline + hostClockOffset - now) / 1000))}s`}</strong></p>
         <div className="sled-layout"><div>
             <p>You are sled {data.order.indexOf(playerId) + 1}, at {me.distance}/{SLED_FINISH}, {laneName[me.lane]} lane. {me.note}.</p>
-            <SledControls key={data.turn} data={data} me={me} playerId={playerId} send={send} />
+            <SledControls key={data.turn} players={players} data={data} me={me} playerId={playerId} send={send} />
             {me.finish !== null && !data.finished && <p role="status">You crossed the finish! Waiting for the other sleds.</p>}
         </div></div>
         <p>Sleds are spaced apart when crowded; see standings for exact distances.</p>

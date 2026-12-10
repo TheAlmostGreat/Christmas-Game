@@ -52,7 +52,7 @@ legend { font-weight: 600; }
 .avatar-gallery { display: grid; grid-template-columns: repeat(auto-fit, minmax(78px, 1fr)); gap: .5rem; }
 .avatar-gallery .avatar-choice { display: flex; flex-direction: column; align-items: center; gap: .25rem; margin: 0; padding: .5rem .25rem; border: 2px solid var(--ink); border-radius: 12px; background: var(--snow); text-align: center; font-size: .875rem; cursor: pointer; }
 .avatar-choice:has(input:checked) { background: var(--ice); box-shadow: inset 0 0 0 2px var(--pine); }
-.avatar-placeholder { display: grid; place-items: center; width: 3rem; height: 3rem; border: 2px solid var(--ink); border-radius: 50%; background: var(--gold); color: var(--ink); font-size: 1.25rem; font-weight: 600; }
+.avatar-selection-portrait { display: block; width: 3.5rem; height: 3.5rem; border: 2px solid var(--ink); border-radius: 12px; }
 .hint { color: #493849; font-size: .875rem; }
 .lobby-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 1rem; margin-bottom: 1rem; }
 .lobby-bar p { margin-bottom: 0; }

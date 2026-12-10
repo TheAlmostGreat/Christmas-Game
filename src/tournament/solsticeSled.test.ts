@@ -18,7 +18,7 @@ describe('Solstice Sled', () => {
             [id, { ...data.racers[id]!, lane: 1, distance: 0 }])) } };
         const markup = renderToStaticMarkup(createElement(solsticeSled.PlayerView, { round, playerId: ids[0]!, send: vi.fn() }));
         expect(markup).toContain('Solstice Sled course');
-        expect(markup).not.toContain('<svg');
+        expect(markup).toMatch(/<div class="party-arena"[^>]*role="application"[^>]*><\/div>/);
         for (let i = 1; i <= 12; i++) expect(markup).toContain(`Sled ${i}`);
         const positions = sledArenaPositions(sledState(round), ids[0]!, 1, true);
         for (const [i, position] of positions.entries()) for (const other of positions.slice(i + 1)) {

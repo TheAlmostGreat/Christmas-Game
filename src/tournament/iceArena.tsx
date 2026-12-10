@@ -3,6 +3,10 @@ import { ARROW_MS, iceState, SLIDE_MS, type IceState, type Vector } from './iceB
 import { aimToWorld, edgeProximity, limitAim, pullToAim, skyAt, wingFlapsPerSecond, wrapAngle } from './iceMath';
 import type { PlayerGameProps } from './types';
 import { paintEnvironmentTexture } from './arenaTextures';
+import { AvatarPortrait } from './AvatarPortrait';
+import { avatarLooks } from './avatarLooks';
+import { addAvatarFigure } from './avatarFigure';
+import { createAvatarMarker } from './avatarMarker';
 import '../styles/ice-arena.css';
 
 const COLORS = ['#D7263D', '#1F7A4D', '#F2B134', '#8FD3E8'];
@@ -23,6 +27,8 @@ function slideProgress(data: IceState, now: number): { arrows: boolean; progress
 export function IceArena({ round, playerId, players, send, hostClockOffset = 0 }: PlayerGameProps): React.ReactNode {
     const data = iceState(round);
     const latest = useRef<IceState>(data);
+    const roster = useRef(players);
+    const avatarKey = data.order.map((id) => players?.find((player) => player.id === id)?.avatarId ?? '').join('|');
     const clockOffset = useRef(hostClockOffset);
     const mount = useRef<HTMLDivElement>(null);
     const sling = useRef<HTMLSpanElement>(null);
@@ -39,6 +45,7 @@ export function IceArena({ round, playerId, players, send, hostClockOffset = 0 }
     const setAim = (vector: Vector): void => { setAimState({ turn: data.turn, vector }); };
 
     useEffect(() => { latest.current = data; }, [data]);
+    useEffect(() => { roster.current = players; }, [players]);
     useEffect(() => { clockOffset.current = hostClockOffset; }, [hostClockOffset]);
 
     useEffect(() => {
@@ -182,12 +189,14 @@ export function IceArena({ round, playerId, players, send, hostClockOffset = 0 }
                 scene.add(group); floes.push({ group, baseY: 0, phase: i * 1.7 });
             }
 
+            const markers: (() => void)[] = [];
             const pieces = new Map<string, { group: Group; wings: Group[]; phase: number; heading: number | undefined; arrow: Group; shaft: Mesh; outline: Mesh; head: Mesh }>();
             for (const [index, id] of latest.current.order.entries()) {
                 const group = new THREE.Group();
                 const wings: Group[] = [];
                 const look = penguinLook(index);
-                const color = Number.parseInt(look.color.slice(1), 16);
+                const avatarId = roster.current?.find((player) => player.id === id)?.avatarId ?? null;
+                const color = Number.parseInt((avatarId ? avatarLooks[avatarId].outfit : look.color).slice(1), 16);
                 const block = (width: number, height: number, depth: number, tint: number, x: number, y: number, z: number): Mesh =>
                     place(group, mesh(new THREE.BoxGeometry(width, height, depth), tint), x, y, z);
                 block(.8, .83, .65, color, 0, .6, 0);
@@ -206,15 +215,19 @@ export function IceArena({ round, playerId, players, send, hostClockOffset = 0 }
                     group.add(wing); wings.push(wing);
                     block(.3, .15, .4, 0xf2b134, side * .22, .08, .16);
                 }
-                if (look.pattern === 'dot' || look.pattern === 'ring') {
+                if (!avatarId && (look.pattern === 'dot' || look.pattern === 'ring')) {
                     block(.74, .1, .66, 0xf4f7fb, 0, 1.52, 0);
                     block(.5, .3, .46, color, 0, 1.72, 0);
                     block(.18, .18, .18, 0xf4f7fb, 0, 1.94, 0);
                 }
-                if (look.pattern === 'stripe' || look.pattern === 'ring') {
+                if (!avatarId && (look.pattern === 'stripe' || look.pattern === 'ring')) {
                     block(.84, .14, .69, 0xf4f7fb, 0, .98, 0);
                     block(.16, .36, .08, 0xf4f7fb, .22, .76, .36);
                 }
+                if (avatarId) addAvatarFigure((tint, x, y, z, w, h, d) => { block(w, h, d, Number.parseInt(tint.slice(1), 16), x, y, z); }, avatarId, 'penguin');
+                const portrait = createAvatarMarker(THREE, avatarId, index + 1);
+                portrait.sprite.position.y = 2.35; portrait.sprite.scale.set(.8, .8, 1);
+                group.add(portrait.sprite); markers.push(portrait.dispose);
                 if (id === playerId) {
                     const marker = new THREE.Mesh(new THREE.TorusGeometry(.62, .06, 8, 32), new THREE.MeshBasicMaterial({ color: 0xf2b134 }));
                     geometries.push(marker.geometry); extras.push(marker.material);
@@ -331,12 +344,13 @@ export function IceArena({ round, playerId, players, send, hostClockOffset = 0 }
                 cancelAnimationFrame(animation); observer.disconnect();
                 clearInterval(skyTimer);
                 geometries.forEach((g) => { g.dispose(); }); materials.forEach((m) => { m.dispose(); }); extras.forEach((m) => { m.dispose(); });
+                markers.forEach((disposeMarker) => { disposeMarker(); });
                 waterTexture.dispose(); iceTexture.dispose();
                 renderer.dispose(); renderer.domElement.remove();
             };
         }).catch((caught: unknown) => { if (!disposed) setError(caught instanceof Error ? caught.message : '3D rendering is unavailable.'); });
         return () => { disposed = true; cleanup?.(); };
-    }, [round.id, playerId]);
+    }, [round.id, playerId, avatarKey]);
 
     if (!mine) return <p>This contest is underway. You can play in the next game.</p>;
     const lock = (vector: Vector): void => { if (canAim) send({ turn: data.turn, ...aimToWorld(view.current, vector) }); };
@@ -375,7 +389,7 @@ export function IceArena({ round, playerId, players, send, hostClockOffset = 0 }
             </span>}
         </div>
         <div className="ice-roster">{data.order.map((id, index) => <span key={id}>
-            <i className={`ice-dot ${penguinLook(index).pattern}`} style={{ '--penguin': penguinLook(index).color } as React.CSSProperties} />{id === playerId ? 'You' : players?.find((p) => p.id === id)?.name ?? `Penguin ${index + 1}`}
+            <AvatarPortrait avatarId={players?.find((player) => player.id === id)?.avatarId ?? null} />{id === playerId ? 'You' : players?.find((p) => p.id === id)?.name ?? `Penguin ${index + 1}`}
             {' · '}{data.phase === 'slide' ? data.contenders.includes(id) ? aiming ? 'aiming' : 'sliding' : 'out'
                 : data.players[id]!.alive ? Object.hasOwn(data.moves, id) ? 'ready' : 'on ice' : 'out'}
         </span>)}</div>

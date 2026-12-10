@@ -9,8 +9,12 @@ import type { Player, Tournament } from '@/tournament/types';
 import GamePreview from '@/components/GamePreview';
 import HomeArtwork from '@/components/HomeArtwork';
 import { avatarName, avatars, isAvatarId, type AvatarId } from '@/tournament/avatars';
-import { applyPlacements, gameSides } from '@/tournament/scoring';
+import { AvatarPortrait } from '@/tournament/AvatarPortrait';
+import { gameSides } from '@/tournament/scoring';
 import { HolidayRoomsHost, holidayRoomsAdmin } from '@/tournament/holidayRooms';
+import NorthPoleLobby from '@/tournament/NorthPoleLobby';
+import { isLobbyInput, lobbyPositions, stepLobby, type LobbyBodies, type LobbyInput } from '@/tournament/lobbyPhysics';
+import { applyRoundResult, returnToLobby } from '@/tournament/lobbyLifecycle';
 
 function message(error: unknown): string {
     return error instanceof Error ? error.message : 'Something went wrong.';
@@ -46,6 +50,8 @@ export default function Home(): React.ReactNode {
     const session = useRef<LobbyConnection | null>(null);
     const tournament = useRef<Tournament | null>(null);
     const peers = useRef(new Map<string, string>());
+    const bodies = useRef<LobbyBodies>({});
+    const inputs = useRef(new Map<string, { input: LobbyInput; at: number }>());
 
     useEffect(() => {
         try {
@@ -67,11 +73,7 @@ export default function Home(): React.ReactNode {
         };
     }, [dispatch]);
 
-    function commit(next: Tournament): void {
-        saveScores(next.players);
-        tournament.current = next;
-        setSaved(next.players.map((player) => ({ ...player, connected: false })));
-        dispatch(setTournament(next));
+    function broadcast(next: Tournament): void {
         const hostTime = Date.now();
         session.current?.broadcastToPeers((peerId) => {
             const playerId = peers.current.get(peerId);
@@ -82,23 +84,64 @@ export default function Home(): React.ReactNode {
         });
     }
 
+    function commit(next: Tournament): void {
+        saveScores(next.players);
+        tournament.current = next;
+        setSaved(next.players.map((player) => ({ ...player, connected: false })));
+        dispatch(setTournament(next));
+        broadcast(next);
+    }
+
     useEffect(() => {
-        if (lobby.role !== 'host' || !lobby.tournament?.round) return;
+        if (lobby.role !== 'host' || lobby.tournament?.round || !lobby.tournament) return;
+        let last = Date.now(), lastBroadcast = 0;
         const timer = window.setInterval(() => {
             const current = tournament.current;
-            if (!current?.round) return;
+            if (!current || current.round) return;
+            const now = Date.now();
+            const active = new Map([...inputs.current].filter(([, value]) => now - value.at < 1000).map(([id, value]) => [id, value.input]));
+            bodies.current = stepLobby(bodies.current, current.players, active, (now - last) / 1000);
+            last = now;
+            if (now - lastBroadcast < 200) return;
+            lastBroadcast = now;
+            const next = { ...current, lobbyPositions: lobbyPositions(bodies.current) };
+            tournament.current = next;
+            dispatch(setTournament(next));
+            broadcast(next);
+        }, 50);
+        return () => { clearInterval(timer); inputs.current.clear(); };
+    }, [lobby.role, Boolean(lobby.tournament), lobby.tournament?.round?.id]);
+
+    useEffect(() => {
+        if (lobby.role !== 'host' || !lobby.tournament?.round || lobby.tournament.results) return;
+        const timer = window.setInterval(() => {
+            const current = tournament.current;
+            if (!current?.round || current.results) return;
             try {
                 const result = getGame(current.round.gameId).tick?.(current.round, Date.now());
                 if (!result) return;
-                const players = result.placements ? applyPlacements(current.players, result.placements) : current.players;
-                commit({ ...current, players, round: result.round });
+                commit(applyRoundResult(current, result, Date.now()));
             } catch (error) {
                 clearInterval(timer);
                 dispatch(setError(`Game clock stopped: ${message(error)}`));
             }
         }, 100);
         return () => { clearInterval(timer); };
-    }, [lobby.role, lobby.tournament?.round?.id]);
+    }, [lobby.role, lobby.tournament?.round?.id, lobby.tournament?.results?.endsAt]);
+
+    useEffect(() => {
+        if (lobby.role !== 'host' || !lobby.tournament?.results || !lobby.tournament.round) return;
+        const { endsAt } = lobby.tournament.results;
+        const roundId = lobby.tournament.round.id;
+        const timer = window.setTimeout(() => {
+            const current = tournament.current;
+            if (!current) return;
+            const next = returnToLobby(current, roundId, endsAt, Date.now(), randomGame().id);
+            if (!next) return;
+            try { commit(next); } catch (error) { dispatch(setError(message(error))); }
+        }, Math.max(0, endsAt - Date.now()));
+        return () => { clearTimeout(timer); };
+    }, [lobby.role, lobby.tournament?.round?.id, lobby.tournament?.results?.endsAt]);
 
     function callbacks(role: 'host' | 'player') {
         return {
@@ -141,6 +184,10 @@ export default function Home(): React.ReactNode {
                 }
                 const playerId = peers.current.get(peerId);
                 peers.current.delete(peerId);
+                if (playerId) {
+                    inputs.current.delete(playerId);
+                    bodies.current = Object.fromEntries(Object.entries(bodies.current).filter(([id]) => id !== playerId));
+                }
                 const current = tournament.current;
                 if (playerId && current) {
                     try { commit({ ...current, players: current.players.map((player) => player.id === playerId ? { ...player, connected: false } : player) }); }
@@ -156,14 +203,18 @@ export default function Home(): React.ReactNode {
                     if (!('hostTime' in data) || typeof data.hostTime !== 'number' || !Number.isFinite(data.hostTime)) throw new Error('Invalid host clock.');
                     setHostClockOffset(Date.now() - data.hostTime);
                     dispatch(setTournament(value as Tournament));
+                } else if (role === 'host' && data.type === 'lobby-input' && 'input' in data) {
+                    const playerId = peers.current.get(peerId);
+                    if (playerId && tournament.current && !tournament.current.round && isLobbyInput(data.input)) {
+                        inputs.current.set(playerId, { input: data.input, at: Date.now() });
+                    }
                 } else if (role === 'host' && data.type === 'action' && 'roundId' in data && 'action' in data) {
                     const current = tournament.current;
                     const playerId = peers.current.get(peerId);
-                    if (!current?.round || !playerId || data.roundId !== current.round.id) return;
+                    if (!current?.round || current.results || !playerId || data.roundId !== current.round.id) return;
                     const result = getGame(current.round.gameId).play(current.round, playerId, data.action);
                     if (!result) return;
-                    const players = result.placements ? applyPlacements(current.players, result.placements) : current.players;
-                    commit({ ...current, players, round: result.round });
+                    commit(applyRoundResult(current, result, Date.now()));
                 }
             },
             onError: (error: string): void => { dispatch(setError(error)); }
@@ -181,6 +232,8 @@ export default function Home(): React.ReactNode {
             session.current = connection;
             tournament.current = initial;
             peers.current.clear();
+            bodies.current = {};
+            inputs.current.clear();
             setSaved(initial.players);
             dispatch(setLobby({ role: 'host', code: connection.code }));
             dispatch(setStatus('Lobby is open. Keep this page open while everyone plays.'));
@@ -242,7 +295,11 @@ export default function Home(): React.ReactNode {
     function endRound(): void {
         const current = tournament.current;
         if (!current?.round) return;
-        try { commit({ ...current, round: null, gameId: randomGame().id }); }
+        try {
+            const next = { ...current, round: null, gameId: randomGame().id };
+            delete next.results;
+            commit(next);
+        }
         catch (error) { dispatch(setError(message(error))); }
     }
 
@@ -264,11 +321,10 @@ export default function Home(): React.ReactNode {
 
     function roomsAdmin(action: unknown): void {
         const current = tournament.current;
-        if (current?.round?.gameId !== 'holiday-rooms') return;
+        if (current?.round?.gameId !== 'holiday-rooms' || current.results) return;
         try {
             const result = holidayRoomsAdmin(current.round, action);
-            const players = result.placements ? applyPlacements(current.players, result.placements) : current.players;
-            commit({ ...current, round: result.round, players });
+            commit(applyRoundResult(current, result, Date.now()));
             dispatch(setError(''));
         } catch (error) { dispatch(setError(message(error))); }
     }
@@ -294,6 +350,14 @@ export default function Home(): React.ReactNode {
         try {
             if (!lobby.tournament?.round || !session.current) return;
             session.current.send('host', { type: 'action', roundId: lobby.tournament.round.id, action });
+        } catch (error) { dispatch(setError(message(error))); }
+    }
+
+    function sendLobbyInput(input: LobbyInput): void {
+        try {
+            if (!lobby.tournament?.round && session.current && lobby.role === 'player') {
+                session.current.send('host', { type: 'lobby-input', input });
+            }
         } catch (error) { dispatch(setError(message(error))); }
     }
 
@@ -350,11 +414,10 @@ export default function Home(): React.ReactNode {
                             <input id="name" autoComplete="nickname" maxLength={40} value={name} onChange={(event) => { setName(event.target.value); }} required />
                             <fieldset className="avatar-fieldset">
                                 <legend>Choose your character</legend>
-                                <p className="hint">Character art is coming later.</p>
                                 <div className="avatar-gallery">
                                     {avatars.map((avatar) => <label key={avatar.id} className="avatar-choice">
                                         <input type="radio" name="avatar" value={avatar.id} checked={avatarId === avatar.id} onChange={() => { setAvatarId(avatar.id); }} required />
-                                        <span className="avatar-placeholder" aria-hidden="true">{avatar.name.charAt(0)}</span>
+                                        <AvatarPortrait avatarId={avatar.id} className="avatar-selection-portrait" />
                                         <span>{avatar.name}</span>
                                     </label>)}
                                 </div>
@@ -371,6 +434,14 @@ export default function Home(): React.ReactNode {
                         <div><span className="eyebrow">LOBBY CODE</span><strong className="code">{lobby.code}</strong><p aria-live="polite">{lobby.status}</p></div>
                         <button className="secondary" disabled={busy} onClick={() => void leave()}>{lobby.role === 'host' ? 'Close lobby' : 'Leave lobby'}</button>
                     </section>
+                    {state && !state.round && <NorthPoleLobby players={state.players} positions={state.lobbyPositions ?? {}}
+                        {...(lobby.role === 'player' && localPlayer?.connected && identity ? { playerId: identity.id } : {})} send={sendLobbyInput} />}
+                    {state?.results && <section className="card" role="status">
+                        <span className="badge green">GAME RESULTS</span><h2>{game?.name} results</h2>
+                        <p>Returning everyone to the waiting room in 10 seconds. Scores have been updated.</p>
+                        <ol>{state.results.placements.map((tie, index) => <li key={index}>{tie.map((competitor) =>
+                            competitor.map((id) => state.players.find((player) => player.id === id)?.name ?? 'Player').join(' & ')).join(' · tied with ')}</li>)}</ol>
+                    </section>}
                     <div className="landing-grid">
                         <section className="card">
                             <span className="badge">{state?.round ? 'GAME IN PROGRESS' : 'UP NEXT'}</span>
@@ -381,7 +452,7 @@ export default function Home(): React.ReactNode {
                                 {lobby.role === 'host' && <>{game?.id === 'holiday-rooms'
                                     ? <HolidayRoomsHost round={state.round} players={state.players} send={roomsAdmin} />
                                     : <p>Players are playing on their devices. End the game when everyone is ready.</p>}
-                                    <button onClick={endRound}>End game</button></>}
+                                    {!state.results && <button onClick={endRound}>End game</button>}</>}
                             </> : lobby.role === 'host' ? <>
                                 <p>A game is chosen at random from the registered games. Start when everyone is ready.</p>
                                 {game?.playerCount && <p>{game.name} requires exactly {game.playerCount} connected players. Shuffle if your group is a different size.</p>}

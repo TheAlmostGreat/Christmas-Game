@@ -13,7 +13,7 @@ describe('Workshop Wander', () => {
         const markup = renderToStaticMarkup(createElement(workshopWander.PlayerView, { round, playerId: 'one', send: vi.fn() }));
         expect(markup).toContain('Workshop maze');
         expect(markup).toContain('arrow keys');
-        expect(markup).not.toContain('<svg');
+        expect(markup).toMatch(/<div class="party-arena"[^>]*role="application"[^>]*><\/div>/);
     });
     it('validates moves, resets stuck floors, and can solve every floor', () => {
         expect(() => workshopWander.createRound(['one'])).toThrow('2 to 12');

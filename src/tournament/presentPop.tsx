@@ -41,7 +41,7 @@ function PopView({ round, playerId, players, send }: PlayerGameProps): React.Rea
         {data.finished ? <p role="status">{data.winners.includes(playerId) ? 'You win!' : `${name(data.winners[0]!)} wins!`}</p>
             : !data.safe.includes(playerId) ? <p role="status">You are out. Watch the others play!</p>
                 : <p>{active ? 'Walk close to an unopened present, then select it. If time runs out, one is chosen for you.' : `Waiting for ${name(data.safe[data.current]!)}.`}</p>}
-        <PartyArena label="Present Pop arena: move to a present and select it to open it."
+        <PartyArena players={players} label="Present Pop arena: move to a present and select it to open it."
             size={6} playerId={playerId}
             actors={data.order.map((id) => ({ id, ...data.positions[id]!, label: name(id), color: data.safe.includes(id) ? '#d83c4c' : '#777777' }))}
             props={data.available.map((box) => ({ id: `box-${box}`, kind: 'box' as const, ...boxPosition(box), color: colors[box % colors.length]! }))}
