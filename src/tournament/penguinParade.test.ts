@@ -1,79 +1,99 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { penguinParade } from './penguinParade';
-import { playPreview, PREVIEW_PLAYER_ID, startPreview, tickPreview } from './preview';
+import { PREVIEW_PLAYER_ID, startPreview, tickPreview } from './preview';
+import type { Round } from './types';
 
-interface Racer { x: number; z: number; distance: number; hits: number; movedAt: number; jumpAt: number | null }
+interface Racer { x: number; z: number; hits: number; movedAt: number; safeUntil: number }
 interface ParadeTestState {
-    order: string[]; racers: Record<string, Racer>; penguins: number[];
-    turn: number; deadline: number; finished: boolean;
+    order: string[]; racers: Record<string, Racer>; startsAt: number; simulatedAt: number;
+    deadline: number; finished: boolean; winners: string[];
 }
+const state = (round: Round): ParadeTestState => round.data as ParadeTestState;
+const racer = (x: number, z: number): Racer => ({ x, z, hits: 0, movedAt: 10_000, safeUntil: 10_000 });
+const withRacers = (round: Round, racers: Record<string, Racer>): Round => ({ ...round, data: { ...state(round), racers } });
 
-describe('Penguin Parade arena', () => {
+describe('Penguin Parade continuous crossing', () => {
     beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(10_000); });
     afterEach(() => { vi.useRealTimers(); });
 
-    it('validates players, movement, speed, and collisions', () => {
+    it('validates players, bounds and host-side movement speed', () => {
         for (const ids of [['one'], ['one', 'one'], Array.from({ length: 13 }, (_, i) => `${i}`)]) {
             expect(() => penguinParade.createRound(ids)).toThrow('2 to 12');
         }
         const initial = penguinParade.createRound(['one', 'two']);
-        const data = initial.data as ParadeTestState;
-        const round = { ...initial, data: { ...data, racers: {
-            one: { x: -2, z: 6, distance: 0, hits: 0, movedAt: 10_000, jumpAt: null },
-            two: { x: 0, z: 6, distance: 0, hits: 0, movedAt: 10_000, jumpAt: null }
-        } } };
+        const round = withRacers(initial, { one: racer(-2, 6), two: racer(2, 6) });
         vi.advanceTimersByTime(300);
         expect(penguinParade.addPlayer(round, 'late')).toBe(round);
-        expect(penguinParade.play(round, 'outsider', { turn: 0, move: { x: -2, z: 5 } })).toBeNull();
-        expect(penguinParade.play(round, 'one', { turn: 1, move: { x: -2, z: 5 } })).toBeNull();
-        for (const move of [{ x: NaN, z: 0 }, { x: 7, z: 0 }, { x: -2, z: 3 }, { x: -.85, z: 6 }]) {
-            expect(penguinParade.play(round, 'one', { turn: 0, move })).toBeNull();
+        expect(penguinParade.play(round, 'outsider', { move: { x: -2, z: 5 } })).toBeNull();
+        for (const move of [{ x: NaN, z: 0 }, { x: 7, z: 0 }, { x: -2, z: 3 }]) {
+            expect(penguinParade.play(round, 'one', { move })).toBeNull();
         }
-        const moved = penguinParade.play(round, 'one', { turn: 0, move: { x: -2, z: 5 } })!.round;
-        expect((moved.data as ParadeTestState).racers['one']).toMatchObject({ z: 5, distance: 1, hits: 0 });
-        expect(penguinParade.play(moved, 'one', { turn: 0, move: { x: -2, z: 4.9 } })).toBeNull();
+        const moved = penguinParade.play(round, 'one', { move: { x: -2, z: 5 } })!.round;
+        expect(state(moved).racers['one']).toMatchObject({ z: 5, hits: 0 });
+        expect(penguinParade.play(moved, 'one', { move: { x: -2, z: 4.9 } })).toBeNull();
     });
 
-    it('uses crossing time to resolve jumps and bumps even on delayed ticks', () => {
-        const initial = penguinParade.createRound(['one', 'two']);
-        const data = initial.data as ParadeTestState;
-        const round = { ...initial, data: { ...data, penguins: [-2, 2], racers: {
-            one: { x: -2, z: 0, distance: 6, hits: 0, movedAt: 10_000, jumpAt: null },
-            two: { x: 2, z: 0, distance: 6, hits: 0, movedAt: 10_000, jumpAt: null }
-        } } };
-        vi.setSystemTime(11_600);
-        const jumping = penguinParade.play(round, 'one', { turn: 0, jump: true })!.round;
-        expect(penguinParade.play(jumping, 'one', { turn: 0, jump: true })).toBeNull();
-        const result = penguinParade.tick!(jumping, data.deadline)!;
-        const next = result.round.data as ParadeTestState;
-        expect(next.racers['one']).toMatchObject({ z: 0, distance: 6, hits: 0, jumpAt: null });
-        expect(next.racers['two']).toMatchObject({ z: 1.2, distance: 4.8, hits: 1 });
-        expect(next.turn).toBe(1);
+    it('detects moving traffic hitting stationary players on a delayed tick', () => {
+        const round = withRacers(penguinParade.createRound(['one', 'two']), { one: racer(0, 3.5), two: racer(0, 6) });
+        const next = penguinParade.tick!(round, 20_000)!.round;
+        expect(state(next).racers['one']).toMatchObject({ z: 4.7, hits: 1 });
+        expect(state(next).racers['two']).toMatchObject({ z: 6, hits: 0 });
+        expect(state(next).simulatedAt).toBe(20_000);
     });
 
-    it('awards simultaneous finishers once', () => {
+    it('resolves both traffic directions consistently across delayed and frequent ticks', () => {
+        const round = withRacers(penguinParade.createRound(['one', 'two']), { one: racer(0, 3.5), two: racer(0, 1) });
+        const delayed = penguinParade.tick!(round, 18_000)!.round;
+        let frequent = round;
+        for (let time = 10_100; time <= 18_000; time += 100) frequent = penguinParade.tick!(frequent, time)!.round;
+        expect(state(delayed).racers).toEqual(state(frequent).racers);
+        expect(state(delayed).racers['one']!.hits).toBe(1);
+        expect(state(delayed).racers['two']!.hits).toBe(1);
+    });
+
+    it('applies traffic that passed before a player action on the host', () => {
+        const round = withRacers(penguinParade.createRound(['one', 'two']), { one: racer(0, 3.5), two: racer(0, 6) });
+        vi.advanceTimersByTime(2_000);
+        const result = penguinParade.play(round, 'one', { move: { x: 0, z: 2.5 } })!;
+        expect(state(result.round).racers['one']).toMatchObject({ z: 4.7, hits: 1 });
+    });
+
+    it('detects crossing a penguin during a move and allows later bumps', () => {
+        const round = withRacers(penguinParade.createRound(['one', 'two']), { one: racer(-2, 4.4), two: racer(2, 6) });
+        vi.advanceTimersByTime(300);
+        const moved = penguinParade.play(round, 'one', { move: { x: -2, z: 3.4 } })!.round;
+        expect(state(moved).racers['one']).toMatchObject({ hits: 1, z: 4.6, safeUntil: 11_300 });
+        const inLane = withRacers(moved, { ...state(moved).racers, one: { ...state(moved).racers['one']!, z: 3.5 } });
+        expect(state(penguinParade.tick!(inLane, 16_000)!.round).racers['one']!.hits).toBe(2);
+    });
+
+    it('finishes and ranks by progress once, including ties at the deadline', () => {
         const initial = penguinParade.createRound(['one', 'two']);
-        const data = initial.data as ParadeTestState;
-        const round = { ...initial, data: { ...data, penguins: [], racers: {
-            one: { x: -2, z: -6, distance: 12, hits: 0, movedAt: 10_000, jumpAt: null },
-            two: { x: 2, z: -6, distance: 12, hits: 0, movedAt: 10_000, jumpAt: null }
-        } } };
-        const result = penguinParade.tick!(round, data.deadline - 1)!;
+        const round = withRacers(initial, { one: racer(-2, 5), two: racer(2, 5) });
+        const result = penguinParade.tick!(round, state(round).deadline + 10_000)!;
         expect(result.awards).toEqual({ one: 2, two: 2 });
-        expect(result.placements).toEqual([data.order.map((id) => [id])]);
-        expect(penguinParade.tick!(result.round, data.deadline + 100_000)).toBeNull();
+        expect(result.placements).toEqual([state(round).order.map((id) => [id])]);
+        expect(penguinParade.tick!(result.round, state(round).deadline + 20_000)).toBeNull();
+        expect(penguinParade.play(result.round, 'one', { move: { x: -2, z: 4 } })).toBeNull();
     });
 
-    it('completes local preview with computer racers', () => {
+    it('awards an immediate finish through play', () => {
+        const round = withRacers(penguinParade.createRound(['one', 'two']), { one: racer(-2, -5.5), two: racer(2, 6) });
+        vi.advanceTimersByTime(300);
+        const result = penguinParade.play(round, 'one', { move: { x: -2, z: -6 } })!;
+        expect(result.awards).toEqual({ one: 5 });
+        expect(result.placements).toEqual([[['one']], [['two']]]);
+        expect(state(result.round).finished).toBe(true);
+    });
+
+    it('runs computer racers in local preview and completes', () => {
         let preview = startPreview('penguin-parade');
-        for (let i = 0; i < 1_200; i++) {
+        for (let i = 0; i < 760 && !state(preview.round!).finished; i++) {
             vi.advanceTimersByTime(100);
             preview = tickPreview(preview, Date.now());
-            const data = preview.round!.data as ParadeTestState;
-            if (data.finished) break;
-            const me = data.racers[PREVIEW_PLAYER_ID]!;
-            if (me.jumpAt === null) preview = playPreview(preview, { turn: data.turn, jump: true });
         }
-        expect((preview.round!.data as ParadeTestState).finished).toBe(true);
+        const data = state(preview.round!);
+        expect(data.finished).toBe(true);
+        expect(data.winners.some((id) => id !== PREVIEW_PLAYER_ID && data.racers[id]!.z === -6)).toBe(true);
     });
 });

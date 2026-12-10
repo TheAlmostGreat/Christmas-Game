@@ -16,6 +16,8 @@ import NorthPoleLobby from '@/tournament/NorthPoleLobby';
 import { lobbyPositions } from '@/tournament/lobbyPhysics';
 import { decodeLobbyCommands, encodeLobbyCommands, LobbySimulation, type LobbyCommand } from '@/tournament/lobbyMovement';
 import { applyRoundResult, returnToLobby } from '@/tournament/lobbyLifecycle';
+import FighterMatchSetup from '@/tournament/FighterMatchSetup';
+import { createFighterMatches, FighterMatchesSummary, isRoundParticipant, waitingRoomPlayers, type FighterMatchSelection } from '@/tournament/fighterMatches';
 
 function message(error: unknown): string {
     return error instanceof Error ? error.message : 'Something went wrong.';
@@ -100,13 +102,13 @@ export default function Home(): React.ReactNode {
     }
 
     useEffect(() => {
-        if (lobby.role !== 'host' || lobby.tournament?.round || !lobby.tournament) return;
+        if (lobby.role !== 'host' || !lobby.tournament || (lobby.tournament.round && !lobby.tournament.round.participantIds)) return;
         let last = Date.now(), lastBroadcast = 0;
         const timer = window.setInterval(() => {
             const current = tournament.current;
-            if (!current || current.round) return;
+            if (!current || (current.round && !current.round.participantIds)) return;
             const now = Date.now();
-            lobbySimulation.current.advance(current.players, (now - last) / 1000);
+            lobbySimulation.current.advance(waitingRoomPlayers(current.players, current.round), (now - last) / 1000);
             last = now;
             if (now - lastBroadcast < 200) return;
             lastBroadcast = now;
@@ -210,7 +212,7 @@ export default function Home(): React.ReactNode {
                     dispatch(setTournament(value as Tournament));
                 } else if (role === 'host' && data.type === 'lobby-inputs' && 'batch' in data) {
                     const playerId = peers.current.get(peerId);
-                    if (playerId && tournament.current && !tournament.current.round) {
+                    if (playerId && tournament.current && !isRoundParticipant(tournament.current.round, playerId)) {
                         const commands = decodeLobbyCommands(data.batch);
                         try {
                             if (!commands) throw new Error('Invalid lobby movement inputs.');
@@ -305,6 +307,15 @@ export default function Home(): React.ReactNode {
         } catch (error) { dispatch(setError(message(error))); }
     }
 
+    function startFighterMatches(matches: FighterMatchSelection[]): void {
+        const current = tournament.current;
+        if (!current || current.round || current.gameId !== 'festive-fighters') return;
+        try {
+            commit({ ...current, round: createFighterMatches(getGame(current.gameId), current.players, matches) });
+            dispatch(setError(''));
+        } catch (error) { dispatch(setError(message(error))); }
+    }
+
     function endRound(): void {
         const current = tournament.current;
         if (!current?.round) return;
@@ -368,7 +379,7 @@ export default function Home(): React.ReactNode {
 
     function sendLobbyInput(commands: readonly LobbyCommand[]): void {
         try {
-            if (!lobby.tournament?.round && session.current && lobby.role === 'player') {
+            if (identity && !isRoundParticipant(lobby.tournament?.round ?? null, identity.id) && session.current && lobby.role === 'player') {
                 session.current.send('host', { type: 'lobby-inputs', batch: encodeLobbyCommands(commands) });
             }
         } catch (error) { dispatch(setError(message(error))); }
@@ -378,6 +389,8 @@ export default function Home(): React.ReactNode {
     const game = state ? games.find((item) => item.id === state.gameId) : undefined;
     const PlayerView = game?.PlayerView;
     const localPlayer = state?.players.find((player) => player.id === identity?.id);
+    const inRound = identity ? isRoundParticipant(state?.round ?? null, identity.id) : false;
+    const waitingPlayers = state ? waitingRoomPlayers(state.players, state.round) : [];
     const teamGroups = new Map<string, Player[]>();
     for (const player of state?.players ?? []) {
         const id = player.teamId ?? player.id;
@@ -447,7 +460,7 @@ export default function Home(): React.ReactNode {
                         <div><span className="eyebrow">LOBBY CODE</span><strong className="code">{lobby.code}</strong><p aria-live="polite">{lobby.status}</p></div>
                         <button className="secondary" disabled={busy} onClick={() => void leave()}>{lobby.role === 'host' ? 'Close lobby' : 'Leave lobby'}</button>
                     </section>
-                    {state && !state.round && <NorthPoleLobby players={state.players} positions={state.lobbyPositions ?? {}} snapshotTime={state.lobbyTime}
+                    {state && (!state.round || (state.round.participantIds && (lobby.role === 'host' || !inRound))) && <NorthPoleLobby players={waitingPlayers} positions={state.lobbyPositions ?? {}} snapshotTime={state.lobbyTime}
                         {...(lobby.role === 'player' && localPlayer?.connected && identity ? { playerId: identity.id } : {})} send={sendLobbyInput} />}
                     {state?.results && <section className="card" role="status">
                         <span className="badge green">GAME RESULTS</span><h2>{game?.name} results</h2>
@@ -461,15 +474,18 @@ export default function Home(): React.ReactNode {
                             <h2>{game?.name ?? 'Waiting for the host'}</h2>
                             {game && <p><strong>{game.mode ?? 'Free-for-all'}</strong></p>}
                             {state?.round ? <>
-                                {lobby.role === 'player' && PlayerView && identity && <PlayerView key={state.round.id} round={state.round} playerId={identity.id} players={state.players} send={sendAction} hostClockOffset={hostClockOffset} {...(localPlayer ? { player: localPlayer } : {})} />}
+                                {lobby.role === 'player' && PlayerView && identity && inRound && <PlayerView key={state.round.id} round={state.round} playerId={identity.id} players={state.players} send={sendAction} hostClockOffset={hostClockOffset} {...(localPlayer ? { player: localPlayer } : {})} />}
+                                {lobby.role === 'player' && !inRound && <p>You are not participating in these matches. You can keep moving in the waiting room.</p>}
                                 {lobby.role === 'host' && <>{game?.id === 'holiday-rooms'
                                     ? <HolidayRoomsHost round={state.round} players={state.players} send={roomsAdmin} />
-                                    : <p>Players are playing on their devices. End the game when everyone is ready.</p>}
+                                    : <><p>Players are playing on their devices. End the game when everyone is ready.</p>
+                                        {game?.id === 'festive-fighters' && <FighterMatchesSummary round={state.round} players={state.players} />}</>}
                                     {!state.results && <button onClick={endRound}>End game</button>}</>}
                             </> : lobby.role === 'host' ? <>
                                 <p>A game is chosen at random from the registered games. Start when everyone is ready.</p>
-                                {game?.playerCount && <p>{game.name} requires exactly {game.playerCount} connected players. Shuffle if your group is a different size.</p>}
-                                <div className="game-actions"><button onClick={startRound}>Start game</button>
+                                {game?.id === 'festive-fighters' ? <FighterMatchSetup players={state?.players ?? []} start={startFighterMatches} />
+                                    : game?.playerCount && <p>{game.name} requires exactly {game.playerCount} connected players. Shuffle if your group is a different size.</p>}
+                                <div className="game-actions">{game?.id !== 'festive-fighters' && <button onClick={startRound}>Start game</button>}
                                     {games.length > 1 && <button className="secondary" onClick={shuffleGame}>Shuffle game</button>}</div>
                                 <label htmlFor="game-select">Or choose a game</label>{' '}
                                 <select id="game-select" value={state?.gameId ?? ''} onChange={(event) => { selectGame(event.target.value); }}>

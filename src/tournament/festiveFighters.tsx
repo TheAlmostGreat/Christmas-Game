@@ -4,10 +4,11 @@ import { LOBBY_STEP } from './lobbyPhysics';
 import { rankCompetitors } from './scoring';
 import { AvatarPortrait } from './AvatarPortrait';
 import { characterSpriteRows } from './LobbyCharacter';
+import { FighterControls, joystickInput } from './fighterControls';
 import {
     createFighter, decodeFighterCommands, encodeFighterCommands, fighterState, FighterPrediction,
-    FIGHTER_COUNTDOWN, FIGHTER_DURATION, FIGHTER_MAX_PENDING, FIGHTER_WIDTH, idleFighterInput, stepFight,
-    type FighterInput, type FighterState
+    FIGHTER_COUNTDOWN, FIGHTER_DURATION, FIGHTER_MAX_PENDING, FIGHTER_WIDTH, stepFight,
+    fighterAttackTiming, type FighterInput, type FighterState
 } from './fighterSimulation';
 import type { GamePlugin, PlayerGameProps, Round } from './types';
 import '../styles/festive-fighters.css';
@@ -27,7 +28,9 @@ function FightersView(props: PlayerGameProps): React.ReactNode {
     const data = fighterState(round);
     const [initialFighters] = useState(data.fighters);
     const latest = useRef(props);
-    const input = useRef<FighterInput>({ ...idleFighterInput });
+    const controls = useRef(new FighterControls());
+    const joystickPointer = useRef<number | null>(null);
+    const joystickKnob = useRef<HTMLSpanElement>(null);
     const viewport = useRef<SVGSVGElement>(null);
     const figures = useRef(new Map<string, SVGGElement>());
     const poses = useRef(new Map<string, SVGGElement>());
@@ -59,10 +62,10 @@ function FightersView(props: PlayerGameProps): React.ReactNode {
             if (prediction && active) {
                 accumulator += dt;
                 while (accumulator + 1e-9 >= LOBBY_STEP) {
-                    prediction.step(input.current);
+                    prediction.step(controls.current.sample());
                     accumulator -= LOBBY_STEP;
                 }
-                const buttons = JSON.stringify(input.current);
+                const buttons = JSON.stringify(prediction.pending.at(-1)?.input);
                 if (prediction.pending.length && (now - lastSent >= 100 || buttons !== lastButtons)) {
                     current.send(encodeFighterCommands(prediction.pending));
                     lastSent = now;
@@ -82,8 +85,8 @@ function FightersView(props: PlayerGameProps): React.ReactNode {
                 const motionTime = reducedMotion.matches ? 0 : now;
                 const frame = state.finished ? pose.health === 0 ? 15 : state.winners.includes(id) ? 16 + Math.floor(motionTime / 180) % 3 : 0
                     : pose.stun ? 11 + Math.floor(motionTime / 100) % 2
-                        : pose.attack === 'jab' ? 5 + Math.min(2, Math.floor((18 - pose.attackTicks) / 6))
-                            : pose.attack === 'special' ? 8 + Math.min(2, Math.floor((30 - pose.attackTicks) / 10))
+                        : pose.attack ? (pose.attack === 'jab' ? 5 : 8) + Math.min(2, Math.floor(
+                            (fighterAttackTiming[pose.attack].duration - pose.attackTicks) * 3 / fighterAttackTiming[pose.attack].duration))
                                 : position.grounded === false ? 4 : position.moving ? 1 + Math.floor(motionTime / 120) % 3 : 0;
                 const side = state.order.indexOf(id);
                 const avatarId = current.players?.find((player) => player.id === id)?.avatarId ?? (side ? 'chris' : 'harry');
@@ -113,37 +116,96 @@ function FightersView(props: PlayerGameProps): React.ReactNode {
             arrowleft: 'left', a: 'left', arrowright: 'right', d: 'right',
             arrowup: 'jump', w: 'jump', ' ': 'jump', j: 'jab', k: 'special', l: 'block', arrowdown: 'block', s: 'block'
         };
-        const held = new Set<string>();
         const handle = (event: KeyboardEvent, down: boolean): void => {
             const key = event.key.toLowerCase(), field = keys[key];
             if (!field || !participating || (down && event.target instanceof HTMLElement
-                && (/^(INPUT|SELECT|TEXTAREA)$/.test(event.target.tagName) || (event.target.tagName === 'BUTTON' && key === ' ')))) return;
+                && (/^(INPUT|SELECT|TEXTAREA)$/.test(event.target.tagName) || event.target.isContentEditable
+                    || (event.target.tagName === 'BUTTON' && key === ' ')))) return;
             event.preventDefault();
-            if (down) held.add(key); else held.delete(key);
-            input.current = { ...input.current, [field]: [...held].some((value) => keys[value] === field) };
+            if (down) controls.current.set(`key-${key}`, { [field]: true });
+            else controls.current.release(`key-${key}`);
         };
         const down = (event: KeyboardEvent): void => { handle(event, true); };
         const up = (event: KeyboardEvent): void => { handle(event, false); };
-        const reset = (): void => { held.clear(); input.current = { ...idleFighterInput }; };
+        const reset = (): void => {
+            controls.current.reset(); joystickPointer.current = null;
+            joystickKnob.current?.style.setProperty('transform', 'translate(0px, 0px)');
+        };
         window.addEventListener('keydown', down); window.addEventListener('keyup', up); window.addEventListener('blur', reset);
         document.addEventListener('visibilitychange', reset);
         return () => {
             window.removeEventListener('keydown', down); window.removeEventListener('keyup', up); window.removeEventListener('blur', reset);
             document.removeEventListener('visibilitychange', reset); reset();
         };
-    }, [participating]);
+    }, [participating, round.id]);
+    useEffect(() => {
+        if (data.finished) controls.current.reset();
+    }, [data.finished]);
     const name = (id: string): string => players.find((player) => player.id === id)?.name ?? id;
     const disabled = !participating || data.finished;
+    const moveJoystick = (event: React.PointerEvent<HTMLDivElement>): void => {
+        if (joystickPointer.current !== event.pointerId) return;
+        const bounds = event.currentTarget.getBoundingClientRect();
+        const radius = Math.min(bounds.width, bounds.height) / 2;
+        if (!radius) return;
+        const dx = (event.clientX - bounds.left - bounds.width / 2) / radius;
+        const dy = (event.clientY - bounds.top - bounds.height / 2) / radius;
+        const length = Math.max(1, Math.hypot(dx, dy));
+        const x = dx / length, y = dy / length;
+        controls.current.set('joystick', joystickInput(x, y));
+        joystickKnob.current?.style.setProperty('transform', `translate(${x * radius * .55}px, ${y * radius * .55}px)`);
+    };
+    const releaseJoystick = (event: React.PointerEvent<HTMLDivElement>): void => {
+        if (joystickPointer.current !== event.pointerId) return;
+        controls.current.release('joystick'); joystickPointer.current = null;
+        joystickKnob.current?.style.setProperty('transform', 'translate(0px, 0px)');
+    };
+    const controlButton = (field: keyof FighterInput, label: string): React.ReactNode => <button key={field} type="button" disabled={disabled}
+        className={`fighter-control fighter-control-${field}`} aria-label={label}
+        onPointerDown={(event) => {
+            event.preventDefault(); event.currentTarget.setPointerCapture(event.pointerId);
+            controls.current.set(`pointer-${event.pointerId}`, { [field]: true });
+        }}
+        onPointerUp={(event) => { controls.current.release(`pointer-${event.pointerId}`); }}
+        onPointerCancel={(event) => { controls.current.release(`pointer-${event.pointerId}`); }}
+        onLostPointerCapture={(event) => { controls.current.release(`pointer-${event.pointerId}`); }}
+        onKeyDown={(event) => {
+            if (event.key === ' ' || event.key === 'Enter') {
+                event.preventDefault(); event.stopPropagation();
+                controls.current.set(`button-${field}-${event.key}`, { [field]: true });
+            }
+        }}
+        onKeyUp={(event) => {
+            if (event.key === ' ' || event.key === 'Enter') {
+                event.preventDefault(); event.stopPropagation(); controls.current.release(`button-${field}-${event.key}`);
+            }
+        }}
+        onBlur={() => {
+            controls.current.release(`button-${field}- `); controls.current.release(`button-${field}-Enter`);
+        }}>{label}</button>;
     return <section className="festive-fighters" aria-label="Festive Fighters">
-        <p>Move with A / D or arrows. Jump with W / Up / Space. J: jab, K: special, L / Down: block. Hold a move to repeat it. Jump over your rival; land hits to empty their health!</p>
-        <div className="fighter-scoreboard">
-            {data.order.map((id) => <div key={id} className="fighter-health">
-                <AvatarPortrait avatarId={players.find((player) => player.id === id)?.avatarId ?? null} />
-                <label htmlFor={`health-${id}`}>{name(id)}{id === playerId ? ' (you)' : ''} <strong>{data.fighters[id]!.health}/100</strong></label>
-                <meter id={`health-${id}`} min={0} max={100} value={data.fighters[id]!.health}>{data.fighters[id]!.health}</meter>
+        <p>Use the arcade stick to move, up to jump and down to block. Hold Jab or Special with another finger to attack.
+            Keyboard: A / D or arrows to move, W / Up / Space to jump, J to jab, K for special, L / Down to block. Specials are close-range: get near your rival!</p>
+        <div className="fighter-scoreboard" aria-label="Match health and timer">
+            {data.order.map((id, side) => <div key={id} className={`fighter-health fighter-health-${side === 0 ? 'left' : 'right'}`}>
+                <AvatarPortrait avatarId={players.find((player) => player.id === id)?.avatarId ?? (side ? 'chris' : 'harry')} />
+                <div className="fighter-health-body">
+                    <div className="fighter-health-label">
+                        <span id={`fighter-name-${id}`}>{name(id)}{id === playerId ? ' (you)' : ''}</span>
+                        <strong>{data.fighters[id]!.health}/100</strong>
+                    </div>
+                    <div className="fighter-health-track" role="meter" aria-labelledby={`fighter-name-${id}`}
+                        aria-valuemin={0} aria-valuemax={100} aria-valuenow={data.fighters[id]!.health}>
+                        <span className="fighter-health-fill" style={{ width: `${data.fighters[id]!.health}%` }} />
+                    </div>
+                </div>
             </div>)}
+            <div className="fighter-clock">
+                <span aria-hidden="true">K.O.</span>
+                <output ref={timer} aria-label="Seconds remaining" aria-live="off">3</output>
+            </div>
         </div>
-        <div className="fighter-clock"><p ref={status} role="status">Get ready!</p><output ref={timer} aria-label="Seconds remaining" aria-live="off">3</output></div>
+        <p className="fighter-status" ref={status} role="status">Get ready!</p>
         <svg ref={viewport} className="fighter-arena" viewBox="0 0 800 360" role="img" aria-label="Snowy North Pole sparring arena">
             <path d="M0 0 H800 V360 H0 Z" fill="var(--night)" />
             <g stroke="var(--ink)" strokeWidth="3" strokeLinejoin="round">
@@ -174,24 +236,25 @@ function FightersView(props: PlayerGameProps): React.ReactNode {
         {data.finished && <p className="fighter-result" role="status">{data.winners.length > 1 ? 'Draw!' : `${name(data.winners[0]!)} wins!`}</p>}
         {!participating && <p>You are spectating. Join the next round to play.</p>}
         <div className="fighter-controls" aria-label="Fighter controls">
-            {(['left', 'jump', 'right', 'jab', 'special', 'block'] as const).map((field) => <button key={field} type="button" disabled={disabled}
-                className={`secondary fighter-control-${field}`} aria-label={field === 'left' || field === 'right' ? `Move ${field}` : field}
-                onPointerDown={(event) => {
-                    event.preventDefault(); event.currentTarget.setPointerCapture(event.pointerId);
-                    input.current = { ...input.current, [field]: true };
-                }}
-                onPointerUp={() => { input.current = { ...input.current, [field]: false }; }}
-                onPointerCancel={() => { input.current = { ...input.current, [field]: false }; }}
-                onLostPointerCapture={() => { input.current = { ...input.current, [field]: false }; }}
-                onKeyDown={(event) => {
-                    if (event.key === ' ' || event.key === 'Enter') { event.preventDefault(); input.current = { ...input.current, [field]: true }; }
-                }}
-                onKeyUp={(event) => {
-                    if (event.key === ' ' || event.key === 'Enter') { event.preventDefault(); input.current = { ...input.current, [field]: false }; }
-                }}
-                onBlur={() => { input.current = { ...input.current, [field]: false }; }}>
-                {field === 'left' ? 'Left' : field === 'right' ? 'Right' : field}
-            </button>)}
+            <div className="fighter-movement" role="group" aria-label="Arcade joystick and movement buttons">
+                <div className="fighter-joystick" aria-hidden="true" data-disabled={disabled}
+                    onPointerDown={(event) => {
+                        if (disabled || joystickPointer.current !== null) return;
+                        event.preventDefault(); joystickPointer.current = event.pointerId;
+                        event.currentTarget.setPointerCapture(event.pointerId); moveJoystick(event);
+                    }}
+                    onPointerMove={moveJoystick} onPointerUp={releaseJoystick}
+                    onPointerCancel={releaseJoystick} onLostPointerCapture={releaseJoystick}>
+                    <span className="fighter-joystick-guide">↑<br />←&nbsp; →<br />↓</span>
+                    <span ref={joystickKnob} className="fighter-joystick-knob" />
+                </div>
+                <div className="fighter-directions">
+                    {controlButton('left', 'Move left')}{controlButton('jump', 'Jump')}{controlButton('right', 'Move right')}
+                </div>
+            </div>
+            <div className="fighter-action-buttons" role="group" aria-label="Arcade action buttons">
+                {controlButton('jab', 'Jab')}{controlButton('special', 'Special')}{controlButton('block', 'Block')}
+            </div>
         </div>
     </section>;
 }

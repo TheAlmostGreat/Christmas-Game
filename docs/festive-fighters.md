@@ -11,13 +11,18 @@ Knocking out a rival ends the match immediately. At timeout the most health
 remaining wins; equal health or simultaneous knockouts draw. The standard
 tournament placement scoring is awarded once, at the end.
 
+The arcade HUD has mirrored red-and-white candy-cane health bars, character
+portraits at the outer ends, and a central K.O. timer. Damage empties each bar
+from its portrait toward the timer; numeric health and accessible meters show
+the same host-authoritative value.
+
 | Action | Keyboard | Touch |
 | --- | --- | --- |
-| Move | Left/Right or A/D | Hold Left/Right |
-| Jump | Up, W or Space | Jump |
+| Move | Left/Right or A/D | Drag the arcade joystick left/right |
+| Jump | Up, W or Space | Joystick up (including diagonals), or Jump |
 | Jab | J | Hold Jab |
 | Character special | K | Hold Special |
-| Block | Down, S or L | Hold Block |
+| Block | Down, S or L | Joystick down, or hold Block |
 
 Jabs have a short wind-up, deal 8 damage within 88 world units and recover faster.
 Specials deal 15 damage within 120 units, but have a longer wind-up and recovery.
@@ -26,6 +31,20 @@ grounded, but prevents movement and attacks. Attacks and hit-stun also restrict
 movement. Jump over a rival to change sides or evade their attack height; jumping
 requires releasing and pressing again. Specials use each character's signature
 artwork but are close-range attacks, not simulated projectiles.
+Every character uses the same combat timing: jab starts dealing damage after
+5 simulation ticks (about 83 ms), special after 10 (about 167 ms). Specials
+intentionally recover more slowly than jabs, not more slowly for any character.
+Quick attack taps survive between animation frames, and taps made during
+recovery or brief hit-stun are buffered for up to 46 ticks. A buffered special
+takes priority over a held jab; holding buttons continues repeating attacks.
+Range, blocking, and hit-stun still apply.
+
+Signature artwork advances through the supplied character poses. Harry's money
+bag, Amber's bat, and other signature effects no longer reuse the first source
+silhouette for the whole attack. Separate props retain their caster where needed;
+wide effects are fitted inside the sprite cell rather than clipping the character.
+The plugin reads `players[].avatarId` for both fighters, so a host can supply
+per-match character selections without changing their lobby avatars.
 
 ## Movement and networking
 
@@ -46,8 +65,15 @@ Combat, health and results remain host-authoritative; latency can affect close
 hits. The host clock determines the countdown and timeout. Like other hosted
 games, the host tab must remain running.
 
-The arena follows both fighters and fits narrow portrait screens. Touch buttons
-support simultaneous movement/attack and release on cancellation, lost capture,
-window blur or visibility changes. Keyboard-focusable controls also support
-Space/Enter. No WebGL or external image service is needed. See
+The arena follows both fighters and fits narrow portrait screens. The arcade
+panel has a captured-pointer joystick with a neutral dead zone and independent
+round Jab, Special, and Block buttons. Hold the stick with one finger and attack
+with another; releasing one finger or key never releases another input source.
+Inputs release on cancellation, lost capture, window blur or visibility changes.
+Visible movement buttons retain accessible alternatives to dragging, and all
+keyboard-focusable buttons support Space/Enter. No WebGL or external image service is needed. See
 `public/sprites/README.md` for sprite extraction and regeneration.
+
+Validate with `node_modules/.bin/vitest run src/tournament/festiveFighters.test.tsx
+src/tournament/fighterControls.test.ts` and, with Pillow installed,
+`python -m unittest discover -s scripts -p 'test_fighter_sprites.py'`.
