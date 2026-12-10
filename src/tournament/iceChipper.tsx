@@ -7,7 +7,7 @@ import { rankCompetitors } from './scoring';
 import type { GamePlugin, Placements, PlayerGameProps, Round } from './types';
 import '../styles/ice-chipper.css';
 
-export const ICE_TAPS = 200;
+export const ICE_TAPS = 400;
 export const ROUND_MS = 60_000;
 export const READY_MS = 3_000;
 /** Host-side ceiling on accepted taps, generous for fast human tapping while rejecting scripted floods. */
@@ -121,7 +121,6 @@ function ChipperView({ round, playerId, players, player, send, hostClockOffset =
 
     const hostNow = now - hostClockOffset;
     const hits = data.finished ? serverHits : Math.max(localHits, serverHits);
-    const remaining = remainingPercent(hits);
     const secondsLeft = Math.max(0, Math.ceil((data.endsAt - Math.max(data.startsAt, data.finishedAt ?? hostNow)) / 1000));
     const countdown = Math.ceil((data.startsAt - hostNow) / 1000);
     const name = (id: string): string => players?.find((item) => item.id === id)?.name ?? (id === playerId ? me?.name ?? 'You' : 'Player');
@@ -136,17 +135,15 @@ function ChipperView({ round, playerId, players, player, send, hostClockOffset =
     return <section className="chipper-game">
         <div className="chipper-stage">
             <div ref={mount} className="chipper-scene" tabIndex={0} role="application"
-                aria-label={`Your iceberg: ${percentLabel(hits)} remaining. Tap, or press Space or Enter, to swing the pickaxe.`} />
+                aria-label="Your iceberg. Tap, or press Space or Enter, to swing the pickaxe." />
             <div className="chipper-hud" aria-hidden="true">
                 <div className="chipper-topbar">
                     <span className={`chipper-timer${!data.finished && secondsLeft <= 10 && countdown <= 0 ? ' urgent' : ''}`}>⏱ {secondsLeft}s</span>
-                    <span className="chipper-meter"><span style={{ width: `${remaining}%` }} /></span>
-                    <span className="chipper-percent">{percentLabel(hits)}</span>
                 </div>
                 {banner && <div key={banner} className={`chipper-banner${data.finished ? ' final' : ''}`}>{banner}</div>}
                 <div key={bump} className="chipper-avatar">
                     <AvatarPortrait avatarId={me?.avatarId ?? null} />
-                    <span>{me?.name ?? 'You'}<br /><small>{hits} / {ICE_TAPS} chips</small></span>
+                    <span>{me?.name ?? 'You'}</span>
                 </div>
             </div>
         </div>
@@ -161,7 +158,7 @@ function ChipperView({ round, playerId, players, player, send, hostClockOffset =
                 <span className="chipper-meter small"><span style={{ width: `${remainingPercent(data.hits[id]!)}%` }} /></span>
                 <strong>{data.hits[id] === ICE_TAPS ? 'Smashed!' : percentLabel(data.hits[id]!)}</strong>
             </li>)}</ol>
-        </> : <p className="hint">Tap the screen as fast as you can to chip away your iceberg ({ICE_TAPS} chips). First to smash it wins; when the {ROUND_MS / 1000}-second clock runs out, the least ice left wins. With a keyboard, focus the iceberg and press Space or Enter.</p>}
+        </> : <p className="hint">Tap the screen as fast as you can to chip away your iceberg. First to smash it wins; when the {ROUND_MS / 1000}-second clock runs out, the least ice left wins. With a keyboard, focus the iceberg and press Space or Enter.</p>}
     </section>;
 }
 
@@ -195,7 +192,7 @@ export const iceChipper: GamePlugin = {
     previewBotAction: (round, id) => {
         const data = state(round), now = Date.now(), index = data.order.indexOf(id);
         if (data.finished || now < data.startsAt || now >= data.endsAt || index < 0) return null;
-        const rate = 2.2 + (index % 5) * .35;
+        const rate = 3.5 + (index % 5) * .6;
         const target = Math.min(ICE_TAPS, Math.floor((now - data.startsAt) / 1000 * rate));
         return target > data.hits[id]! ? { hits: target } : null;
     },

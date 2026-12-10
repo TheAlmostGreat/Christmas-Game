@@ -18,7 +18,7 @@ const state = (round: Round): GauntletTestState => round.data as GauntletTestSta
 const pointAt = (angle: number, radius = 6.2): { x: number; z: number } => ({ x: Math.cos(angle) * radius, z: Math.sin(angle) * radius });
 const contactTime = (angle: number, radius = 6.2): number => {
     const contactAngle = angle - Math.asin(.95 / radius), speed = Math.PI / 2;
-    return 12_000 + 2 * contactAngle / (speed + Math.sqrt(speed ** 2 + .16 * contactAngle)) * 1000;
+    return 20_000 + 2 * contactAngle / (speed + Math.sqrt(speed ** 2 + .16 * contactAngle)) * 1000;
 };
 const fixture = (positions: Record<string, { x: number; z: number }>): Round => {
     const round = garlandGauntlet.createRound(Object.keys(positions));
@@ -31,7 +31,63 @@ const fixture = (positions: Record<string, { x: number; z: number }>): Round => 
 
 describe('Garland Gauntlet arena', () => {
     beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(10_000); });
-    afterEach(() => { vi.useRealTimers(); });
+    afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
+
+    it('counts down from ten before rotation, jumps or eliminations can start', () => {
+        const round = garlandGauntlet.createRound(['one', 'two']), data = state(round);
+        expect(data.startedAt).toBe(20_000);
+        for (let second = 0; second < 10; second++) {
+            vi.setSystemTime(10_000 + second * 1000);
+            const html = renderToStaticMarkup(createElement(garlandGauntlet.PlayerView, { round, playerId: 'one', send: () => undefined }));
+            expect(html).toContain(`aria-label="Game starts in ${10 - second} seconds"`);
+            expect(html).toContain(`<strong>${10 - second}</strong>`);
+            const arena = vi.mocked(PartyArena).mock.calls.at(-1)![0];
+            expect(arena.lines![0]!.to).toEqual({ x: gauntletArena.garlandLength, z: 0 });
+            expect(arena.onMove).toBeDefined();
+            expect(garlandGauntlet.tick!(round, Date.now())).toBeNull();
+            expect(garlandGauntlet.play(round, 'one', { jump: true })).toBeNull();
+        }
+        vi.setSystemTime(data.startedAt - 1);
+        expect(garlandGauntlet.play(round, 'one', { jump: true })).toBeNull();
+        vi.setSystemTime(data.startedAt);
+        const html = renderToStaticMarkup(createElement(garlandGauntlet.PlayerView, { round, playerId: 'one', send: () => undefined }));
+        expect(html).not.toContain('gauntlet-countdown');
+        expect(garlandGauntlet.play(round, 'one', { jump: true })).not.toBeNull();
+        vi.setSystemTime(data.startedAt + 30);
+        renderToStaticMarkup(createElement(garlandGauntlet.PlayerView, { round, playerId: 'one', send: () => undefined }));
+        expect(vi.mocked(PartyArena).mock.calls.at(-1)![0].lines![0]!.to.z).toBeGreaterThan(0);
+    });
+
+    it('uses the host clock for the same countdown on every client', () => {
+        const round = garlandGauntlet.createRound(['one', 'two']);
+        vi.setSystemTime(25_000);
+        const html = renderToStaticMarkup(createElement(garlandGauntlet.PlayerView, {
+            round, playerId: 'one', hostClockOffset: 10_000, send: () => undefined
+        }));
+        expect(html).toContain('aria-label="Game starts in 5 seconds"');
+        expect(vi.mocked(PartyArena).mock.calls.at(-1)![0].lines![0]!.to.z).toBe(0);
+    });
+
+    it('lets arena taps jump only after the countdown and outside jump recovery', () => {
+        const round = garlandGauntlet.createRound(['one', 'two']), send = vi.fn(), data = state(round);
+        const render = (current = round): void => {
+            renderToStaticMarkup(createElement(garlandGauntlet.PlayerView, { round: current, playerId: 'one', send }));
+        };
+        render();
+        vi.mocked(PartyArena).mock.calls.at(-1)![0].onTap!();
+        expect(send).not.toHaveBeenCalled();
+        vi.setSystemTime(data.startedAt);
+        render();
+        vi.mocked(PartyArena).mock.calls.at(-1)![0].onTap!();
+        expect(send).toHaveBeenCalledExactlyOnceWith({ jump: true });
+        const jumped = garlandGauntlet.play(round, 'one', { jump: true })!.round;
+        send.mockClear();
+        render(jumped);
+        vi.mocked(PartyArena).mock.calls.at(-1)![0].onTap!();
+        expect(send).not.toHaveBeenCalled();
+        render({ ...round, data: { ...data, alive: ['two'] } });
+        expect(vi.mocked(PartyArena).mock.calls.at(-1)![0].onTap).toBeUndefined();
+    });
 
     it('balances every supported player count across four distinct roomy platforms', () => {
         expect(gauntletArena.platforms).toHaveLength(4);
@@ -50,6 +106,34 @@ describe('Garland Gauntlet arena', () => {
                 const platform = gauntletArena.platforms[data.platforms[id]!]!, point = data.positions[id]!;
                 expect(platform.radius - gauntletArena.playerRadius - Math.hypot(point.x - platform.x, point.z - platform.z)).toBeGreaterThan(.8);
             }
+        }
+    });
+
+    it('randomizes platform seats independently of tournament teams', () => {
+        const ids = Array.from({ length: 12 }, (_, i) => `p${i}`);
+        const random = vi.spyOn(Math, 'random').mockReturnValue(0);
+        const data = state(garlandGauntlet.createRound(ids, [ids.slice(0, 6), ids.slice(6)]));
+        const regrouped = state(garlandGauntlet.createRound(ids, [ids.filter((_, i) => i % 2 === 0), ids.filter((_, i) => i % 2 !== 0)]));
+        expect(data.platforms).toEqual(regrouped.platforms);
+        for (let platform = 0; platform < 4; platform++) {
+            const occupants = ids.filter((id) => data.platforms[id] === platform);
+            expect(occupants).toHaveLength(3);
+            expect(occupants.some((id) => ids.indexOf(id) < 6)).toBe(true);
+            expect(occupants.some((id) => ids.indexOf(id) >= 6)).toBe(true);
+        }
+        random.mockReturnValue(.999);
+        expect(state(garlandGauntlet.createRound(ids)).platforms).not.toEqual(data.platforms);
+        expect(ids).toEqual(Array.from({ length: 12 }, (_, i) => `p${i}`));
+    });
+
+    it('does not give players platform uniforms that imply teams', () => {
+        const round = garlandGauntlet.createRound(Array.from({ length: 12 }, (_, i) => `p${i}`)), data = state(round);
+        const html = renderToStaticMarkup(createElement(garlandGauntlet.PlayerView, { round, playerId: data.order[0]!, send: () => undefined }));
+        expect(html).toContain('everyone competes individually');
+        const actors = vi.mocked(PartyArena).mock.calls.at(-1)![0].actors;
+        for (let platform = 0; platform < 4; platform++) {
+            const occupants = actors.filter((actor) => data.platforms[actor.id] === platform);
+            expect(new Set(occupants.map((actor) => actor.color)).size).toBe(3);
         }
     });
 
@@ -273,7 +357,7 @@ describe('Garland Gauntlet arena', () => {
 
     it('ties genuinely simultaneous final collisions', () => {
         const round = fixture({ one: { x: -3 - .95 * Math.SQRT2, z: 3 }, two: { x: -4.5 - .95 * Math.SQRT2, z: 4.5 } });
-        const hit = garlandGauntlet.tick!(round, 13_500)!;
+        const hit = garlandGauntlet.tick!(round, 21_500)!;
         expect(state(hit.round).alive).toEqual([]);
         expect(state(hit.round).winners.sort()).toEqual(['one', 'two']);
         expect(hit.awards).toEqual({ one: 2, two: 2 });
