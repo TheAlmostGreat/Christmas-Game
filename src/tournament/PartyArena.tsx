@@ -8,7 +8,7 @@ import type { Player } from './types';
 import '../styles/party-arena.css';
 
 export interface ArenaPoint { x: number; z: number }
-export interface ArenaActor extends ArenaPoint { id: string; y?: number; color?: string | undefined; label?: string }
+export interface ArenaActor extends ArenaPoint { id: string; y?: number; color?: string | undefined; label?: string; jumping?: boolean }
 export interface ArenaProp extends ArenaPoint {
     id: string; kind: 'box' | 'penguin' | 'wall' | 'ramp' | 'pole' | 'face' | 'star';
     y?: number; width?: number; depth?: number; height?: number; color?: string | undefined;
@@ -243,7 +243,8 @@ export function PartyArena(input: ArenaProps): React.ReactNode {
                         markers.set(actor.id, marker.dispose);
                         actors.set(actor.id, group); world.add(group); group.position.set(actor.x, actor.y ?? 0, actor.z);
                     }
-                    const target = new THREE.Vector3(actor.x, actor.y ?? 0, actor.z);
+                    const jump = actor.jumping ? Math.abs(Math.sin(performance.now() / 300)) * 1.1 : 0;
+                    const target = new THREE.Vector3(actor.x, (actor.y ?? 0) + jump, actor.z);
                     group.position.lerp(target, .3);
                     if (actor.id === current.playerId) group.scale.setScalar(1.15);
                 });

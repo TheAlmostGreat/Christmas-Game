@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { shufflePlayers } from './partyArt';
 import PartyArena, { type ArenaPoint } from './PartyArena';
 import { rankCompetitors } from './scoring';
@@ -7,11 +7,16 @@ import '../styles/gingerbread-slice.css';
 
 interface Point { x: number; y: number }
 export interface SliceTeam {
-    players: string[]; stage: number; ends: [ArenaPoint, ArenaPoint]; locked: string[];
-    error: number; lastError: number | null;
+    players: string[]; ends: [ArenaPoint, ArenaPoint]; locked: string[];
+    error: number; errors: number[];
 }
-export interface SliceState { teams: SliceTeam[]; finished: boolean; winners: number[] }
+export interface SliceState {
+    teams: SliceTeam[]; stage: number; phase: 'cut' | 'results' | 'finished';
+    deadline: number; finished: boolean; winners: string[][];
+}
 
+export const CUT_MS = 15_000;
+export const CUT_RESULTS_MS = 4_000;
 export const sliceShapes: ArenaPoint[][] = [
     [{ x: -1, z: -3 }, { x: 1, z: -3 }, { x: 1.5, z: -2 }, { x: 1, z: -1.5 },
         { x: 3, z: -2 }, { x: 3.5, z: -1 }, { x: 1.5, z: 0 }, { x: 2.5, z: 2.5 },
@@ -25,7 +30,23 @@ export const sliceShapes: ArenaPoint[][] = [
 const names = ['Dancing gingerbread', 'Festive steak', "Santa's sack"];
 const state = (round: Round): SliceState => round.data as SliceState;
 const initialEnds = (): [ArenaPoint, ArenaPoint] => [{ x: 0, z: -4 }, { x: 0, z: 4 }];
-const owner = (team: SliceTeam, slot: number): string => team.players[(team.stage * 2 + slot) % team.players.length]!;
+const pairCount = (team: SliceTeam): number => Math.ceil(team.players.length / 2);
+const owner = (team: SliceTeam, stage: number, slot: number): string => {
+    const first = (stage % pairCount(team)) * 2;
+    return team.players[first + slot] ?? team.players[first]!;
+};
+const pair = (team: SliceTeam, stage: number): string[] => [...new Set([owner(team, stage, 0), owner(team, stage, 1)])];
+const cutCount = (teams: SliceTeam[]): number => {
+    const counts = teams.map(pairCount);
+    let total = 3;
+    while (counts.some((count) => total % count !== 0)) total++;
+    return total;
+};
+const pairResults = (teams: SliceTeam[]): { players: string[]; error: number }[] => teams.flatMap((team) =>
+    Array.from({ length: pairCount(team) }, (_, index) => {
+        const errors = team.errors.filter((_, stage) => stage % pairCount(team) === index);
+        return { players: pair(team, index), error: errors.reduce((sum, error) => sum + error, 0) / errors.length };
+    }));
 
 function signedArea(points: ArenaPoint[]): number {
     return points.reduce((sum, p, i) => {
@@ -48,37 +69,72 @@ export function endpointError(shape: ArenaPoint[], a: ArenaPoint, b: ArenaPoint)
     return Math.round(Math.abs(Math.abs(signedArea(clipped)) / Math.abs(signedArea(shape)) - .5) * 20000) / 100;
 }
 
-/** Retained area helper for rectangular cut comparisons. */
 export function sliceError(shape: Point[], top: number, bottom: number): number {
     return endpointError(shape.map((p) => ({ x: p.x, z: p.y })), { x: top, z: 0 }, { x: bottom, z: 100 });
 }
 
-function SliceView({ round, playerId, players, send }: PlayerGameProps): React.ReactNode {
+function resolveCut(round: Round, now: number): { round: Round; awards?: Record<string, number>; placements?: string[][][] } {
+    const data = state(round);
+    const teams = data.teams.map((team) => {
+        const error = endpointError(sliceShapes[data.stage % sliceShapes.length]!, team.ends[0], team.ends[1]);
+        return { ...team, error: team.error + error, errors: [...team.errors, error] };
+    });
+    const finished = data.stage === cutCount(teams) - 1;
+    const pairs = finished ? pairResults(teams) : [];
+    const placements = finished ? rankCompetitors(pairs.map((entry) => ({ players: entry.players, value: -Math.round(entry.error * 1000) }))) : undefined;
+    const winners = placements?.[0] ?? [];
+    const awards = finished ? Object.fromEntries(winners.flatMap((winner) => winner.map((id) => [id, winners.length === 1 ? 5 : 2]))) : undefined;
+    return { round: { ...round, data: { ...data, teams, phase: finished ? 'finished' : 'results',
+        deadline: now + CUT_RESULTS_MS, finished, winners } }, ...(awards && placements ? { awards, placements } : {}) };
+}
+
+function SliceView({ round, playerId, players, send, hostClockOffset = 0 }: PlayerGameProps): React.ReactNode {
     const data = state(round), index = data.teams.findIndex((team) => team.players.includes(playerId));
     const [soloSlot, setSoloSlot] = useState<0 | 1>(0);
-    if (index < 0) return <p>This contest is underway. You can play in the next game.</p>;
-    const team = data.teams[index]!;
-    const slot = team.players.length === 1 ? soloSlot : owner(team, 0) === playerId ? 0 : owner(team, 1) === playerId ? 1 : -1;
-    const active = !data.finished && team.stage < 3 && slot >= 0 && !team.locked.includes(playerId);
+    const [now, setNow] = useState(Date.now);
+    useEffect(() => {
+        const timer = window.setInterval(() => { setNow(Date.now()); }, 100);
+        return () => { clearInterval(timer); };
+    }, []);
+    if (index < 0 && !data.finished) return <p>This contest is underway. You can play in the next game.</p>;
+    const team = data.teams[index] ?? data.teams[0]!;
+    const slot = index < 0 ? -1 : team.players.length === 1 ? soloSlot : owner(team, data.stage, 0) === playerId ? 0 : owner(team, data.stage, 1) === playerId ? 1 : -1;
+    const active = data.phase === 'cut' && now - hostClockOffset < data.deadline && slot >= 0 && !team.locked.includes(playerId);
     const name = (id: string): string => players?.find((p) => p.id === id)?.name ?? 'Player';
-    const actors = data.teams.flatMap((item, teamIndex) => item.players.map((id, i) => {
-        const endpoint = item.players.length === 1 && id === playerId ? item.ends[soloSlot] : owner(item, 0) === id ? item.ends[0] : owner(item, 1) === id ? item.ends[1] : { x: -4, z: -3 + i };
-        return { id, x: endpoint.x + (teamIndex === 0 ? -6 : 6), z: endpoint.z, label: name(id) };
-    }));
+    const cutters = pair(team, data.stage);
+    const actors = cutters.map((id) => {
+        const endpoint = team.ends[team.players.length === 1 && id === playerId ? soloSlot : owner(team, data.stage, 0) === id ? 0 : 1];
+        return { id, ...endpoint, label: name(id) };
+    });
+    const winners = data.winners.flat();
+    const winningActors = winners.map((id, i) => ({ id, x: (i - (winners.length - 1) / 2) * 2, z: 0, label: name(id), jumping: true }));
+    const results = data.phase !== 'cut';
+    const leaderboard = data.teams.flatMap((item) => item.players.map((id) => {
+        const cuts = item.errors.filter((_, stage) => owner(item, stage, 0) === id || owner(item, stage, 1) === id);
+        return { id, accuracy: cuts.length ? 100 - cuts.reduce((sum, error) => sum + error, 0) / cuts.length : null,
+            last: cuts.length ? 100 - cuts[cuts.length - 1]! : null };
+    })).sort((a, b) => (b.accuracy ?? -1) - (a.accuracy ?? -1));
     return <section className="slice-game">
-        <p><strong>{names[Math.min(team.stage, 2)]} · Cut {Math.min(team.stage + 1, 3)}/3 · Difference {team.error.toFixed(2)}</strong></p>
-        <p>Walk your character around the shape to drag your end of the cutting line. Coordinate with your partner, then both lock the line. The most even three cuts win.</p>
-        <PartyArena players={players} playerId={playerId} actors={actors} size={12} label="Two 3D cutting tables with partner-held cutting lines"
-            polygons={data.teams.map((item, i) => ({ id: `shape-${i}`, points: sliceShapes[Math.min(item.stage, 2)]!.map((p) => ({ x: p.x + (i === 0 ? -6 : 6), z: p.z })), color: i === 0 ? '#6B3E26' : '#D7263D', height: .7 }))}
-            lines={data.teams.map((item, i) => ({ id: `cut-${i}`, from: { x: item.ends[0].x + (i === 0 ? -6 : 6), z: item.ends[0].z }, to: { x: item.ends[1].x + (i === 0 ? -6 : 6), z: item.ends[1].z }, y: .95 }))}
-            {...(active ? { onMove: (p: ArenaPoint) => { send({ stage: team.stage, type: 'move', slot, x: p.x - (index === 0 ? -6 : 6), z: p.z }); } } : {})} />
-        {data.finished ? <p role="status">{data.winners.includes(index) ? 'Your team wins!' : 'The other team wins!'}</p>
-            : team.stage === 3 ? <p role="status">Your cuts are complete. Waiting for the other team.</p>
-                : slot < 0 ? <p role="status">This cut is held by {name(owner(team, 0))} and {name(owner(team, 1))}. You will rotate in for a later cut.</p>
-                    : <button type="button" disabled={!active} onClick={() => { send({ stage: team.stage, type: 'lock' }); }}>Lock cutting line</button>}
-        {team.players.length === 1 && !data.finished && <button type="button" className="secondary" disabled={!active}
+        <p><strong>{names[data.stage % names.length]} · Cut {data.stage + 1}/{cutCount(data.teams)}{data.phase === 'cut' ? ` · ${Math.max(0, Math.ceil((data.deadline + hostClockOffset - now) / 1000))}s` : ''}</strong></p>
+        {!results && <p>Move your end of the line, then both cutters lock it. The current line is cut when the timer runs out.</p>}
+        <div className="slice-scene">
+            {data.phase === 'finished' ? <PartyArena players={players} playerId={playerId} actors={winningActors} size={7} label="Winning cutters celebrate" />
+                : <PartyArena players={players} playerId={playerId} actors={actors} size={7} label="Your team's cutting table"
+                    polygons={[{ id: 'shape', points: sliceShapes[data.stage % sliceShapes.length]!, color: '#6B3E26', height: .7 }]}
+                    lines={[{ id: 'cut', from: team.ends[0], to: team.ends[1], y: .95 }]}
+                    {...(active ? { onMove: (p: ArenaPoint) => { send({ stage: data.stage, type: 'move', slot, x: p.x, z: p.z }); } } : {})} />}
+            {results && <div className="slice-leaderboard" role="status" key={data.stage}>
+                <h3>{data.finished ? 'Final results' : `Cut ${data.stage + 1} results`}</h3>
+                {data.finished && <p>{winners.map(name).join(' & ')} win{data.winners.length > 1 ? ' in a tie' : ''}!</p>}
+                <p>Average accuracy · 100% is a perfect half</p>
+                <ol>{leaderboard.map((entry) => <li key={entry.id}><span>{name(entry.id)}</span><strong>{entry.accuracy === null ? 'Awaiting a cut' : `${entry.accuracy.toFixed(2)}%`}</strong>
+                    {entry.last !== null && <small> · Last cut {entry.last.toFixed(2)}%</small>}</li>)}</ol>
+            </div>}
+        </div>
+        {data.phase === 'cut' && (slot < 0 ? <p role="status">{cutters.map(name).join(' and ')} are cutting. You will rotate in for a later cut.</p>
+            : <button type="button" disabled={!active} onClick={() => { send({ stage: data.stage, type: 'lock' }); }}>Lock cutting line</button>)}
+        {team.players.length === 1 && data.phase === 'cut' && <button type="button" className="secondary" disabled={!active}
             onClick={() => { setSoloSlot(soloSlot === 0 ? 1 : 0); }}>Hold the other endpoint</button>}
-        {team.lastError !== null && <p>Last cut difference: {team.lastError.toFixed(2)}%</p>}
     </section>;
 }
 
@@ -87,18 +143,18 @@ export const gingerbreadSlice: GamePlugin = {
     createRound: (ids, sides) => {
         if (ids.length < 2 || ids.length > 12 || new Set(ids).size !== ids.length) throw new Error('Gingerbread Slice needs 2 to 12 different players.');
         const order = shufflePlayers(ids);
-        const teams = [0, 1].map((i): SliceTeam => ({ players: sides?.[i] ?? order.filter((_, j) => j % 2 === i), stage: 0, ends: initialEnds(), locked: [], error: 0, lastError: null }));
-        return { id: crypto.randomUUID(), gameId: 'gingerbread-slice', data: { teams, finished: false, winners: [] } };
+        const teams = [0, 1].map((i): SliceTeam => ({ players: sides?.[i] ?? order.filter((_, j) => j % 2 === i), ends: initialEnds(), locked: [], error: 0, errors: [] }));
+        return { id: crypto.randomUUID(), gameId: 'gingerbread-slice', data: { teams, stage: 0, phase: 'cut', deadline: Date.now() + CUT_MS, finished: false, winners: [] } };
     },
     addPlayer: (round) => round,
     play: (round, id, action) => {
         const data = state(round), index = data.teams.findIndex((team) => team.players.includes(id));
-        if (index < 0 || data.finished || typeof action !== 'object' || action === null || !('stage' in action) || !('type' in action)) return null;
+        if (index < 0 || data.phase !== 'cut' || Date.now() >= data.deadline || typeof action !== 'object' || action === null || !('stage' in action) || !('type' in action)) return null;
         const team = data.teams[index]!;
-        if (team.stage >= 3 || action.stage !== team.stage || ![owner(team, 0), owner(team, 1)].includes(id) || team.locked.includes(id)) return null;
+        if (action.stage !== data.stage || ![owner(team, data.stage, 0), owner(team, data.stage, 1)].includes(id) || team.locked.includes(id)) return null;
         let updated: SliceTeam;
         if (action.type === 'move') {
-            if (!('slot' in action) || (action.slot !== 0 && action.slot !== 1) || owner(team, action.slot) !== id
+            if (!('slot' in action) || (action.slot !== 0 && action.slot !== 1) || owner(team, data.stage, action.slot) !== id
                 || !('x' in action) || !('z' in action) || typeof action.x !== 'number' || typeof action.z !== 'number'
                 || !Number.isFinite(action.x) || !Number.isFinite(action.z) || Math.abs(action.x) > 4.5 || Math.abs(action.z) > 4.5
                 || Math.hypot(action.x, action.z) < 3.8) return null;
@@ -107,24 +163,26 @@ export const gingerbreadSlice: GamePlugin = {
             const ends: [ArenaPoint, ArenaPoint] = [...team.ends];
             ends[action.slot] = { x: action.x, z: action.z };
             updated = { ...team, ends };
-        } else if (action.type === 'lock') {
-            const locked = [...team.locked, id], holders = new Set([owner(team, 0), owner(team, 1)]);
-            if ([...holders].every((holder) => locked.includes(holder))) {
-                const error = endpointError(sliceShapes[team.stage]!, team.ends[0], team.ends[1]);
-                updated = { ...team, stage: team.stage + 1, ends: initialEnds(), locked: [], error: team.error + error, lastError: error };
-            } else updated = { ...team, locked };
-        } else return null;
-        const teams = data.teams.map((item, i) => i === index ? updated : item), finished = teams.every((item) => item.stage === 3);
-        const best = Math.min(...teams.map((item) => item.error));
-        const winners = finished ? teams.flatMap((item, i) => Math.abs(item.error - best) < .001 ? [i] : []) : [];
-        const awards = finished ? Object.fromEntries(winners.flatMap((i) => teams[i]!.players.map((player) => [player, winners.length === 1 ? 5 : 2]))) : undefined;
-        const placements = finished ? rankCompetitors(teams.map((item) => ({ players: item.players, value: -Math.round(item.error * 1000) }))) : undefined;
-        return { round: { ...round, data: { teams, finished, winners } }, points: 0, ...(awards ? { awards, placements } : {}) };
+        } else if (action.type === 'lock') updated = { ...team, locked: [...team.locked, id] };
+        else return null;
+        const teams = data.teams.map((item, i) => i === index ? updated : item);
+        const next = { ...round, data: { ...data, teams } };
+        if (teams.every((item) => [owner(item, data.stage, 0), owner(item, data.stage, 1)].every((holder) => item.locked.includes(holder)))) {
+            return { ...resolveCut(next, Date.now()), points: 0 };
+        }
+        return { round: next, points: 0 };
+    },
+    tick: (round, now) => {
+        const data = state(round);
+        if (data.phase === 'finished' || now < data.deadline) return null;
+        if (data.phase === 'cut') return resolveCut(round, now);
+        return { round: { ...round, data: { ...data, stage: data.stage + 1, phase: 'cut', deadline: now + CUT_MS,
+            teams: data.teams.map((team) => ({ ...team, ends: initialEnds(), locked: [] })) } } };
     },
     previewBotAction: (round, id) => {
         const data = state(round), team = data.teams.find((item) => item.players.includes(id));
-        if (!team || data.finished || team.stage === 3 || team.locked.includes(id) || ![owner(team, 0), owner(team, 1)].includes(id)) return null;
-        return { stage: team.stage, type: 'lock' };
+        if (!team || data.phase !== 'cut' || Date.now() >= data.deadline || team.locked.includes(id) || ![owner(team, data.stage, 0), owner(team, data.stage, 1)].includes(id)) return null;
+        return { stage: data.stage, type: 'lock' };
     },
     PlayerView: SliceView
 };
