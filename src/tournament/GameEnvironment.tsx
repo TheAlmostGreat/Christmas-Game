@@ -8,7 +8,7 @@ const environments: Record<string, ChristmasEnvironment> = {
     'ice-bump': 'ice', 'holiday-rooms': 'village', chameleon: 'forest',
     'merry-mug-match': 'workshop', 'present-pop': 'village', 'gingerbread-slice': 'kitchen',
     'solstice-sled': 'sky', 'jingle-jump': 'forest', 'workshop-wander': 'workshop',
-    'garland-gauntlet': 'forest', 'penguin-parade': 'ice', 'ice-chipper': 'ice'
+    'garland-gauntlet': 'ice', 'penguin-parade': 'ice', 'ice-chipper': 'ice', 'festive-fighters': 'village'
 };
 export const environmentForGame = (gameId: string): ChristmasEnvironment => environments[gameId] ?? 'village';
 const EnvironmentContext = createContext<{ theme: ChristmasEnvironment; seed: string }>({ theme: 'village', seed: '' });

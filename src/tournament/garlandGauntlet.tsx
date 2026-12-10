@@ -20,7 +20,7 @@ interface GauntletState {
     winners: string[];
 }
 
-const READY_MS = 2_000, JUMP_MS = 900, COOLDOWN_MS = 1_100;
+const READY_MS = 10_000, JUMP_MS = 900, COOLDOWN_MS = 1_100;
 const TAU = Math.PI * 2, INITIAL_SPEED = TAU / 4, ACCELERATION = .08, PLATFORM_RADIUS = 3.2;
 export const gauntletArena = {
     playerRadius: .55, garlandLength: 10, garlandWidth: .8,
@@ -137,11 +137,18 @@ function GauntletView({ round, playerId, players, send, hostClockOffset = 0 }: P
     if (!data.order.includes(playerId)) return <p>This contest is underway. You can play in the next game.</p>;
     const hostNow = now - hostClockOffset, active = !data.finished && data.alive.includes(playerId);
     const rotating = hostNow >= data.startedAt, angle = sweepAngle(data, data.finished ? data.updatedAt : hostNow);
+    const countdown = Math.max(0, Math.ceil((data.startedAt - hostNow) / 1000));
     const name = (id: string): string => players?.find((player) => player.id === id)?.name ?? 'Player';
+    const jump = (): void => {
+        if (!active || !canJump(data, playerId, hostNow)) return;
+        setError(''); send({ jump: true });
+    };
     return <section className="gauntlet-game">
-        <p>Players are spread evenly across four platforms. Move around your platform with arrows or ground taps and jump just before the thick garland reaches your feet. It sweeps every platform continuously and gets faster. A hit launches you off. Last penguin standing wins!</p>
+        <p>Players are randomly spread evenly across four ice floes in the water, regardless of tournament teams. Floes are starting positions, not teams: everyone competes individually. Drag your finger to move around your floe and tap the arena to jump just before the thick garland reaches your feet. Arrow keys and the Jump button also work. The garland sweeps every floe continuously and gets faster. A hit launches you off. Last penguin standing wins!</p>
         <p><strong>{data.alive.length} / {data.order.length} standing</strong></p>
+        <div className="gauntlet-arena">
         <PartyArena players={players} label="Garland Gauntlet four-platform rotating arena" playerId={playerId} size={10} walking platforms={gauntletArena.platforms}
+            onTap={active ? jump : undefined}
             onMove={active ? (move) => {
                 if (!Number.isFinite(move.x) || !Number.isFinite(move.z) || !onPlatform(data, playerId, move)) { setError('Stay on your assigned platform.'); return; }
                 const from = data.positions[playerId]!, distance = Math.hypot(move.x - from.x, move.z - from.z);
@@ -151,27 +158,31 @@ function GauntletView({ round, playerId, players, send, hostClockOffset = 0 }: P
                 if (data.alive.some((id) => id !== playerId && pathDistance(from, to, data.positions[id]!) < gauntletArena.playerRadius * 2)) { setError('Another penguin blocks that path.'); return; }
                 setError(''); send({ move: to });
             } : undefined}
-            actors={data.order.map((id) => {
+            actors={data.order.map((id, index) => {
                 const hit = data.knocked[id], point = data.positions[id]!;
                 const elapsed = data.jumps[id] === undefined ? JUMP_MS : hostNow - data.jumps[id];
                 const flight = hit ? Math.max(0, Math.min(1.3, (hostNow - hit.at) / 1000)) : 0;
                 const radius = Math.hypot(point.x, point.z);
                 return { id, x: point.x + flight * (point.x * 14 - point.z * 6) / radius,
                     z: point.z + flight * (point.z * 14 + point.x * 6) / radius,
-                    label: name(id), color: gauntletArena.platforms[data.platforms[id]!]!.color,
+                    label: name(id), color: `hsl(${index / data.order.length * 360}, 65%, 55%)`,
                     y: hit ? 4 * flight - 14 * flight * flight : elapsed >= 0 && elapsed < JUMP_MS ? 1.8 * Math.sin(Math.PI * elapsed / JUMP_MS) : 0 };
             })}
             props={[{ id: 'center-pole', kind: 'pole', x: 0, z: 0, height: 2.5, width: 1, depth: 1, color: '#9a6142' }]}
             lines={[{ id: 'rotating-garland', kind: 'garland', width: gauntletArena.garlandWidth,
                 from: { x: 0, z: 0 }, to: { x: Math.cos(angle) * gauntletArena.garlandLength, z: Math.sin(angle) * gauntletArena.garlandLength },
                 y: .45, color: '#188846' }]} />
+            {countdown > 0 && !data.finished && <div className="gauntlet-countdown" role="timer" aria-live="polite" aria-label={`Game starts in ${countdown} seconds`}>
+                <span>Get ready!</span><strong>{countdown}</strong>
+            </div>}
+        </div>
         {error && <p role="alert">{error}</p>}
         {data.finished ? <p role="status">{data.winners.includes(playerId) ? data.winners.length === 1 ? 'You win!' : 'You tie!' : `${data.winners.map(name).join(' and ')} wins!`}</p>
             : !active ? <p role="status">The garland knocked you off. Cheer on the remaining penguins!</p>
                 : <><p className="gauntlet-signal" role="status"><strong>{rotating ? 'Jump over the garland!' : 'Get into position!'}</strong>
-                    {!rotating && ` ${Math.max(0, (data.startedAt - hostNow) / 1000).toFixed(1)}s`}</p>
+                    {!rotating && ` ${countdown}s`}</p>
                     <div className="gauntlet-controls"><button type="button" disabled={!canJump(data, playerId, hostNow)}
-                        onClick={() => { setError(''); send({ jump: true }); }}>Jump</button></div>
+                        onClick={jump}>Jump</button></div>
                     <p>Jumps last 0.9 seconds. Land and recover before jumping again.</p></>}
     </section>;
 }

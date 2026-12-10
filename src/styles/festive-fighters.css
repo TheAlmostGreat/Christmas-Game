@@ -1,0 +1,25 @@
+.festive-fighters { width: 100%; max-width: 860px; margin: auto; }
+.fighter-scoreboard { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.fighter-health { display: grid; grid-template-columns: 48px minmax(0, 1fr); align-items: center; gap: 4px 8px; padding: 8px; border: 3px solid var(--ink); border-radius: 12px; background: var(--cream); color: var(--ink); }
+.fighter-health > svg, .fighter-health > img { width: 48px; height: 48px; border-radius: 12px; grid-row: span 2; object-fit: cover; }
+.fighter-health label { overflow-wrap: anywhere; font-size: 14px; }
+.fighter-health strong { display: block; white-space: nowrap; }
+.fighter-health meter { width: 100%; min-width: 0; height: 18px; accent-color: var(--pine); }
+.fighter-clock { display: flex; align-items: center; justify-content: center; gap: 16px; min-height: 56px; font-size: 20px; font-weight: 700; }
+.fighter-clock p { margin: 0; }
+.fighter-clock output { min-width: 48px; text-align: center; color: var(--candy); }
+.fighter-arena { display: block; width: 100%; height: clamp(240px, 52vw, 360px); border: 3px solid var(--ink); border-radius: 12px; background: var(--night); overflow: hidden; }
+.fighter-sprite { image-rendering: pixelated; }
+.fighter-name { fill: var(--ink); font-size: 16px; font-weight: 700; paint-order: stroke; stroke: var(--snow); stroke-width: 4px; }
+.fighter-shield { display: none; }
+.fighter-pose.is-blocking .fighter-shield { display: block; }
+.fighter-pose.is-hit .fighter-sprite { opacity: .65; }
+.fighter-controls { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 16px; padding-bottom: env(safe-area-inset-bottom); }
+.fighter-controls button { min-width: 48px; min-height: 52px; touch-action: none; user-select: none; text-transform: capitalize; }
+.fighter-controls .fighter-control-jab, .fighter-controls .fighter-control-special { background: var(--gold); color: var(--ink); }
+.fighter-result { padding: 12px; border: 3px solid var(--ink); border-radius: 12px; background: var(--gold); color: var(--ink); text-align: center; font-size: 24px; font-weight: 700; }
+@media (max-width: 480px) {
+    .fighter-health { grid-template-columns: minmax(0, 1fr); justify-items: center; text-align: center; }
+    .fighter-health > svg, .fighter-health > img { grid-row: auto; width: 40px; height: 40px; }
+    .fighter-health label { width: 100%; }
+}

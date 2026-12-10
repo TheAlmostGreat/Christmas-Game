@@ -28,8 +28,8 @@ describe('Ice Chipper', () => {
 
     it('ends as soon as an iceberg is smashed and ranks the rest by ice remaining', () => {
         const initial = iceChipper.createRound(['one', 'two', 'three']);
-        const round = { ...initial, data: { ...data(initial), hits: { one: 150, two: 199, three: 150 } } };
-        vi.setSystemTime(10_000 + READY_MS + 30_000);
+        const round = { ...initial, data: { ...data(initial), hits: { one: 150, two: ICE_TAPS - 1, three: 150 } } };
+        vi.setSystemTime(10_000 + READY_MS + 40_000);
         const result = iceChipper.play(round, 'two', { hits: ICE_TAPS })!;
         expect(data(result.round)).toMatchObject({ finished: true, winners: ['two'], hits: { two: ICE_TAPS } });
         expect(result.placements).toEqual([[['two']], expect.arrayContaining([['one'], ['three']])]);
@@ -52,7 +52,7 @@ describe('Ice Chipper', () => {
         for (let i = 0; i < 700 && !data(preview.round!).finished; i++) {
             vi.advanceTimersByTime(100);
             preview = tickPreview(preview, Date.now());
-            if (Date.now() >= data(preview.round!).startsAt && i % 2 === 0) preview = playPreview(preview, { hits: ++taps });
+            if (Date.now() >= data(preview.round!).startsAt) preview = playPreview(preview, { hits: ++taps });
         }
         const final = data(preview.round!);
         expect(final.finished).toBe(true);
