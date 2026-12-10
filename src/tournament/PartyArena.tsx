@@ -4,6 +4,7 @@ import { environmentPalette, paintEnvironmentTexture } from './arenaTextures';
 import { AvatarPortrait } from './AvatarPortrait';
 import { addAvatarFigure } from './avatarFigure';
 import { createAvatarMarker } from './avatarMarker';
+import { createGarland } from './garlandDecoration';
 import type { Player } from './types';
 import '../styles/party-arena.css';
 
@@ -14,11 +15,12 @@ export interface ArenaProp extends ArenaPoint {
     y?: number; width?: number; depth?: number; height?: number; color?: string | undefined;
 }
 export interface ArenaPolygon { id: string; points: ArenaPoint[]; color?: string; height?: number }
-export interface ArenaLine { id: string; from: ArenaPoint; to: ArenaPoint; y?: number; color?: string }
+export interface ArenaLine { id: string; from: ArenaPoint; to: ArenaPoint; y?: number; color?: string; width?: number; kind?: 'garland' }
+export interface ArenaPlatform extends ArenaPoint { id: string; radius: number; color?: string }
 interface ArenaProps {
     actors: ArenaActor[]; props?: ArenaProp[]; polygons?: ArenaPolygon[]; lines?: ArenaLine[];
     playerId: string; onMove?: ((point: ArenaPoint) => void) | undefined; onSelect?: ((id: string) => void) | undefined;
-    label: string; size?: number; walking?: boolean; players?: readonly Player[] | undefined;
+    label: string; size?: number; floorRadius?: number; platforms?: ArenaPlatform[]; walking?: boolean; players?: readonly Player[] | undefined;
 }
 
 const colors = ['#D7263D', '#1F7A4D', '#F2B134', '#8FD3E8'];
@@ -62,6 +64,7 @@ export function PartyArena(input: ArenaProps): React.ReactNode {
             const floorMaterial = new THREE.MeshStandardMaterial({ map: floorTexture, roughness: environment.theme === 'ice' ? .3 : .85 });
             const materials = new Map<string, import('three').MeshStandardMaterial>();
             const geometry = new THREE.BoxGeometry(1, 1, 1);
+            const platformGeometry = new THREE.CylinderGeometry(1, 1, .4, 64);
             const material = (color: string): import('three').MeshStandardMaterial => {
                 let found = materials.get(color);
                 if (!found) { found = new THREE.MeshStandardMaterial({ color, roughness: .75, flatShading: true }); materials.set(color, found); }
@@ -87,6 +90,7 @@ export function PartyArena(input: ArenaProps): React.ReactNode {
             const actors = new Map<string, import('three').Group>();
             const markers = new Map<string, () => void>();
             const props = new THREE.Group(), polygons = new THREE.Group(), lines = new THREE.Group();
+            const lineObjects = new Map<string, { group: import('three').Group; signature: string; dispose: () => void }>();
             world.add(props, polygons, lines);
             const scenery = new THREE.Group(); world.add(scenery);
             const edge = (latest.current.size ?? 8) + 2;
@@ -192,14 +196,30 @@ export function PartyArena(input: ArenaProps): React.ReactNode {
                         }
                     }
                 }
-                const nextSignature = JSON.stringify([size, current.props, current.polygons, current.lines]);
+                const nextSignature = JSON.stringify([size, current.floorRadius, current.platforms, current.props, current.polygons]);
                 if (signature !== nextSignature) {
                     signature = nextSignature;
-                    props.clear(); polygons.clear(); lines.clear();
+                    props.clear(); polygons.clear();
                     for (const item of dynamicGeometries) item.dispose();
                     dynamicGeometries.length = 0;
-                    const floor = new THREE.Mesh(geometry, floorMaterial);
-                    floor.position.y = -.2; floor.scale.set(size * 2 + 2, .4, size * 2 + 2); polygons.add(floor);
+                    if (current.platforms) {
+                        for (const platform of current.platforms) {
+                            const rim = new THREE.Mesh(platformGeometry, material(platform.color ?? palette.trim));
+                            rim.position.set(platform.x, -.3, platform.z);
+                            rim.scale.set(platform.radius + .08, 1, platform.radius + .08);
+                            polygons.add(rim);
+                            const floor = new THREE.Mesh(platformGeometry, floorMaterial);
+                            floor.position.set(platform.x, -.2, platform.z);
+                            floor.scale.set(platform.radius, 1, platform.radius);
+                            polygons.add(floor);
+                        }
+                    } else {
+                        const floor = new THREE.Mesh(current.floorRadius ? platformGeometry : geometry, floorMaterial);
+                        floor.position.y = -.2;
+                        if (current.floorRadius) floor.scale.set(current.floorRadius, 1, current.floorRadius);
+                        else floor.scale.set(size * 2 + 2, .4, size * 2 + 2);
+                        polygons.add(floor);
+                    }
                     for (const polygon of current.polygons ?? []) {
                         if (polygon.points.length < 3) continue;
                         const shape = new THREE.Shape();
@@ -217,14 +237,29 @@ export function PartyArena(input: ArenaProps): React.ReactNode {
                         group.traverse((object) => { object.userData['id'] = prop.id; });
                         props.add(group);
                     }
-                    for (const line of current.lines ?? []) {
-                        const a = new THREE.Vector3(line.from.x, line.y ?? .7, line.from.z);
-                        const b = new THREE.Vector3(line.to.x, line.y ?? .7, line.to.z);
-                        const mesh = cube(lines, line.color ?? '#FFF4E0', 0, 0, 0, .1, a.distanceTo(b), .1);
-                        mesh.position.copy(a).add(b).multiplyScalar(.5);
-                        mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize());
-                    }
                 }
+                const currentLines = current.lines ?? [];
+                for (const [id, object] of lineObjects) if (!currentLines.some((line) => line.id === id)) {
+                    lines.remove(object.group); object.dispose(); lineObjects.delete(id);
+                }
+                currentLines.forEach((line) => {
+                    const a = new THREE.Vector3(line.from.x, line.y ?? .7, line.from.z);
+                    const b = new THREE.Vector3(line.to.x, line.y ?? .7, line.to.z);
+                    const length = a.distanceTo(b), width = line.width ?? .1, color = line.color ?? '#FFF4E0';
+                    const signature = JSON.stringify([line.kind, width, color, line.kind === 'garland' ? Math.round(length * 10000) : 0]);
+                    let object = lineObjects.get(line.id);
+                    if (object?.signature !== signature) {
+                        if (object) { lines.remove(object.group); object.dispose(); }
+                        const built = line.kind === 'garland' ? createGarland(THREE, length, width, color)
+                            : { group: new THREE.Group(), dispose: () => undefined };
+                        if (line.kind !== 'garland') cube(built.group, color, 0, 0, 0, width, 1, width);
+                        object = { ...built, signature };
+                        lineObjects.set(line.id, object); lines.add(object.group);
+                    }
+                    object.group.scale.y = line.kind === 'garland' ? 1 : length;
+                    object.group.position.copy(a).add(b).multiplyScalar(.5);
+                    object.group.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize());
+                });
                 for (const [id, group] of actors) if (!current.actors.some((actor) => actor.id === id)) {
                     world.remove(group); actors.delete(id); markers.get(id)?.(); markers.delete(id);
                 }
@@ -259,7 +294,8 @@ export function PartyArena(input: ArenaProps): React.ReactNode {
                 renderer.domElement.removeEventListener('pointerdown', down); renderer.domElement.removeEventListener('pointermove', drag);
                 renderer.domElement.removeEventListener('pointerup', up); renderer.domElement.removeEventListener('pointercancel', up);
                 container.removeEventListener('keydown', keydown);
-                geometry.dispose(); for (const item of dynamicGeometries) item.dispose(); for (const item of materials.values()) item.dispose();
+                geometry.dispose(); platformGeometry.dispose(); for (const item of dynamicGeometries) item.dispose(); for (const item of materials.values()) item.dispose();
+                for (const object of lineObjects.values()) object.dispose();
                 for (const disposeMarker of markers.values()) disposeMarker();
                 floorTexture.dispose(); floorMaterial.dispose();
                 renderer.dispose(); renderer.domElement.remove();

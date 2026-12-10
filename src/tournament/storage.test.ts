@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { getIdentity, loadScores, saveAvatar, saveScores } from './storage';
+import { getIdentity, loadScores, saveAvatar, saveScores, saveScoresIfChanged } from './storage';
 
 const items = new Map<string, string>();
 vi.stubGlobal('localStorage', {
@@ -20,6 +20,23 @@ describe('browser persistence', () => {
     it('persists tournament team assignments with scores', () => {
         saveScores([{ id: 'a', name: 'Holly', score: 6, connected: true, avatarId: null, teamId: 'pair' }]);
         expect(loadScores()).toEqual([{ id: 'a', name: 'Holly', score: 6, connected: false, avatarId: null, teamId: 'pair' }]);
+    });
+    it('only writes when persisted player data changes', () => {
+        const players = [{ id: 'a', name: 'Holly', score: 3, connected: true, avatarId: null }];
+        const write = vi.spyOn(localStorage, 'setItem');
+        saveScores(players);
+        for (let tick = 0; tick < 100; tick++) {
+            expect(saveScoresIfChanged(players, [{ ...players[0]!, connected: false }])).toBe(false);
+        }
+        expect(write).toHaveBeenCalledTimes(1);
+        for (const change of [
+            { score: 4 }, { name: 'Ivy' }, { id: 'b' }, { avatarId: 'julia-1' as const }, { teamId: 'pair' }
+        ]) {
+            expect(saveScoresIfChanged(players, [{ ...players[0]!, ...change }])).toBe(true);
+        }
+        expect(saveScoresIfChanged(players, [])).toBe(true);
+        expect(write).toHaveBeenCalledTimes(7);
+        write.mockRestore();
     });
     it('remembers the chosen avatar with the player identity', () => {
         saveAvatar('julia-1');

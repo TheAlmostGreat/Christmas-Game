@@ -4,7 +4,7 @@ import type { RootState } from '@/store/store';
 import { games, getGame, randomGame } from '@/tournament/games';
 import { LobbyConnection } from '@/tournament/network';
 import { clearLobby, setError, setLobby, setStatus, setTournament } from '@/tournament/slice';
-import { getIdentity, loadScores, saveAvatar, saveName, saveScores } from '@/tournament/storage';
+import { getIdentity, loadScores, saveAvatar, saveName, saveScores, saveScoresIfChanged } from '@/tournament/storage';
 import type { Player, Tournament } from '@/tournament/types';
 import GamePreview from '@/components/GamePreview';
 import HomeArtwork from '@/components/HomeArtwork';
@@ -91,9 +91,10 @@ export default function Home(): React.ReactNode {
     }
 
     function commit(next: Tournament): void {
-        saveScores(next.players);
+        const scoresChanged = !tournament.current || saveScoresIfChanged(tournament.current.players, next.players);
+        if (!tournament.current) saveScores(next.players);
         tournament.current = next;
-        setSaved(next.players.map((player) => ({ ...player, connected: false })));
+        if (scoresChanged) setSaved(next.players.map((player) => ({ ...player, connected: false })));
         dispatch(setTournament(next));
         broadcast(next);
     }
