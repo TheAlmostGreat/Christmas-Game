@@ -48,3 +48,15 @@ export function loadScores(): Player[] | null {
 export function saveScores(players: Player[]): void {
     localStorage.setItem(SCORES_KEY, JSON.stringify(players.map(({ id, name, score, avatarId, teamId }) => ({ id, name, score, avatarId, ...(teamId ? { teamId } : {}) }))));
 }
+
+export function saveScoresIfChanged(previous: Player[], players: Player[]): boolean {
+    const unchanged = previous.length === players.length && previous.every((player, index) => {
+        const next = players[index]!;
+        return player.id === next.id && player.name === next.name && player.score === next.score
+            && player.avatarId === next.avatarId
+            && (player.teamId === next.teamId || (!player.teamId && !next.teamId));
+    });
+    if (unchanged) return false;
+    saveScores(players);
+    return true;
+}

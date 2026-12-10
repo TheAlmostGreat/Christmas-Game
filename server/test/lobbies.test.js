@@ -117,6 +117,30 @@ test('coalesces replaceable lobby inputs and state without losing ordered game a
   await call(`/lobbies/${host.code}`, { method: 'DELETE', token: host.token });
 });
 
+test('mailbox byte accounting handles replacement, UTF-8, atomic broadcast and draining', async () => {
+  const host = await createLobby();
+  const player = await joinLobby(host);
+  const other = await joinLobby(host);
+  const path = `/lobbies/${host.code}/messages`;
+  const post = (to, data) => call(path, { method: 'POST', token: host.token, body: { to, data } });
+  await call(path, { token: host.token });
+  assert.equal((await post(player.peerId, { type: 'event', text: 'é'.repeat(40000) })).status, 204);
+  assert.equal((await post(player.peerId, { type: 'state', hostTime: 1, text: 'x'.repeat(40000) })).status, 204);
+  assert.equal((await post(player.peerId, { type: 'state', hostTime: 2, text: 'x'.repeat(60000) })).status, 429);
+  assert.equal((await post(player.peerId, { type: 'state', hostTime: 2, text: 'x'.repeat(10000) })).status, 204);
+  assert.equal((await post(player.peerId, { type: 'event', text: 'x'.repeat(35000) })).status, 204);
+  assert.equal((await post('*', { type: 'event', text: 'x'.repeat(10000) })).status, 429);
+  assert.deepEqual((await (await call(path, { token: other.token })).json()).messages, []);
+  const received = (await (await call(path, { token: player.token })).json()).messages;
+  assert.deepEqual(received.map((message) => message.data.type), ['event', 'state', 'event']);
+  assert.equal(received[1].data.hostTime, 2);
+  assert.equal((await post('*', { type: 'event', text: 'x'.repeat(10000) })).status, 204);
+  for (const recipient of [player, other]) {
+    assert.equal((await (await call(path, { token: recipient.token })).json()).messages.length, 1);
+  }
+  await call(`/lobbies/${host.code}`, { method: 'DELETE', token: host.token });
+});
+
 test('a full 50-player room keeps only each player latest movement batch and reserves leave capacity', async () => {
   const host = await createLobby();
   const players = [];

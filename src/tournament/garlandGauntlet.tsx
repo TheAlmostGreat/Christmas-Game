@@ -5,156 +5,225 @@ import { rankCompetitors } from './scoring';
 import type { GamePlugin, PlayerGameProps, Round } from './types';
 import '../styles/garland-gauntlet.css';
 
-type Height = 'high' | 'low';
-type Dodge = 'duck' | 'jump';
-interface Team { players: string[]; alive: string[] }
+interface Knockback extends ArenaPoint { at: number }
 interface GauntletState {
-    teams: Team[];
+    order: string[];
+    alive: string[];
+    platforms: Record<string, number>;
     positions: Record<string, ArenaPoint>;
     movedAt: Record<string, number>;
-    turn: number;
-    phase: 'ready' | 'sweep';
-    height: Height;
-    choices: Record<string, { dodge: Dodge; at: number }>;
-    checked: string[];
-    angle: number;
-    deadline: number;
+    jumps: Record<string, number>;
+    knocked: Record<string, Knockback>;
+    startedAt: number;
+    updatedAt: number;
     finished: boolean;
-    winners: number[];
+    winners: string[];
 }
 
-const MAX_TURNS = 8, READY_MS = 2_000, POSE_MS = 900, TAU = Math.PI * 2;
-const state = (round: Round): GauntletState => round.data as GauntletState;
-const randomHeight = (): Height => Math.random() < .5 ? 'high' : 'low';
-const duration = (turn: number): number => Math.max(2_200, 4_000 - turn * 200);
-const polarAngle = (point: ArenaPoint): number => (Math.atan2(point.z, point.x) + TAU) % TAU;
-const sweepAngle = (data: GauntletState, now: number): number => data.phase === 'ready' ? 0 : TAU * Math.max(0, Math.min(1, (now - data.deadline + duration(data.turn)) / duration(data.turn)));
-const crossingTime = (data: GauntletState, point: ArenaPoint): number => data.deadline - duration(data.turn) + polarAngle(point) / TAU * duration(data.turn);
-const protectedAt = (data: GauntletState, id: string, now: number): boolean => {
-    const choice = data.choices[id];
-    return !!choice && choice.dodge === (data.height === 'low' ? 'jump' : 'duck') && now >= choice.at + 100 && now <= choice.at + POSE_MS - 100;
+const READY_MS = 2_000, JUMP_MS = 900, COOLDOWN_MS = 1_100;
+const TAU = Math.PI * 2, INITIAL_SPEED = TAU / 4, ACCELERATION = .08, PLATFORM_RADIUS = 3.2;
+export const gauntletArena = {
+    playerRadius: .55, garlandLength: 10, garlandWidth: .8,
+    platforms: Array.from({ length: 4 }, (_, i) => ({
+        id: `platform-${i}`, x: Math.cos(Math.PI / 4 + i * TAU / 4) * 6.2,
+        z: Math.sin(Math.PI / 4 + i * TAU / 4) * 6.2, radius: PLATFORM_RADIUS,
+        color: ['#ed5969', '#49b8ed', '#f2b134', '#188846'][i]!
+    }))
 };
+const CONTACT_RADIUS = gauntletArena.garlandWidth / 2 + gauntletArena.playerRadius;
+const onPlatform = (data: GauntletState, id: string, point: ArenaPoint): boolean => {
+    const platform = gauntletArena.platforms[data.platforms[id]!];
+    return !!platform && Math.hypot(point.x - platform.x, point.z - platform.z)
+        <= platform.radius - gauntletArena.playerRadius + 1e-8;
+};
+const state = (round: Round): GauntletState => round.data as GauntletState;
+const polarAngle = (point: ArenaPoint): number => (Math.atan2(point.z, point.x) + TAU) % TAU;
+const sweepAngle = (data: GauntletState, now: number): number => {
+    const seconds = Math.max(0, now - data.startedAt) / 1000;
+    return INITIAL_SPEED * seconds + ACCELERATION * seconds * seconds / 2;
+};
+const timeAtAngle = (data: GauntletState, angle: number): number =>
+    data.startedAt + 2 * angle / (INITIAL_SPEED + Math.sqrt(INITIAL_SPEED ** 2 + 2 * ACCELERATION * angle)) * 1000;
+const protectedAt = (data: GauntletState, id: string, now: number): boolean => {
+    const at = data.jumps[id];
+    return at !== undefined && now >= at + 100 && now <= at + JUMP_MS - 100;
+};
+const canJump = (data: GauntletState, id: string, now: number): boolean =>
+    now >= data.startedAt && (data.jumps[id] === undefined || now >= data.jumps[id] + COOLDOWN_MS);
 const pathDistance = (from: ArenaPoint, to: ArenaPoint, obstacle: ArenaPoint): number => {
-    const dx = to.x - from.x, dz = to.z - from.z;
-    const t = Math.max(0, Math.min(1, ((obstacle.x - from.x) * dx + (obstacle.z - from.z) * dz) / (dx * dx + dz * dz)));
+    const dx = to.x - from.x, dz = to.z - from.z, length = dx * dx + dz * dz;
+    const t = length ? Math.max(0, Math.min(1, ((obstacle.x - from.x) * dx + (obstacle.z - from.z) * dz) / length)) : 0;
     return Math.hypot(from.x + t * dx - obstacle.x, from.z + t * dz - obstacle.z);
 };
 
+// Use the full swept arc, including wraparound and delayed host ticks.
+function nextContact(data: GauntletState, id: string, from: number, to: number): number | null {
+    const point = data.positions[id]!, halfWidth = Math.asin(CONTACT_RADIUS / Math.hypot(point.x, point.z));
+    const center = polarAngle(point), startAngle = sweepAngle(data, from), endAngle = sweepAngle(data, to);
+    let cycle = Math.ceil((startAngle - center - halfWidth) / TAU);
+    while (center + cycle * TAU - halfWidth <= endAngle) {
+        const enter = Math.max(from, timeAtAngle(data, Math.max(0, center + cycle * TAU - halfWidth)));
+        const exit = Math.min(to, timeAtAngle(data, Math.max(0, center + cycle * TAU + halfWidth)));
+        if (enter <= exit) {
+            if (!protectedAt(data, id, enter)) return enter;
+            const landing = data.jumps[id]! + JUMP_MS - 100 + .001;
+            if (landing <= exit) return landing;
+        }
+        cycle++;
+    }
+    return null;
+}
+
+function knockOff(data: GauntletState, id: string, at: number): void {
+    data.knocked[id] = { ...data.positions[id]!, at };
+    data.alive = data.alive.filter((player) => player !== id);
+}
+
+function result(round: Round, data: GauntletState): NonNullable<ReturnType<NonNullable<GamePlugin['tick']>>> {
+    data.finished = data.alive.length <= 1;
+    if (!data.finished) return { round: { ...round, data } };
+    const lastHit = Math.max(...Object.values(data.knocked).map((hit) => hit.at));
+    data.winners = data.alive.length ? [...data.alive] : data.order.filter((id) => data.knocked[id]!.at === lastHit);
+    return {
+        round: { ...round, data },
+        awards: Object.fromEntries(data.order.map((id) => [id, data.winners.includes(id) ? data.winners.length === 1 ? 5 : 2 : 1])),
+        placements: rankCompetitors(data.order.map((id) => ({
+            players: [id], value: data.winners.includes(id) ? Infinity : data.knocked[id]!.at
+        })))
+    };
+}
+
+function advance(round: Round, now: number): ReturnType<NonNullable<GamePlugin['tick']>> {
+    const previous = state(round);
+    if (previous.finished || now <= previous.updatedAt || now < previous.startedAt) return null;
+    const data = { ...previous, knocked: { ...previous.knocked } };
+    const contacts = data.alive.flatMap((id) => {
+        const at = nextContact(data, id, Math.max(data.startedAt, data.updatedAt), now);
+        return at === null ? [] : [{ id, at }];
+    }).sort((a, b) => a.at - b.at);
+    for (let i = 0; i < contacts.length;) {
+        const at = contacts[i]!.at;
+        do {
+            knockOff(data, contacts[i]!.id, at);
+            i++;
+        } while (i < contacts.length && Math.abs(contacts[i]!.at - at) < .001);
+        if (data.alive.length <= 1) {
+            data.updatedAt = at;
+            return result(round, data);
+        }
+    }
+    data.updatedAt = now;
+    return result(round, data);
+}
+
+function crossesBar(from: ArenaPoint, to: ArenaPoint, angle: number): boolean {
+    const radius = gauntletArena.garlandLength;
+    const end = { x: Math.cos(angle) * radius, z: Math.sin(angle) * radius };
+    if (pathDistance({ x: 0, z: 0 }, end, from) <= CONTACT_RADIUS || pathDistance({ x: 0, z: 0 }, end, to) <= CONTACT_RADIUS) return true;
+    const a = from.z * end.x - from.x * end.z, b = to.z * end.x - to.x * end.z;
+    if (a * b >= 0) return false;
+    const t = a / (a - b), x = from.x + t * (to.x - from.x), z = from.z + t * (to.z - from.z);
+    const projection = (x * end.x + z * end.z) / (radius * radius);
+    return projection >= 0 && projection <= 1;
+}
+
 function GauntletView({ round, playerId, players, send, hostClockOffset = 0 }: PlayerGameProps): React.ReactNode {
-    const data = state(round), index = data.teams.findIndex((team) => team.players.includes(playerId));
+    const data = state(round);
     const [now, setNow] = useState(() => Date.now()), [error, setError] = useState('');
     useEffect(() => {
-        const timer = window.setInterval(() => { setNow(Date.now()); }, 50);
+        const timer = window.setInterval(() => { setNow(Date.now()); }, 30);
         return () => { clearInterval(timer); };
     }, []);
-    if (index < 0) return <p>This contest is underway. You can play in the next game.</p>;
-    const team = data.teams[index]!, other = data.teams[1 - index]!, hostNow = now - hostClockOffset;
-    const active = !data.finished && team.alive.includes(playerId) && hostNow < data.deadline;
+    if (!data.order.includes(playerId)) return <p>This contest is underway. You can play in the next game.</p>;
+    const hostNow = now - hostClockOffset, active = !data.finished && data.alive.includes(playerId);
+    const rotating = hostNow >= data.startedAt, angle = sweepAngle(data, data.finished ? data.updatedAt : hostNow);
     const name = (id: string): string => players?.find((player) => player.id === id)?.name ?? 'Player';
-    const angle = sweepAngle(data, hostNow);
     return <section className="gauntlet-game">
-        <p>Use the 2-second preparation to move into position with arrows or ground taps. Then jump a low rotating bar or duck a high one just before it reaches your penguin. A pose lasts 0.9 seconds, once per sweep; opponents and the center pole block movement.</p>
-        <p><strong>Sweep {Math.min(data.turn + 1, MAX_TURNS)} / {MAX_TURNS} · Your team {team.alive.length}/{team.players.length} · Other team {other.alive.length}/{other.players.length}</strong></p>
-        <p>Your team: {team.players.map(name).join(', ')} · Other team: {other.players.map(name).join(', ')}</p>
-        <PartyArena players={players} label="Garland Gauntlet shared rotating arena" playerId={playerId} size={8}
-            onMove={(move) => {
-                if (!active) { setError('You cannot move while out or after the clock expires.'); return; }
-                if (!Number.isFinite(move.x) || !Number.isFinite(move.z) || Math.hypot(move.x, move.z) > 6) { setError('Stay inside the circular ice arena.'); return; }
+        <p>Players are spread evenly across four platforms. Move around your platform with arrows or ground taps and jump just before the thick garland reaches your feet. It sweeps every platform continuously and gets faster. A hit launches you off. Last penguin standing wins!</p>
+        <p><strong>{data.alive.length} / {data.order.length} standing</strong></p>
+        <PartyArena players={players} label="Garland Gauntlet four-platform rotating arena" playerId={playerId} size={10} walking platforms={gauntletArena.platforms}
+            onMove={active ? (move) => {
+                if (!Number.isFinite(move.x) || !Number.isFinite(move.z) || !onPlatform(data, playerId, move)) { setError('Stay on your assigned platform.'); return; }
                 const from = data.positions[playerId]!, distance = Math.hypot(move.x - from.x, move.z - from.z);
                 const step = Math.min(distance, 1.4, Math.max(0, hostNow - data.movedAt[playerId]! - 20) * .006);
                 if (step < .01) return;
                 const to = { x: from.x + (move.x - from.x) / distance * step, z: from.z + (move.z - from.z) / distance * step };
-                if (pathDistance(from, to, { x: 0, z: 0 }) < 1.4) { setError('The center pole blocks that path.'); return; }
-                if (data.teams.some((item) => item.alive.some((id) => id !== playerId && pathDistance(from, to, data.positions[id]!) < .9))) { setError('Another penguin blocks that path.'); return; }
-                const dx = Math.cos(angle), dz = Math.sin(angle), fromSide = from.z * dx - from.x * dz, toSide = to.z * dx - to.x * dz;
-                if (data.phase === 'sweep' && to.x * dx + to.z * dz > 0 && (Math.abs(toSide) < .45 || fromSide * toSide < 0) && !protectedAt(data, playerId, hostNow)) { setError(`Use ${data.height === 'low' ? 'jump' : 'duck'} before crossing the garland.`); return; }
-                setError(''); send({ turn: data.turn, move: to });
-            }}
-            actors={data.teams.flatMap((item, t) => item.players.map((id) => {
-                const choice = data.choices[id], elapsed = choice ? hostNow - choice.at : POSE_MS;
-                const posing = elapsed >= 0 && elapsed < POSE_MS && !data.finished;
-                return { id, ...data.positions[id]!, label: name(id), color: item.alive.includes(id) ? t === 0 ? '#ed5969' : '#49b8ed' : '#888888',
-                    y: posing ? choice!.dodge === 'duck' ? -.45 : 1.8 * Math.sin(Math.PI * elapsed / POSE_MS) : 0 };
-            }))}
+                if (data.alive.some((id) => id !== playerId && pathDistance(from, to, data.positions[id]!) < gauntletArena.playerRadius * 2)) { setError('Another penguin blocks that path.'); return; }
+                setError(''); send({ move: to });
+            } : undefined}
+            actors={data.order.map((id) => {
+                const hit = data.knocked[id], point = data.positions[id]!;
+                const elapsed = data.jumps[id] === undefined ? JUMP_MS : hostNow - data.jumps[id];
+                const flight = hit ? Math.max(0, Math.min(1.3, (hostNow - hit.at) / 1000)) : 0;
+                const radius = Math.hypot(point.x, point.z);
+                return { id, x: point.x + flight * (point.x * 14 - point.z * 6) / radius,
+                    z: point.z + flight * (point.z * 14 + point.x * 6) / radius,
+                    label: name(id), color: gauntletArena.platforms[data.platforms[id]!]!.color,
+                    y: hit ? 4 * flight - 14 * flight * flight : elapsed >= 0 && elapsed < JUMP_MS ? 1.8 * Math.sin(Math.PI * elapsed / JUMP_MS) : 0 };
+            })}
             props={[{ id: 'center-pole', kind: 'pole', x: 0, z: 0, height: 2.5, width: 1, depth: 1, color: '#9a6142' }]}
-            lines={[{ id: 'rotating-garland', from: { x: 0, z: 0 }, to: { x: Math.cos(angle) * 8, z: Math.sin(angle) * 8 },
-                y: data.height === 'high' ? 1.35 : .35, color: '#188846' }]} />
+            lines={[{ id: 'rotating-garland', kind: 'garland', width: gauntletArena.garlandWidth,
+                from: { x: 0, z: 0 }, to: { x: Math.cos(angle) * gauntletArena.garlandLength, z: Math.sin(angle) * gauntletArena.garlandLength },
+                y: .45, color: '#188846' }]} />
         {error && <p role="alert">{error}</p>}
-        {data.finished ? <p role="status">{data.winners.includes(index) ? data.winners.length === 1 ? 'Your team wins!' : 'Both teams tie!' : 'The other team wins!'}</p>
-            : !team.alive.includes(playerId) ? <p role="status">The bar caught you. Cheer on your teammates!</p>
-                : <><p className="gauntlet-signal" role="status"><strong>{data.phase === 'ready' ? 'Get into position!' : data.height === 'low' ? 'LOW — JUMP' : 'HIGH — DUCK'}</strong> · {Math.max(0, (data.deadline - hostNow) / 1000).toFixed(1)}s</p>
-                    <div className="gauntlet-controls">{(['jump', 'duck'] as const).map((dodge) => <button key={dodge} type="button" disabled={!active || data.phase !== 'sweep' || Object.hasOwn(data.choices, playerId)}
-                        onClick={() => { setError(''); send({ turn: data.turn, dodge }); }}>{dodge === 'jump' ? 'Jump' : 'Duck'}</button>)}</div>
-                    {Object.hasOwn(data.choices, playerId) && <p>Pose used. Keep moving to avoid the sweep.</p>}</>}
-        <p>After eight sweeps or a team elimination, the higher surviving fraction wins (fair for uneven teams). Host rejects out-of-bounds, occupied and too-fast moves.</p>
+        {data.finished ? <p role="status">{data.winners.includes(playerId) ? data.winners.length === 1 ? 'You win!' : 'You tie!' : `${data.winners.map(name).join(' and ')} wins!`}</p>
+            : !active ? <p role="status">The garland knocked you off. Cheer on the remaining penguins!</p>
+                : <><p className="gauntlet-signal" role="status"><strong>{rotating ? 'Jump over the garland!' : 'Get into position!'}</strong>
+                    {!rotating && ` ${Math.max(0, (data.startedAt - hostNow) / 1000).toFixed(1)}s`}</p>
+                    <div className="gauntlet-controls"><button type="button" disabled={!canJump(data, playerId, hostNow)}
+                        onClick={() => { setError(''); send({ jump: true }); }}>Jump</button></div>
+                    <p>Jumps last 0.9 seconds. Land and recover before jumping again.</p></>}
     </section>;
 }
 
 export const garlandGauntlet: GamePlugin = {
-    id: 'garland-gauntlet', name: 'Garland Gauntlet', mode: 'Teams', previewPlayerCount: 4,
-    createRound: (ids, sides) => {
+    id: 'garland-gauntlet', name: 'Garland Gauntlet', previewPlayerCount: 12,
+    createRound: (ids) => {
         if (ids.length < 2 || ids.length > 12 || new Set(ids).size !== ids.length) throw new Error('Garland Gauntlet needs 2 to 12 different players.');
         const order = shufflePlayers(ids), now = Date.now();
-        const teams = [0, 1].map((index) => {
-            const players = sides?.[index] ?? order.filter((_, i) => i % 2 === index);
-            return { players, alive: [...players] };
-        });
         return { id: crypto.randomUUID(), gameId: 'garland-gauntlet', data: {
-            teams, positions: Object.fromEntries(order.map((id, i) => {
-                const angle = Math.PI / 3 + i / (order.length - 1) * Math.PI * 4 / 3;
-                return [id, { x: Math.cos(angle) * 4.5, z: Math.sin(angle) * 4.5 }];
+            order, alive: [...order], platforms: Object.fromEntries(order.map((id, i) => [id, i % 4])),
+            positions: Object.fromEntries(order.map((id, i) => {
+                const platform = gauntletArena.platforms[i % 4]!;
+                const count = Math.ceil((order.length - i % 4) / 4), slot = Math.floor(i / 4);
+                if (count === 3) {
+                    const angle = Math.atan2(platform.z, platform.x) + slot * TAU / 3;
+                    return [id, { x: platform.x + Math.cos(angle) * 1.1, z: platform.z + Math.sin(angle) * 1.1 }];
+                }
+                const offset = (slot - (count - 1) / 2) * 1.2;
+                return [id, { x: platform.x - platform.z / 6.2 * offset, z: platform.z + platform.x / 6.2 * offset }];
             })), movedAt: Object.fromEntries(order.map((id) => [id, now - 500])),
-            turn: 0, phase: 'ready', height: randomHeight(), choices: {}, checked: [], angle: 0, deadline: now + READY_MS, finished: false, winners: []
+            jumps: {}, knocked: {}, startedAt: now + READY_MS, updatedAt: now, finished: false, winners: []
         } };
     },
     addPlayer: (round) => round,
     play: (round, playerId, action) => {
-        const data = state(round), now = Date.now();
-        if (data.finished || now >= data.deadline || !data.teams.some((team) => team.alive.includes(playerId))
-            || typeof action !== 'object' || action === null || !('turn' in action) || action.turn !== data.turn) return null;
+        const previous = state(round), now = Date.now();
+        if (previous.finished || !previous.alive.includes(playerId) || typeof action !== 'object' || action === null) return null;
+        const advanced = advance(round, now), current = advanced?.round ?? round, data = state(current);
+        if (data.finished || !data.alive.includes(playerId)) return advanced ? { ...advanced, points: 0 } : null;
         if ('move' in action) {
             const point = action.move;
             if (!point || typeof point !== 'object' || !('x' in point) || !('z' in point)
                 || typeof point.x !== 'number' || typeof point.z !== 'number' || !Number.isFinite(point.x) || !Number.isFinite(point.z)
-                || Math.hypot(point.x, point.z) > 6 || Math.hypot(point.x, point.z) < 1.4) return null;
-            const target = { x: point.x, z: point.z };
-            const from = data.positions[playerId]!, distance = Math.hypot(point.x - from.x, point.z - from.z);
+                || !onPlatform(data, playerId, { x: point.x, z: point.z })) return null;
+            const target = { x: point.x, z: point.z }, from = data.positions[playerId]!;
+            const distance = Math.hypot(point.x - from.x, point.z - from.z);
             if (distance < .01 || distance > Math.min(1.5, Math.max(0, now - data.movedAt[playerId]!) * .006)
-                || pathDistance(from, { x: point.x, z: point.z }, { x: 0, z: 0 }) < 1.4
-                || data.teams.some((team) => team.alive.some((id) => id !== playerId && pathDistance(from, target, data.positions[id]!) < .9))) return null;
-            const angle = sweepAngle(data, now), dx = Math.cos(angle), dz = Math.sin(angle);
-            const fromSide = from.z * dx - from.x * dz, toSide = point.z * dx - point.x * dz;
-            if (data.phase === 'sweep' && (point.x * dx + point.z * dz > 0 && (Math.abs(toSide) < .45 || fromSide * toSide < 0)) && !protectedAt(data, playerId, now)) return null;
-            return { round: { ...round, data: { ...data, positions: { ...data.positions, [playerId]: { x: point.x, z: point.z } }, movedAt: { ...data.movedAt, [playerId]: now } } }, points: 0 };
+                || data.alive.some((id) => id !== playerId && pathDistance(from, target, data.positions[id]!) < gauntletArena.playerRadius * 2)) return null;
+            const next = { ...data, positions: { ...data.positions, [playerId]: target }, movedAt: { ...data.movedAt, [playerId]: now }, knocked: { ...data.knocked } };
+            if (now >= data.startedAt && !protectedAt(data, playerId, now) && crossesBar(from, target, sweepAngle(data, now))) knockOff(next, playerId, now);
+            return { ...result(current, next), points: 0 };
         }
-        if (data.phase !== 'sweep' || Object.hasOwn(data.choices, playerId) || !('dodge' in action) || (action.dodge !== 'duck' && action.dodge !== 'jump')) return null;
-        return { round: { ...round, data: { ...data, choices: { ...data.choices, [playerId]: { dodge: action.dodge, at: now } } } }, points: 0 };
+        if (!('jump' in action) || action.jump !== true || !canJump(data, playerId, now)) return null;
+        return { round: { ...current, data: { ...data, jumps: { ...data.jumps, [playerId]: now } } }, points: 0 };
     },
-    tick: (round, now) => {
-        const data = state(round);
-        if (data.finished) return null;
-        if (data.phase === 'ready') {
-            if (now < data.deadline) return null;
-            return { round: { ...round, data: { ...data, phase: 'sweep', angle: 0, deadline: now + duration(data.turn) } } };
-        }
-        const angle = sweepAngle(data, now);
-        if (angle <= data.angle && now < data.deadline) return null;
-        const crossed = data.teams.flatMap((team) => team.alive.filter((id) => !data.checked.includes(id) && polarAngle(data.positions[id]!) <= angle));
-        const teams = data.teams.map((team) => ({ ...team, alive: team.alive.filter((id) => !crossed.includes(id) || protectedAt(data, id, crossingTime(data, data.positions[id]!))) }));
-        if (now < data.deadline) return { round: { ...round, data: { ...data, teams, checked: [...data.checked, ...crossed], angle } } };
-        const finished = teams.some((team) => team.alive.length === 0) || data.turn + 1 >= MAX_TURNS;
-        const a = teams[0]!, b = teams[1]!, difference = a.alive.length * b.players.length - b.alive.length * a.players.length;
-        const winners = finished ? difference === 0 ? [0, 1] : [difference > 0 ? 0 : 1] : [];
-        const awards = finished ? Object.fromEntries(winners.flatMap((index) => teams[index]!.players.map((id) => [id, winners.length === 1 ? 5 : 2]))) : undefined;
-        const placements = finished ? rankCompetitors(teams.map((team) => ({ players: team.players, value: team.alive.length / team.players.length }))) : undefined;
-        return { round: { ...round, data: { ...data, teams, turn: data.turn + 1, phase: 'ready', height: randomHeight(), choices: {}, checked: [], angle: 0,
-            deadline: now + READY_MS, finished, winners } }, ...(awards ? { awards, placements } : {}) };
-    },
+    tick: advance,
     previewBotAction: (round, id) => {
         const data = state(round), now = Date.now();
-        if (data.finished || data.phase !== 'sweep' || now >= data.deadline || !data.teams.some((team) => team.alive.includes(id)) || Object.hasOwn(data.choices, id)) return null;
-        const remaining = crossingTime(data, data.positions[id]!) - now;
-        return remaining >= 150 && remaining <= 650 ? { turn: data.turn, dodge: data.height === 'low' ? 'jump' : 'duck' } : null;
+        if (data.finished || !data.alive.includes(id) || !canJump(data, id, now)) return null;
+        const contact = nextContact({ ...data, jumps: {} }, id, now, now + 450);
+        return contact !== null && contact - now >= 150 ? { jump: true } : null;
     },
     PlayerView: GauntletView
 };

@@ -46,16 +46,36 @@ export function createApp({ allowedOrigins = [], now = Date.now } = {}) {
   });
   app.use(express.json({ limit: '128kb' }));
 
-  function mailboxFits(messages, message, reservedLeaves = 0) {
+  const messageSizes = new WeakMap();
+  function messageSize(message) {
+    let size = messageSizes.get(message);
+    if (size === undefined) {
+      size = Buffer.byteLength(JSON.stringify(message));
+      messageSizes.set(message, size);
+    }
+    return size;
+  }
+
+  function mailboxFits(mailbox, message, reservedLeaves = 0, previous = -1) {
     // Reserve both a message slot and bytes for every player who may still leave.
-    const bytes = messages.reduce((sum, item) => sum + Buffer.byteLength(JSON.stringify(item)), 0);
-    return messages.length + 1 + reservedLeaves <= MAX_MESSAGES
-      && bytes + Buffer.byteLength(JSON.stringify(message)) + reservedLeaves * LEAVE_RESERVATION_BYTES <= MAX_MAILBOX_BYTES;
+    const removedBytes = previous < 0 ? 0 : messageSize(mailbox.messages[previous]);
+    return mailbox.messages.length + 1 - (previous < 0 ? 0 : 1) + reservedLeaves <= MAX_MESSAGES
+      && mailbox.bytes - removedBytes + messageSize(message) + reservedLeaves * LEAVE_RESERVATION_BYTES <= MAX_MAILBOX_BYTES;
+  }
+
+  function pushMessage(mailbox, message) {
+    mailbox.messages.push(message);
+    mailbox.bytes += messageSize(message);
+  }
+
+  function drainMailbox(mailbox) {
+    mailbox.bytes = 0;
+    return mailbox.messages.splice(0);
   }
 
   function removePlayer(lobby, id) {
     if (!lobby.players.delete(id)) return;
-    lobby.hostMessages.push({ type: 'leave', from: id });
+    pushMessage(lobby.hostMessages, { type: 'leave', from: id });
   }
 
   function getLobby(req, res, next) {
@@ -95,7 +115,7 @@ export function createApp({ allowedOrigins = [], now = Date.now } = {}) {
     let lobbyCode;
     do { lobbyCode = code(); } while (lobbies.has(lobbyCode));
     const hostToken = token();
-    lobbies.set(lobbyCode, { hostToken, players: new Map(), hostMessages: [], lastHostPoll: now() });
+    lobbies.set(lobbyCode, { hostToken, players: new Map(), hostMessages: { messages: [], bytes: 0 }, lastHostPoll: now() });
     res.status(201).json({ code: lobbyCode, token: hostToken });
   });
 
@@ -114,8 +134,8 @@ export function createApp({ allowedOrigins = [], now = Date.now } = {}) {
       return res.status(429).json({ error: 'Host is busy. Try again.' });
     }
     const playerToken = token();
-    lobby.players.set(id, { id, token: playerToken, messages: [], lastPoll: now() });
-    lobby.hostMessages.push(join);
+    lobby.players.set(id, { id, token: playerToken, mailbox: { messages: [], bytes: 0 }, lastPoll: now() });
+    pushMessage(lobby.hostMessages, join);
     res.status(201).json({ peerId: id, token: playerToken });
   });
 
@@ -123,11 +143,11 @@ export function createApp({ allowedOrigins = [], now = Date.now } = {}) {
     const lobby = req.lobby;
     if (req.peerId === 'host') {
       lobby.lastHostPoll = now();
-      return res.json({ messages: lobby.hostMessages.splice(0) });
+      return res.json({ messages: drainMailbox(lobby.hostMessages) });
     }
     const player = lobby.players.get(req.peerId);
     player.lastPoll = now();
-    res.json({ messages: player.messages.splice(0) });
+    res.json({ messages: drainMailbox(player.mailbox) });
   });
 
   app.post('/api/lobbies/:code/messages', getLobby, authenticate, (req, res) => {
@@ -139,29 +159,32 @@ export function createApp({ allowedOrigins = [], now = Date.now } = {}) {
       }
       const lobby = req.lobby;
       const validDirection = req.peerId === 'host' ? to !== 'host' : to === 'host';
-      const mailbox = to === 'host' ? lobby.hostMessages : lobby.players.get(to)?.messages;
+      const mailbox = to === 'host' ? lobby.hostMessages : lobby.players.get(to)?.mailbox;
       const broadcast = req.peerId === 'host' && to === '*';
       if (!validDirection || (!mailbox && !broadcast)) return res.status(404).json({ error: 'Peer not found.' });
       const message = { type: 'data', from: req.peerId, data };
       const replaceable = req.peerId === 'host' ? data?.type === 'state' : data?.type === 'lobby-inputs';
-      const targets = broadcast ? [...lobby.players.values()].map((player) => player.messages) : [mailbox];
-      const deliveries = targets.map((messages) => {
+      const targets = broadcast ? [...lobby.players.values()].map((player) => player.mailbox) : [mailbox];
+      const deliveries = targets.map((target) => {
+        const messages = target.messages;
         const previous = replaceable
           ? messages.findIndex((item) => item.type === 'data' && item.from === req.peerId && item.data?.type === data.type)
           : -1;
         const previousTime = messages[previous]?.data?.hostTime;
         const stale = req.peerId === 'host' && data?.type === 'state'
           && Number.isFinite(previousTime) && Number.isFinite(data.hostTime) && data.hostTime <= previousTime;
-        const remaining = previous < 0 ? messages : messages.filter((_item, index) => index !== previous);
-        return { messages, previous, stale, fits: stale || mailboxFits(remaining, message, to === 'host' ? lobby.players.size : 0) };
+        return { target, previous, stale, fits: stale || mailboxFits(target, message, to === 'host' ? lobby.players.size : 0, previous) };
       });
       if (deliveries.some((delivery) => !delivery.fits)) {
         return res.status(429).json({ error: 'Peer mailbox is full.' });
       }
-      for (const { messages, previous, stale } of deliveries) {
+      for (const { target, previous, stale } of deliveries) {
         if (stale) continue;
-        if (previous >= 0) messages.splice(previous, 1);
-        messages.push(message);
+        if (previous >= 0) {
+          target.bytes -= messageSize(target.messages[previous]);
+          target.messages.splice(previous, 1);
+        }
+        pushMessage(target, message);
       }
       return res.sendStatus(204);
     }
@@ -170,11 +193,11 @@ export function createApp({ allowedOrigins = [], now = Date.now } = {}) {
         || error.length > MAX_ERROR_LENGTH || Object.keys(req.body).some((key) => key !== 'to' && key !== 'error')) {
         return res.status(400).json({ error: 'Invalid signaling message.' });
       }
-      const mailbox = req.peerId === 'host' && to !== 'host' ? req.lobby.players.get(to)?.messages : undefined;
+      const mailbox = req.peerId === 'host' && to !== 'host' ? req.lobby.players.get(to)?.mailbox : undefined;
       if (!mailbox) return res.status(404).json({ error: 'Peer not found.' });
       const message = { type: 'error', from: 'host', error };
       if (!mailboxFits(mailbox, message)) return res.status(429).json({ error: 'Peer mailbox is full.' });
-      mailbox.push(message);
+      pushMessage(mailbox, message);
       return res.sendStatus(204);
     }
     if (typeof to !== 'string' || !description || !['offer', 'answer'].includes(description.type)
@@ -183,13 +206,13 @@ export function createApp({ allowedOrigins = [], now = Date.now } = {}) {
     }
     const lobby = req.lobby;
     const validDirection = req.peerId === 'host' ? to !== 'host' && description.type === 'offer' : to === 'host' && description.type === 'answer';
-    const mailbox = to === 'host' ? lobby.hostMessages : lobby.players.get(to)?.messages;
+    const mailbox = to === 'host' ? lobby.hostMessages : lobby.players.get(to)?.mailbox;
     if (!validDirection || !mailbox) return res.status(404).json({ error: 'Peer not found.' });
     const message = { from: req.peerId, type: 'signal', description };
     if (!mailboxFits(mailbox, message, to === 'host' ? lobby.players.size : 0)) {
       return res.status(429).json({ error: 'Peer mailbox is full.' });
     }
-    mailbox.push(message);
+    pushMessage(mailbox, message);
     res.sendStatus(204);
   });
 
