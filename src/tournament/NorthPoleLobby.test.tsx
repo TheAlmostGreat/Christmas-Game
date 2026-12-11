@@ -44,7 +44,7 @@ describe('North Pole lobby rendering', () => {
         for (const sprite of sprites) expect(sprite).toContain('lobby-sprite standing facing-right');
         const running = renderToStaticMarkup(<LobbyCharacter avatarId="chris" position={{ x: 0, y: 0, grounded: true, moving: true }} />);
         expect(running).toContain('lobby-sprite running facing-right');
-        expect(running).toContain('background-position-y:-400px');
+        expect(running).toContain('background-position-y:-480px');
     });
 
     it('uses a neutral placeholder for restored players without a chosen avatar', () => {

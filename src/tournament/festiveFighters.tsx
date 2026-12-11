@@ -90,7 +90,7 @@ function FightersView(props: PlayerGameProps): React.ReactNode {
                                 : position.grounded === false ? 4 : position.moving ? 1 + Math.floor(motionTime / 120) % 3 : 0;
                 const side = state.order.indexOf(id);
                 const avatarId = current.players?.find((player) => player.id === id)?.avatarId ?? (side ? 'chris' : 'harry');
-                sprites.current.get(id)?.setAttribute('viewBox', `${frame * 160} ${characterSpriteRows[avatarId] * 100} 160 100`);
+                sprites.current.get(id)?.setAttribute('viewBox', `${frame * 200} ${characterSpriteRows[avatarId] * 120} 200 120`);
                 return position;
             });
             const left = Math.min(...displayed.map((body) => body.x)), right = Math.max(...displayed.map((body) => body.x));
@@ -223,10 +223,10 @@ function FightersView(props: PlayerGameProps): React.ReactNode {
                 transform={`translate(${initialFighters[id]!.x} ${300 - initialFighters[id]!.y})`}>
                 <ellipse cy="3" rx="28" ry="5" fill="var(--ice)" />
                 <g ref={(node) => { if (node) poses.current.set(id, node); else poses.current.delete(id); }}>
-                    <svg x="-60" y="-125" width="200" height="125" viewBox={`0 ${characterSpriteRows[players.find((player) => player.id === id)?.avatarId ?? (side ? 'chris' : 'harry')] * 100} 160 100`}
+                    <svg x="-85" y="-150" width="250" height="150" viewBox={`0 ${characterSpriteRows[players.find((player) => player.id === id)?.avatarId ?? (side ? 'chris' : 'harry')] * 120} 200 120`}
                         className="fighter-sprite" overflow="hidden" aria-hidden="true"
                         ref={(node) => { if (node) sprites.current.set(id, node); else sprites.current.delete(id); }}>
-                        <image href={`${import.meta.env.BASE_URL}sprites/fighter-characters.png`} width="3040" height="1200" />
+                        <image href={`${import.meta.env.BASE_URL}sprites/fighter-characters.png`} width="3800" height="1440" />
                     </svg>
                     <path className="fighter-shield" d="M36 -105 Q73 -63 36 -20 Q15 -63 36 -105 Z" fill="var(--ice)" stroke="var(--ink)" strokeWidth="3" />
                 </g>
@@ -234,7 +234,7 @@ function FightersView(props: PlayerGameProps): React.ReactNode {
             </g>)}
         </svg>
         {data.finished && <p className="fighter-result" role="status">{data.winners.length > 1 ? 'Draw!' : `${name(data.winners[0]!)} wins!`}</p>}
-        {!participating && <p>You are spectating. Join the next round to play.</p>}
+        {!participating && <p>{props.tiebreak ? 'You are watching the tiebreak.' : 'You are spectating. Join the next round to play.'}</p>}
         <div className="fighter-controls" aria-label="Fighter controls">
             <div className="fighter-movement" role="group" aria-label="Arcade joystick and movement buttons">
                 <div className="fighter-joystick" aria-hidden="true" data-disabled={disabled}

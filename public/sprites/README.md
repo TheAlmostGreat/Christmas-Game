@@ -10,12 +10,12 @@ avatar IDs to rows, including both Julias.
 
 ## Waiting room
 
-`lobby-characters.png` is 240 x 960, with five 48 x 80 cells per row: standing,
-three running poses, then jumping. The lobby scales each cell to 60 x 100.
+`lobby-characters.png` is 400 x 1152, with five 80 x 96 cells per row: standing,
+three running poses, then jumping. The lobby scales each cell to 100 x 120.
 
 ## Festive Fighters
 
-`fighter-characters.png` is 3040 x 1200, with 19 cells of 160 x 100 per row.
+`fighter-characters.png` is 3800 x 1440, with 19 cells of 200 x 120 per row.
 The first five cells contain the same standing, running and jumping poses used
 in the lobby. Other columns are jab (5-7), signature/special (8-10), hit (11-12),
 fall/KO (13-15), and victory (16-18). Complete signature and victory poses are
@@ -31,7 +31,9 @@ Rebuild both atlases with `python scripts/extract-fighter-sprites.py` after
 installing Pillow in a development environment. The script records the different
 frame grids for the two sources, removes edge-connected paper while preserving
 outlined clothing, normalizes character height, and aligns feet to the cell
-bottom. No image tooling is needed at runtime.
+bottom. Poses are isolated where possible to avoid clipping them at grid lines;
+when adjacent running poses are inseparable, the last isolated pose is held.
+No image tooling is needed at runtime.
 
 Use `python scripts/extract-fighter-sprites.py --fighter-only` to update just the
 fighter atlas, preserving the waiting-room atlas. With Pillow installed, run

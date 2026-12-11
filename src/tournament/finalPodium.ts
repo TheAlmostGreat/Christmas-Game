@@ -1,0 +1,55 @@
+import type { Player, Round, Tournament } from './types';
+
+export interface Standing {
+    id: string;
+    members: Player[];
+    score: number;
+    rank: number;
+}
+
+export function tournamentStandings(players: readonly Player[]): Standing[] {
+    const groups = new Map<string, Player[]>();
+    for (const player of players) {
+        const id = player.teamId ?? player.id;
+        groups.set(id, [...(groups.get(id) ?? []), player]);
+    }
+    return [...groups.entries()].map(([id, members]) => ({
+        id, members, score: members.reduce((sum, player) => sum + player.score, 0), rank: 0
+    })).sort((a, b) => b.score - a.score).map((standing, index, sorted) => ({
+        ...standing, rank: index > 0 && sorted[index - 1]!.score === standing.score
+            ? sorted.findIndex((other) => other.score === standing.score) + 1 : index + 1
+    }));
+}
+
+export function finalStandings(tournament: Tournament): Standing[] {
+    const ids = new Set(tournament.finalPodium?.playerIds ?? []);
+    return tournamentStandings(tournament.players.filter((player) => ids.has(player.id)));
+}
+
+export function concludeTournament(current: Tournament): Tournament {
+    if (current.round || current.finalPodium || !current.players.length) return current;
+    return { ...current, finalPodium: { id: crypto.randomUUID(), playerIds: current.players.map((player) => player.id), accepted: [] } };
+}
+
+export function tiebreakOpponent(current: Tournament, playerId: string): Player | undefined {
+    if (!current.finalPodium || current.round) return undefined;
+    const standings = finalStandings(current);
+    const own = standings.find((standing) => standing.members.length === 1 && standing.members[0]!.id === playerId);
+    if (!own?.members[0]?.connected) return undefined;
+    const tied = standings.filter((standing) => standing.score === own.score);
+    if (tied.length !== 2 || tied.some((standing) => standing.members.length !== 1 || !standing.members[0]!.connected)) return undefined;
+    return tied.find((standing) => standing.id !== own.id)?.members[0];
+}
+
+export function acceptTiebreak(current: Tournament, playerId: string, podiumId: string, createRound: (ids: string[]) => Round): Tournament {
+    const podium = current.finalPodium;
+    if (podium?.id !== podiumId) return current;
+    const opponent = tiebreakOpponent(current, playerId);
+    if (!opponent || podium.accepted.includes(playerId)) return current;
+    if (!podium.accepted.includes(opponent.id)) {
+        return { ...current, finalPodium: { ...podium, accepted: [...podium.accepted, playerId] } };
+    }
+    const ids = [opponent.id, playerId];
+    return { ...current, gameId: 'festive-fighters', round: { ...createRound(ids), participantIds: ids },
+        finalPodium: { ...podium, id: crypto.randomUUID(), accepted: [] } };
+}

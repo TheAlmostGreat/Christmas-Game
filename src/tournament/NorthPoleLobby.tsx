@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
 import { AvatarPortrait } from './AvatarPortrait';
 import { avatarName } from './avatars';
 import { LobbyCharacter } from './LobbyCharacter';
@@ -9,8 +10,9 @@ import type { Player } from './types';
 import '../styles/north-pole-lobby.css';
 
 const idle: LobbyInput = { left: false, right: false, jump: false };
-export default function NorthPoleLobby({ players, positions, playerId, snapshotTime, send }: {
+export default function NorthPoleLobby({ players, positions, playerId, snapshotTime, send, podium, fightOffer, children }: {
     players: readonly Player[]; positions: Record<string, LobbyPosition>; playerId?: string; snapshotTime?: number | undefined; send: (commands: readonly LobbyCommand[]) => void;
+    podium?: ReactNode; fightOffer?: { opponentName: string; accepted: boolean; onAccept: () => void }; children?: ReactNode;
 }): React.ReactNode {
     const input = useRef<LobbyInput>(idle);
     const [initialPositions] = useState(positions);
@@ -47,6 +49,7 @@ export default function NorthPoleLobby({ players, positions, playerId, snapshotT
         </section>}
         <section className="north-pole card" aria-label="North Pole waiting room">
             <div className="north-pole-heading"><div><span className="badge green">THE NORTH POLE</span><h2>Waiting room</h2></div><p>{playerId ? 'Move with ← → or A / D. Jump with ↑, W or Space!' : 'Watch the players gather for the next game.'}</p></div>
+            {podium}
             {waiting && playerId && <p role="status">Waiting for the host to catch up with movement...</p>}
             <div className="north-pole-viewport" ref={viewport}>
                 <div className="north-pole-world" ref={world} style={{ width: LOBBY_WIDTH,
@@ -63,7 +66,11 @@ export default function NorthPoleLobby({ players, positions, playerId, snapshotT
                     })}
                 </div>
             </div>
-            {playerId && <div className="north-pole-controls" aria-label="Movement controls">{(['left', 'jump', 'right'] as const).map((key) => <button key={key} type="button" className="secondary" aria-label={key === 'jump' ? 'Jump' : `Move ${key}`} onPointerDown={(event) => { event.preventDefault(); event.currentTarget.setPointerCapture(event.pointerId); button(key, true); }} onPointerUp={() => { button(key, false); }} onPointerCancel={() => { button(key, false); }} onLostPointerCapture={() => { button(key, false); }}>{key === 'left' ? '◀' : key === 'right' ? '▶' : 'JUMP'}</button>)}</div>}
+            {playerId && <div className="north-pole-controls" aria-label="Movement controls">{(['left', 'jump', 'right'] as const).map((key) => <button key={key} type="button" className="secondary" aria-label={key === 'jump' ? 'Jump' : `Move ${key}`} onPointerDown={(event) => { event.preventDefault(); event.currentTarget.setPointerCapture(event.pointerId); button(key, true); }} onPointerUp={() => { button(key, false); }} onPointerCancel={() => { button(key, false); }} onLostPointerCapture={() => { button(key, false); }}>{key === 'left' ? '◀' : key === 'right' ? '▶' : 'JUMP'}</button>)}
+                {fightOffer && <button type="button" disabled={fightOffer.accepted} onClick={fightOffer.onAccept}>{fightOffer.accepted ? `Waiting for ${fightOffer.opponentName}…` : 'Fight?'}</button>}
+            </div>}
+            {fightOffer && !fightOffer.accepted && <p className="north-pole-fight-hint">Tied with {fightOffer.opponentName}. Both players must agree to a tiebreak fight.</p>}
+            {children}
         </section>
     </>;
 }

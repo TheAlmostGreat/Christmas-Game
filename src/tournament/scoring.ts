@@ -13,15 +13,19 @@ export function rankCompetitors(entries: { players: string[]; value: number }[])
     return ranks;
 }
 
+export function placementPoints(rank: number, gameId?: string): number {
+    return gameId === 'festive-fighters' ? (rank === 1 ? 1 : 0) : Math.max(0, 7 - rank);
+}
+
 /** Accumulate individual placements; a game team scores once per tournament team. */
-export function applyPlacements(players: Player[], placements: Placements): Player[] {
+export function applyPlacements(players: Player[], placements: Placements, gameId?: string): Player[] {
     const byId = new Map(players.map((player) => [player.id, player]));
     const seen = new Set<string>();
     const additions = new Map<string, number>();
     let rank = 1;
     for (const tie of placements) {
         if (!tie.length) throw new Error('The game produced invalid placements.');
-        const points = Math.max(0, 7 - rank);
+        const points = placementPoints(rank, gameId);
         for (const competitors of tie) {
             if (!competitors.length) throw new Error('The game produced invalid placements.');
             const teams = new Set<string>();
