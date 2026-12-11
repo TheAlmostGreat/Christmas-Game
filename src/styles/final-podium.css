@@ -1,0 +1,12 @@
+.final-podium { margin: 0 0 1rem; padding: 1rem; border: 3px solid #6c312b; border-radius: 12px; color: #fff9db; background: #193e43; }
+.final-podium-heading { text-align: center; }
+.final-podium-heading h2 { margin: .4rem 0; color: #ffe083; }
+.final-podium-heading p { margin: .4rem 0 1rem; }
+.final-podium-standings { display: flex; flex-wrap: wrap; align-items: end; justify-content: center; gap: .6rem; margin: 0; padding: 0; list-style: none; }
+.final-podium-place { display: flex; flex: 1 1 120px; max-width: 200px; min-height: 120px; flex-direction: column; align-items: center; justify-content: end; gap: .25rem; padding: .6rem; border: 3px solid #6c312b; border-radius: 10px 10px 4px 4px; background: #b93a32; text-align: center; overflow-wrap: anywhere; }
+.final-podium-place.place-1 { min-height: 180px; border-color: #ffe083; background: #a52e28; }
+.final-podium-place.place-2 { min-height: 155px; }
+.final-podium-place.place-3 { min-height: 135px; }
+.final-podium-rank { color: #ffe083; font-size: 1.4rem; font-weight: 700; }
+.final-podium-portraits { display: flex; flex-wrap: wrap; justify-content: center; }
+.final-podium-portraits img, .final-podium-portraits svg { width: 52px; height: 52px; border-radius: 50%; }

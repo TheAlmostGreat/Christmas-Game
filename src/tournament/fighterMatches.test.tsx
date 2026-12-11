@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { createFighterMatches, isRoundParticipant, waitingRoomPlayers, withFighterMatches, type FighterMatchSelection } from './fighterMatches';
 import { festiveFighters } from './festiveFighters';
+import { applyRoundResult } from './lobbyLifecycle';
 import type { GamePlugin, Player, Round } from './types';
 
 const players: Player[] = ['a', 'b', 'c', 'd', 'waiting'].map((id) => ({
@@ -73,5 +74,19 @@ describe('host-managed fighter matches', () => {
         const result = game.tick!(round, deadline + 1)!;
         expect(result.placements).toEqual([[['a'], ['b'], ['c'], ['d']]]);
         expect(result.round.data).toMatchObject({ finished: true });
+    });
+
+    it('scores each simultaneous match independently, including draws, only once', () => {
+        const game = withFighterMatches(festiveFighters);
+        const round = createFighterMatches(festiveFighters, players, selections);
+        const matches = (round.data as { matches: { round: Round }[] }).matches;
+        const first = matches[0]!.round.data as { fighters: Record<string, { health: number }>; endsAt: number };
+        first.fighters['b']!.health = 50;
+        const deadline = Math.max(...matches.map((match) => (match.round.data as { endsAt: number }).endsAt));
+        const result = game.tick!(round, deadline + 1)!;
+        const tournament = { players, gameId: round.gameId, round };
+        const finished = applyRoundResult(tournament, result, deadline + 1);
+        expect(finished.players.map((player) => player.score)).toEqual([1, 0, 1, 1, 0]);
+        expect(applyRoundResult(finished, result, deadline + 2)).toBe(finished);
     });
 });

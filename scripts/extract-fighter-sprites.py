@@ -14,8 +14,8 @@ ROWS = [(51, 129), (132, 208), (211, 287), (290, 365), (368, 446),
         (828, 904), (907, 1002)]
 CATEGORIES = [(178, 302), (440, 619), (622, 746), (748, 899),
               (901, 1123), (1125, 1223), (1225, 1377), (1379, 1532)]
-ATLAS = Image.new("RGBA", (160 * 19, 100 * 12))
-LOBBY = Image.new("RGBA", (48 * 5, 80 * 12))
+ATLAS = Image.new("RGBA", (200 * 19, 120 * 12))
+LOBBY = Image.new("RGBA", (80 * 5, 96 * 12))
 
 
 def cutout(image):
@@ -74,8 +74,11 @@ def silhouettes(image, isolated=False):
 
 
 def frames(image, count):
-    """Split touching hands/shadows at the source's animation-cell boundaries."""
+    """Prefer whole silhouettes; split connected poses at animation-cell boundaries."""
     width = image.width / count
+    parts = silhouettes(image, isolated=True)
+    if len(parts) == count and all(box[2] - box[0] <= width * 1.6 for box, _ in parts):
+        return [layer.crop(box) for box, layer in parts]
     edges = [round(frame * width) for frame in range(count + 1)]
     result = []
     for left, right in zip(edges, edges[1:]):
@@ -88,6 +91,21 @@ def frames(image, count):
     return result
 
 
+def running_frames(image):
+    """Keep whole disconnected poses even when they cross nominal grid lines."""
+    parts = silhouettes(image, isolated=True)
+    result = []
+    for box, layer in parts[:3]:
+        if box[2] - box[0] > image.width / 5 * 1.6:
+            break
+        result.append(layer.crop(box))
+    if not result:
+        raise ValueError("No isolated running poses")
+    while len(result) < 3:
+        result.append(result[-1])
+    return result
+
+
 def place(image, column, row, scale, center=None, max_height=96, fit_width=False):
     bounds = image.getbbox()
     if not bounds:
@@ -96,15 +114,15 @@ def place(image, column, row, scale, center=None, max_height=96, fit_width=False
         center = (bounds[0] + bounds[2]) / 2
     scale = min(scale, max_height / (bounds[3] - bounds[1]))
     if fit_width:
-        scale = min(scale, 112 / max(1, bounds[2] - center), 48 / max(1, center - bounds[0]))
+        scale = min(scale, 130 / max(1, bounds[2] - center), 66 / max(1, center - bounds[0]))
     cropped = image.crop(bounds)
     cropped = cropped.resize((round(cropped.width * scale), round(cropped.height * scale)),
                              Image.Resampling.LANCZOS)
-    cell = Image.new("RGBA", (160, 100))
-    cell.alpha_composite(cropped, (round(48 + (bounds[0] - center) * scale), 100 - cropped.height))
-    ATLAS.alpha_composite(cell, (column * 160, row * 100))
+    cell = Image.new("RGBA", (200, 120))
+    cell.alpha_composite(cropped, (round(68 + (bounds[0] - center) * scale), 120 - cropped.height))
+    ATLAS.alpha_composite(cell, (column * 200, row * 120))
     if column < 5:
-        LOBBY.alpha_composite(cell.crop((24, 20, 72, 100)), (column * 48, row * 80))
+        LOBBY.alpha_composite(cell.crop((28, 24, 108, 120)), (column * 80, row * 96))
 
 def special_frames(image, row):
     """Isolate overlapping signature silhouettes instead of clipping at grid lines."""
@@ -148,7 +166,7 @@ def build_atlases():
         idle = frames(images[0], 3)[0]
         scale = 80 / idle.height
         place(idle, 0, row, scale, max_height=80)
-        running = frames(images[1], 5)
+        running = running_frames(images[1])
         for frame in range(3):
             place(running[frame], 1 + frame, row, scale, max_height=80)
         place(frames(images[2], 3)[1], 4, row, scale, max_height=80)

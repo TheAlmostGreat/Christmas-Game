@@ -1,5 +1,6 @@
 import { createSlice, type PayloadAction } from '@reduxjs/toolkit';
 import { getGame } from './games';
+import { placementPoints } from './scoring';
 import type { Placements, Round } from './types';
 
 export const PREVIEW_PLAYER_ID = 'local-preview-player';
@@ -12,10 +13,10 @@ export interface PreviewState {
 
 const initialState: PreviewState = { round: null, score: 0 };
 
-function previewPoints(placements: Placements | undefined): number {
+function previewPoints(placements: Placements | undefined, gameId: string): number {
     let rank = 1;
     for (const tie of placements ?? []) {
-        if (tie.some((competitor) => competitor.includes(PREVIEW_PLAYER_ID))) return Math.max(0, 7 - rank);
+        if (tie.some((competitor) => competitor.includes(PREVIEW_PLAYER_ID))) return placementPoints(rank, gameId);
         rank += tie.length;
     }
     return 0;
@@ -35,7 +36,7 @@ function applyAction(state: PreviewState, playerId: string, action: unknown): Pr
     if (!state.round) return state;
     const result = getGame(state.round.gameId).play(state.round, playerId, action);
     if (!result) return state;
-    const score = state.score + previewPoints(result.placements);
+    const score = state.score + previewPoints(result.placements, result.round.gameId);
     if (!Number.isSafeInteger(result.points) || !Number.isSafeInteger(score)) {
         throw new Error('The game produced an invalid score.');
     }
@@ -70,7 +71,7 @@ export function tickPreview(state: PreviewState, now: number): PreviewState {
     if (!state.round) return state;
     const result = getGame(state.round.gameId).tick?.(state.round, now);
     if (!result) return state;
-    const score = state.score + previewPoints(result.placements);
+    const score = state.score + previewPoints(result.placements, result.round.gameId);
     if (!Number.isSafeInteger(score)) throw new Error('The game produced an invalid score.');
     return advanceBots({ round: result.round, score });
 }
