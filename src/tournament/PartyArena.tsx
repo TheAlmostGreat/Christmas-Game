@@ -6,6 +6,8 @@ import { addAvatarFigure } from './avatarFigure';
 import { createAvatarMarker } from './avatarMarker';
 import { createGarland } from './garlandDecoration';
 import { createArenaGestures } from './arenaGestures';
+import { createPenguinRushScene, createRushAvatarFigure, type PenguinWave } from './penguinRushScene';
+import { PenguinRushClock, PenguinRushResolution } from './penguinRushPerformance';
 import type { Player } from './types';
 import '../styles/party-arena.css';
 
@@ -13,7 +15,7 @@ export interface ArenaPoint { x: number; z: number }
 export interface ArenaActor extends ArenaPoint { id: string; y?: number; color?: string | undefined; label?: string; jumping?: boolean; kind?: 'elf'; facing?: number; ragdoll?: number }
 export interface ArenaProp extends ArenaPoint {
     id: string; kind: 'box' | 'gift' | 'penguin' | 'wall' | 'ramp' | 'pole' | 'face' | 'star';
-    y?: number; width?: number; depth?: number; height?: number; color?: string | undefined;
+    y?: number; width?: number; depth?: number; height?: number; color?: string | undefined; scale?: number; facing?: number; running?: boolean;
 }
 export interface ArenaPolygon { id: string; points: ArenaPoint[]; color?: string; height?: number }
 export interface ArenaLine { id: string; from: ArenaPoint; to: ArenaPoint; y?: number; color?: string; width?: number; kind?: 'garland' }
@@ -23,7 +25,7 @@ interface ArenaProps {
     actors: ArenaActor[]; props?: ArenaProp[]; polygons?: ArenaPolygon[]; lines?: ArenaLine[];
     playerId: string; onMove?: ((point: ArenaPoint) => void) | undefined; onSelect?: ((id: string) => void) | undefined; onTap?: (() => void) | undefined; tapOnPointerDown?: boolean;
     label: string; size?: number; floorRadius?: number; platforms?: ArenaPlatform[]; walking?: boolean; players?: readonly Player[] | undefined; followCamera?: boolean;
-    firstPerson?: boolean; cameraResetKey?: number; bursts?: ArenaBurst[]; followCameraZoom?: number;
+    firstPerson?: boolean; cameraResetKey?: number; bursts?: ArenaBurst[]; followCameraZoom?: number; openIce?: boolean; penguinWave?: PenguinWave;
 }
 
 const colors = ['#D7263D', '#1F7A4D', '#F2B134', '#8FD3E8'];
@@ -42,11 +44,11 @@ export function PartyArena(input: ArenaProps): React.ReactNode {
         let cleanup: (() => void) | undefined;
         void import('three').then((THREE) => {
             if (disposed) return;
-            const renderer = new THREE.WebGLRenderer({ antialias: true });
+            const renderer = new THREE.WebGLRenderer({ antialias: !latest.current.penguinWave });
             renderer.domElement.addEventListener('webglcontextlost', (event) => {
                 event.preventDefault(); setError('The graphics context was lost. Reload this game to restore it.');
             });
-            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, latest.current.penguinWave ? 1 : 2));
             if (latest.current.tapOnPointerDown) renderer.domElement.style.touchAction = 'none';
             const palette = environmentPalette[environment.theme];
             renderer.setClearColor(palette.sky);
@@ -69,6 +71,9 @@ export function PartyArena(input: ArenaProps): React.ReactNode {
             const floorMaterial = new THREE.MeshStandardMaterial({ map: floorTexture, roughness: environment.theme === 'ice' ? .3 : .85 });
             const materials = new Map<string, import('three').MeshStandardMaterial>();
             const geometry = new THREE.BoxGeometry(1, 1, 1);
+            const rushResolution = latest.current.penguinWave ? new PenguinRushResolution() : undefined;
+            const rushClock = new PenguinRushClock();
+            const rushBaseRatio = Math.min(window.devicePixelRatio, 1);
             const platformGeometry = new THREE.CylinderGeometry(1, 1, .4, 64);
             const material = (color: string): import('three').MeshStandardMaterial => {
                 let found = materials.get(color);
@@ -86,21 +91,27 @@ export function PartyArena(input: ArenaProps): React.ReactNode {
                 cube(group, '#1A1423', -.15, 1, .35, .09, .09, .06);
                 cube(group, '#1A1423', .15, 1, .35, .09, .09, .06);
                 cube(group, '#F2B134', 0, .86, .4, .18, .12, .18);
-                cube(group, '#F2B134', -.22, .1, .14, .24, .15, .45);
-                cube(group, '#F2B134', .22, .1, .14, .24, .15, .45);
+                const leftFoot = cube(group, '#F2B134', -.22, .1, .14, .24, .15, .45);
+                const rightFoot = cube(group, '#F2B134', .22, .1, .14, .24, .15, .45);
+                group.userData['feet'] = [leftFoot, rightFoot];
                 cube(group, color, -.46, .65, 0, .2, .6, .24);
                 cube(group, color, .46, .65, 0, .2, .6, .24);
                 return group;
             };
             const actors = new Map<string, import('three').Group>();
+            const actorBuffers = new Map<string, () => void>();
             const markers = new Map<string, () => void>();
             const bursts = new Map<string, { group: import('three').Group; texture: import('three').CanvasTexture; spriteMaterial: import('three').SpriteMaterial }>();
-            const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+            const motionPreference = window.matchMedia('(prefers-reduced-motion: reduce)');
             const props = new THREE.Group(), polygons = new THREE.Group(), lines = new THREE.Group();
+            let penguinWave: ReturnType<typeof createPenguinRushScene> | undefined;
+            let penguinCapacity = 0;
+            const propObjects = new Map<string, { group: import('three').Group; signature: string }>();
             const lineObjects = new Map<string, { group: import('three').Group; signature: string; dispose: () => void }>();
             world.add(props, polygons, lines);
             const scenery = new THREE.Group(); world.add(scenery);
             const edge = (latest.current.size ?? 8) + 2;
+            const openIce = !!latest.current.openIce;
             const iceFloes = environment.theme === 'ice' && !!latest.current.platforms;
             const mountainGeometry = iceFloes ? new THREE.ConeGeometry(1, 1, 5) : undefined;
             const foamGeometry = iceFloes ? new THREE.RingGeometry(1, 1.04, 64) : undefined;
@@ -111,7 +122,7 @@ export function PartyArena(input: ArenaProps): React.ReactNode {
                 water.rotation.x = -Math.PI / 2; water.position.y = -.32; scenery.add(water);
                 scene.fog = new THREE.Fog('#D9F0F8', 35, 100);
             }
-            for (let i = 0; i < 8; i++) {
+            for (let i = 0; i < (openIce ? 0 : 8); i++) {
                 const x = (i - 3.5) * edge / 4, z = -edge;
                 if (iceFloes && mountainGeometry) {
                     const height = 3 + i % 3;
@@ -143,7 +154,7 @@ export function PartyArena(input: ArenaProps): React.ReactNode {
             }
             if (environment.theme === 'ice') {
                 if (!iceFloes) cube(scenery, '#287FAA', 0, -.65, 0, edge * 3, .3, edge * 3);
-                for (let i = 0; i < 12; i++) {
+                for (let i = 0; i < (openIce ? 0 : 12); i++) {
                     const angle = i * Math.PI / 6;
                     const floe = cube(scenery, '#F4F7FB', Math.sin(angle) * (edge + 2), -.3,
                         Math.cos(angle) * (edge + 2), 1.8 + i % 3, .45, 1.7);
@@ -199,8 +210,10 @@ export function PartyArena(input: ArenaProps): React.ReactNode {
                     renderer.domElement.setPointerCapture(event.pointerId); return;
                 }
                 pointAt(event);
-                const selected = raycaster.intersectObjects(props.children, true).find((item) => typeof item.object.userData['id'] === 'string');
-                if (selected && latest.current.onSelect) { movementTarget = undefined; latest.current.onSelect(String(selected.object.userData['id'])); return; }
+                if (latest.current.onSelect) {
+                    const selected = raycaster.intersectObjects(props.children, true).find((item) => typeof item.object.userData['id'] === 'string');
+                    if (selected) { movementTarget = undefined; latest.current.onSelect(String(selected.object.userData['id'])); return; }
+                }
                 if (latest.current.tapOnPointerDown && latest.current.onTap) event.preventDefault();
                 if (gesture.down(event)) renderer.domElement.setPointerCapture(event.pointerId);
             };
@@ -250,11 +263,24 @@ export function PartyArena(input: ArenaProps): React.ReactNode {
             container.addEventListener('blur', clearKeys);
             window.addEventListener('blur', clearKeys);
             let lastFrame = performance.now();
-            const render = (): void => {
-                const now = performance.now();
-                const dt = Math.min(.1, Math.max(0, (now - lastFrame) / 1000));
-                lastFrame = now;
-                const current = latest.current, size = current.size ?? 8;
+            const render = (frameTime: number): void => {
+                const dt = Math.min(.1, Math.max(0, (frameTime - lastFrame) / 1000));
+                lastFrame = frameTime;
+                const current = latest.current, size = current.size ?? 8, reducedMotion = motionPreference.matches;
+                const resolution = rushResolution?.sample(frameTime, !document.hidden);
+                if (resolution !== undefined) { renderer.setPixelRatio(rushBaseRatio * resolution); resize(); }
+                if (current.penguinWave) {
+                    if (!penguinWave || current.penguinWave.penguins.length > penguinCapacity) {
+                        if (penguinWave) { world.remove(penguinWave.group); penguinWave.dispose(); }
+                        penguinCapacity = current.penguinWave.penguins.length;
+                        penguinWave = createPenguinRushScene(THREE, geometry, penguinCapacity);
+                        world.add(penguinWave.group);
+                    }
+                    const now = Date.now();
+                    penguinWave.update(current.penguinWave, now, reducedMotion, rushClock.sample(now, current.penguinWave.hostClockOffset));
+                } else if (penguinWave) {
+                    world.remove(penguinWave.group); penguinWave.dispose(); penguinWave = undefined; penguinCapacity = 0;
+                }
                 const self = current.actors.find((actor) => actor.id === current.playerId);
                 const facingKey = `${current.playerId}:${current.cameraResetKey ?? 0}`;
                 if (current.firstPerson && self && facingPlayer !== facingKey) {
@@ -287,10 +313,10 @@ export function PartyArena(input: ArenaProps): React.ReactNode {
                         }
                     }
                 }
-                const nextSignature = JSON.stringify([size, current.floorRadius, current.platforms, current.props, current.polygons]);
+                const nextSignature = JSON.stringify([size, current.floorRadius, current.platforms, current.polygons]);
                 if (signature !== nextSignature) {
                     signature = nextSignature;
-                    props.clear(); polygons.clear();
+                    polygons.clear();
                     for (const item of dynamicGeometries) item.dispose();
                     dynamicGeometries.length = 0;
                     if (current.platforms) {
@@ -326,7 +352,16 @@ export function PartyArena(input: ArenaProps): React.ReactNode {
                         const mesh = new THREE.Mesh(shapeGeometry, material(polygon.color ?? '#6B3E26'));
                         mesh.rotation.x = -Math.PI / 2; polygons.add(mesh);
                     }
-                    for (const prop of current.props ?? []) {
+                }
+                const currentProps = current.props ?? [];
+                for (const [id, object] of propObjects) if (!currentProps.some((prop) => prop.id === id)) {
+                    props.remove(object.group); propObjects.delete(id);
+                }
+                for (const prop of currentProps) {
+                    const propSignature = JSON.stringify([prop.kind, prop.color, prop.width, prop.height, prop.depth]);
+                    let object = propObjects.get(prop.id);
+                    if (object?.signature !== propSignature) {
+                        if (object) props.remove(object.group);
                         const group = prop.kind === 'penguin' ? character(prop.color ?? '#14233C') : new THREE.Group();
                         if (prop.kind !== 'penguin') cube(group, prop.color ?? '#F2B134', 0, (prop.height ?? .8) / 2, 0, prop.width ?? .8, prop.height ?? .8, prop.depth ?? .8);
                         if (prop.kind === 'gift') {
@@ -335,9 +370,19 @@ export function PartyArena(input: ArenaProps): React.ReactNode {
                             cube(group, '#FFF4E0', 0, h / 2, 0, w + .02, h + .02, d * .18);
                             cube(group, '#F2B134', 0, h + .08, 0, w * .55, .15, d * .22);
                         }
-                        group.position.set(prop.x, prop.y ?? 0, prop.z);
                         group.traverse((object) => { object.userData['id'] = prop.id; });
                         props.add(group);
+                        object = { group, signature: propSignature };
+                        propObjects.set(prop.id, object);
+                    }
+                    object.group.position.set(prop.x, prop.y ?? 0, prop.z);
+                    object.group.rotation.y = prop.facing ?? 0;
+                    object.group.scale.setScalar(prop.scale ?? 1);
+                    if (prop.kind === 'penguin') {
+                        const feet = object.group.userData['feet'] as import('three').Mesh[];
+                        const stride = reducedMotion || !prop.running ? 0 : Math.sin(performance.now() / 100 + prop.x);
+                        feet[0]!.position.z = .14 + stride * .16;
+                        feet[1]!.position.z = .14 - stride * .16;
                     }
                 }
                 const currentLines = current.lines ?? [];
@@ -364,30 +409,39 @@ export function PartyArena(input: ArenaProps): React.ReactNode {
                 });
                 for (const [id, group] of actors) if (!current.actors.some((actor) => actor.id === id)) {
                     world.remove(group); actors.delete(id); markers.get(id)?.(); markers.delete(id);
+                    actorBuffers.get(id)?.(); actorBuffers.delete(id);
                 }
                 current.actors.forEach((actor, index) => {
                     let group = actors.get(actor.id);
                     const avatarId = current.players?.find((player) => player.id === actor.id)?.avatarId ?? null;
-                    if (group && (group.userData['avatarId'] !== avatarId || group.userData['kind'] !== actor.kind)) {
-                        world.remove(group); actors.delete(actor.id); markers.get(actor.id)?.(); markers.delete(actor.id); group = undefined;
+                    const rushFigure = !!current.penguinWave && actor.kind !== 'elf';
+                    if (group && (group.userData['avatarId'] !== avatarId || group.userData['kind'] !== actor.kind || group.userData['rushFigure'] !== rushFigure)) {
+                        world.remove(group); actors.delete(actor.id); markers.get(actor.id)?.(); markers.delete(actor.id);
+                        actorBuffers.get(actor.id)?.(); actorBuffers.delete(actor.id); group = undefined;
                     }
                     if (!group) {
                         group = new THREE.Group();
                         group.userData['avatarId'] = avatarId;
                         group.userData['kind'] = actor.kind;
-                        const joints = new Map<string, import('three').Group>();
-                        addAvatarFigure((color, x, y, z, w, h, d) => {
-                            const limb = Math.abs(x) > .3 && y < 1.15 ? 'arm' : y < .4 ? 'leg' : 'body';
-                            if (limb === 'body') { cube(group!, color, x, y, z, w, h, d); return; }
-                            const key = `${limb}-${Math.sign(x)}`;
-                            let joint = joints.get(key);
-                            if (!joint) {
-                                joint = new THREE.Group(); joint.position.set(x, limb === 'arm' ? 1 : .4, 0);
-                                joint.userData['limb'] = limb; joint.userData['side'] = Math.sign(x);
-                                group!.add(joint); joints.set(key, joint);
-                            }
-                            cube(joint, color, x - joint.position.x, y - joint.position.y, z, w, h, d);
-                        }, avatarId, 'person', actor.color ?? colors[index % colors.length]!);
+                        group.userData['rushFigure'] = rushFigure;
+                        if (rushFigure) {
+                            const figure = createRushAvatarFigure(THREE, geometry, material, avatarId, actor.color ?? colors[index % colors.length]!);
+                            group.add(figure.group); actorBuffers.set(actor.id, figure.dispose);
+                        } else {
+                            const joints = new Map<string, import('three').Group>();
+                            addAvatarFigure((color, x, y, z, w, h, d) => {
+                                const limb = Math.abs(x) > .3 && y < 1.15 ? 'arm' : y < .4 ? 'leg' : 'body';
+                                if (limb === 'body') { cube(group!, color, x, y, z, w, h, d); return; }
+                                const key = `${limb}-${Math.sign(x)}`;
+                                let joint = joints.get(key);
+                                if (!joint) {
+                                    joint = new THREE.Group(); joint.position.set(x, limb === 'arm' ? 1 : .4, 0);
+                                    joint.userData['limb'] = limb; joint.userData['side'] = Math.sign(x);
+                                    group!.add(joint); joints.set(key, joint);
+                                }
+                                cube(joint, color, x - joint.position.x, y - joint.position.y, z, w, h, d);
+                            }, avatarId, 'person', actor.color ?? colors[index % colors.length]!);
+                        }
                         if (actor.kind === 'elf') {
                             cube(group, '#20754e', 0, 1.85, 0, .65, .3, .55);
                             cube(group, '#4bba83', .14, 2.06, 0, .35, .2, .4);
@@ -496,9 +550,11 @@ export function PartyArena(input: ArenaProps): React.ReactNode {
                 renderer.domElement.removeEventListener('lostpointercapture', cancel);
                 container.removeEventListener('keydown', keydown); container.removeEventListener('keyup', keyup);
                 container.removeEventListener('blur', clearKeys); window.removeEventListener('blur', clearKeys);
+                penguinWave?.dispose();
                 geometry.dispose(); platformGeometry.dispose(); for (const item of dynamicGeometries) item.dispose(); for (const item of materials.values()) item.dispose();
                 for (const object of lineObjects.values()) object.dispose();
                 for (const disposeMarker of markers.values()) disposeMarker();
+                for (const disposeActor of actorBuffers.values()) disposeActor();
                 for (const burst of bursts.values()) { burst.texture.dispose(); burst.spriteMaterial.dispose(); }
                 floorTexture.dispose(); floorMaterial.dispose();
                 mountainGeometry?.dispose(); foamGeometry?.dispose(); waterGeometry?.dispose(); waterMaterial?.dispose();

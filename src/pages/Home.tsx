@@ -18,6 +18,8 @@ import { decodeLobbyCommands, encodeLobbyCommands, LobbySimulation, type LobbyCo
 import { applyRoundResult, returnToLobby } from '@/tournament/lobbyLifecycle';
 import FighterMatchSetup from '@/tournament/FighterMatchSetup';
 import { createFighterMatches, FighterMatchesSummary, isRoundParticipant, waitingRoomPlayers, type FighterMatchSelection } from '@/tournament/fighterMatches';
+import { acceptTiebreak, concludeTournament, finalStandings, tiebreakOpponent, tournamentStandings } from '@/tournament/finalPodium';
+import FinalPodium from '@/tournament/FinalPodium';
 
 function message(error: unknown): string {
     return error instanceof Error ? error.message : 'Something went wrong.';
@@ -207,7 +209,8 @@ export default function Home(): React.ReactNode {
                 if (playerId) lobbySimulation.current.remove(playerId);
                 const current = tournament.current;
                 if (playerId && current) {
-                    try { commit({ ...current, players: current.players.map((player) => player.id === playerId ? { ...player, connected: false } : player) }); }
+                    try { commit({ ...current, players: current.players.map((player) => player.id === playerId ? { ...player, connected: false } : player),
+                        ...(current.finalPodium ? { finalPodium: { ...current.finalPodium, id: crypto.randomUUID(), accepted: [] } } : {}) }); }
                     catch (error) { dispatch(setError(`Could not save scores: ${message(error)}`)); }
                 }
             },
@@ -234,6 +237,13 @@ export default function Home(): React.ReactNode {
                             dispatch(setError(message(error)));
                         }
                     }
+                } else if (role === 'host' && data.type === 'fight-request' && 'podiumId' in data && typeof data.podiumId === 'string') {
+                    const current = tournament.current, playerId = peers.current.get(peerId);
+                    if (!current || !playerId) return;
+                    try {
+                        const next = acceptTiebreak(current, playerId, data.podiumId, (ids) => getGame('festive-fighters').createRound(ids));
+                        if (next !== current) commit(next);
+                    } catch (error) { dispatch(setError(`Could not start tiebreak: ${message(error)}`)); }
                 } else if (role === 'host' && data.type === 'action' && 'roundId' in data && 'action' in data) {
                     const current = tournament.current;
                     const playerId = peers.current.get(peerId);
@@ -309,7 +319,7 @@ export default function Home(): React.ReactNode {
 
     function startRound(): void {
         const current = tournament.current;
-        if (!current || current.round) return;
+        if (!current || current.round || current.finalPodium) return;
         try {
             const game = getGame(current.gameId);
             const connected = current.players.filter((player) => player.connected);
@@ -321,7 +331,7 @@ export default function Home(): React.ReactNode {
 
     function startFighterMatches(matches: FighterMatchSelection[]): void {
         const current = tournament.current;
-        if (!current || current.round || current.gameId !== 'festive-fighters') return;
+        if (!current || current.round || current.finalPodium || current.gameId !== 'festive-fighters') return;
         try {
             commit({ ...current, round: createFighterMatches(getGame(current.gameId), current.players, matches) });
             dispatch(setError(''));
@@ -332,7 +342,7 @@ export default function Home(): React.ReactNode {
         const current = tournament.current;
         if (!current?.round) return;
         try {
-            const next = { ...current, round: null, gameId: randomGame().id };
+            const next = { ...current, round: null, gameId: current.finalPodium ? current.gameId : randomGame().id };
             delete next.results;
             commit(next);
         }
@@ -341,14 +351,14 @@ export default function Home(): React.ReactNode {
 
     function shuffleGame(): void {
         const current = tournament.current;
-        if (!current || current.round) return;
+        if (!current || current.round || current.finalPodium) return;
         try { commit({ ...current, gameId: randomGame(current.gameId).id }); }
         catch (error) { dispatch(setError(message(error))); }
     }
 
     function selectGame(gameId: string): void {
         const current = tournament.current;
-        if (!current || current.round) return;
+        if (!current || current.round || current.finalPodium) return;
         try {
             getGame(gameId);
             commit({ ...current, gameId });
@@ -367,7 +377,7 @@ export default function Home(): React.ReactNode {
 
     function overrideScore(id: string, score: number): void {
         const current = tournament.current;
-        if (!current || current.round) return;
+        if (!current || current.round || current.finalPodium) return;
         try { commit({ ...current, players: current.players.map((player) => player.id === id ? { ...player, score } : player) }); }
         catch (error) { dispatch(setError(`Could not save scores: ${message(error)}`)); }
     }
@@ -375,7 +385,7 @@ export default function Home(): React.ReactNode {
     function assignTeam(id: string, teamId: string): void {
         const current = tournament.current;
         const player = current?.players.find((item) => item.id === id);
-        if (!current || current.round || player?.score !== 0
+        if (!current || current.round || current.finalPodium || player?.score !== 0
             || (teamId !== id && !current.players.some((item) => (item.teamId ?? item.id) === teamId))) return;
         try {
             commit({ ...current, players: current.players.map((item) => item.id === id ? { ...item, teamId } : item) });
@@ -397,6 +407,22 @@ export default function Home(): React.ReactNode {
         } catch (error) { dispatch(setError(message(error))); }
     }
 
+    function conclude(): void {
+        const current = tournament.current;
+        if (!current) return;
+        try {
+            const next = concludeTournament(current);
+            if (next !== current) commit(next);
+        } catch (error) { dispatch(setError(message(error))); }
+    }
+
+    function requestFight(): void {
+        try {
+            if (lobby.role === 'player' && session.current && lobby.tournament?.finalPodium)
+                session.current.send('host', { type: 'fight-request', podiumId: lobby.tournament.finalPodium.id });
+        } catch (error) { dispatch(setError(message(error))); }
+    }
+
     const state = lobby.tournament;
     const game = state ? games.find((item) => item.id === state.gameId) : undefined;
     const PlayerView = game?.PlayerView;
@@ -408,9 +434,8 @@ export default function Home(): React.ReactNode {
         const id = player.teamId ?? player.id;
         teamGroups.set(id, [...(teamGroups.get(id) ?? []), player]);
     }
-    const standings = [...teamGroups.entries()].map(([id, members]) => ({
-        id, members, score: members.reduce((sum, player) => sum + player.score, 0)
-    })).sort((a, b) => b.score - a.score);
+    const standings = tournamentStandings(state?.players ?? []);
+    const opponent = state && identity ? tiebreakOpponent(state, identity.id) : undefined;
     return (
         <main className="app">
             <header className="header">
@@ -472,15 +497,24 @@ export default function Home(): React.ReactNode {
                         <div><span className="eyebrow">LOBBY CODE</span><strong className="code">{lobby.code}</strong><p aria-live="polite">{lobby.status}</p></div>
                         <button className="secondary" disabled={busy} onClick={() => void leave()}>{lobby.role === 'host' ? 'Close lobby' : 'Leave lobby'}</button>
                     </section>
-                    {state && (!state.round || (state.round.participantIds && (lobby.role === 'host' || !inRound))) && <NorthPoleLobby players={waitingPlayers} positions={state.lobbyPositions ?? {}} snapshotTime={state.lobbyTime}
-                        {...(lobby.role === 'player' && localPlayer?.connected && identity ? { playerId: identity.id } : {})} send={sendLobbyInput} />}
+                    {state && (!state.round || Boolean(state.finalPodium) || (state.round.participantIds && (lobby.role === 'host' || !inRound))) && <NorthPoleLobby players={waitingPlayers} positions={state.lobbyPositions ?? {}} snapshotTime={state.lobbyTime}
+                        {...(lobby.role === 'player' && localPlayer?.connected && identity && !inRound ? { playerId: identity.id } : {})} send={sendLobbyInput}
+                        {...(state.finalPodium ? { podium: <FinalPodium standings={finalStandings(state)} /> } : {})}
+                        {...(opponent && identity && state.finalPodium ? { fightOffer: { opponentName: opponent.name, accepted: state.finalPodium.accepted.includes(identity.id), onAccept: requestFight } } : {})}>
+                        {state.finalPodium && state.round && PlayerView && <>
+                            <h2>Tiebreak fight</h2>
+                            <PlayerView key={state.round.id} round={state.round} playerId={lobby.role === 'player' ? identity?.id ?? '' : ''} players={state.players}
+                                send={sendAction} hostClockOffset={hostClockOffset} tiebreak {...(localPlayer ? { player: localPlayer } : {})} />
+                            {lobby.role === 'host' && !state.results && <button type="button" className="secondary" onClick={endRound}>End tiebreak without points</button>}
+                        </>}
+                    </NorthPoleLobby>}
                     {state?.results && <section className="card" role="status">
                         <span className="badge green">GAME RESULTS</span><h2>{game?.name} results</h2>
-                        <p>Returning everyone to the waiting room in 10 seconds. Scores have been updated.</p>
+                        <p>{state.finalPodium ? 'The final podium will update after the fight. A drawn tiebreak awards no points.' : 'Returning everyone to the waiting room in 10 seconds. Scores have been updated.'}</p>
                         <ol>{state.results.placements.map((tie, index) => <li key={index}>{tie.map((competitor) =>
                             competitor.map((id) => state.players.find((player) => player.id === id)?.name ?? 'Player').join(' & ')).join(' · tied with ')}</li>)}</ol>
                     </section>}
-                    <div className="landing-grid">
+                    {!state?.finalPodium && <div className="landing-grid">
                         <section className="card">
                             <span className="badge">{state?.round ? 'GAME IN PROGRESS' : 'UP NEXT'}</span>
                             <h2>{game?.name ?? 'Waiting for the host'}</h2>
@@ -499,6 +533,7 @@ export default function Home(): React.ReactNode {
                                     : game?.playerCount && <p>{game.name} requires exactly {game.playerCount} connected players. Shuffle if your group is a different size.</p>}
                                 <div className="game-actions">{game?.id !== 'festive-fighters' && <button onClick={startRound}>Start game</button>}
                                     {games.length > 1 && <button className="secondary" onClick={shuffleGame}>Shuffle game</button>}</div>
+                                <button className="secondary" disabled={!state?.players.length} onClick={conclude}>Conclude tournament</button>
                                 <label htmlFor="game-select">Or choose a game</label>{' '}
                                 <select id="game-select" value={state?.gameId ?? ''} onChange={(event) => { selectGame(event.target.value); }}>
                                     {games.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
@@ -507,7 +542,7 @@ export default function Home(): React.ReactNode {
                         </section>
                         <section className="card">
                             <span className="badge green">THE LEADERBOARD</span><h2>Scores</h2>
-                            <p className="hint">Placements award 6, 5, 4, 3, 2, 1 points; ties share a rank. Individual points add to your tournament team; team-game points count once per team.</p>
+                            <p className="hint">Placements award 6, 5, 4, 3, 2, 1 points; ties share a rank. Festive Fighters winners earn 1 point, losers 0. Individual points add to your tournament team; team-game points count once per team.</p>
                             {lobby.role === 'host' && <p className="hint">Assign teams and edit contributions between games. Players with points keep their team.</p>}
                             {!state?.players.length ? <p>Players will appear here when they connect.</p> :
                                 <ol className="leaderboard">{standings.map((team) =>
@@ -525,7 +560,7 @@ export default function Home(): React.ReactNode {
                                         </div>)}</div><strong>{team.score}</strong>
                                     </li>)}</ol>}
                         </section>
-                    </div>
+                    </div>}
                 </>
             )}
             <footer>Made for good company and a little holiday cheer.</footer>

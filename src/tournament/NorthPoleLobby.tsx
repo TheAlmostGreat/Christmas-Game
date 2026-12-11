@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArcadeJoystick } from './ArcadeJoystick';
+import type { ReactNode } from 'react';
 import { AvatarPortrait } from './AvatarPortrait';
 import { avatarName } from './avatars';
 import { LobbyCharacter } from './LobbyCharacter';
@@ -11,8 +12,9 @@ import '../styles/north-pole-lobby.css';
 
 const idle: LobbyInput = { left: false, right: false, jump: false };
 export const lobbyJoystickInput = (x: number, y: number): LobbyInput => ({ left: x < -.4, right: x > .4, jump: y < -.4 });
-export default function NorthPoleLobby({ players, positions, playerId, snapshotTime, send }: {
+export default function NorthPoleLobby({ players, positions, playerId, snapshotTime, send, podium, fightOffer, children }: {
     players: readonly Player[]; positions: Record<string, LobbyPosition>; playerId?: string; snapshotTime?: number | undefined; send: (commands: readonly LobbyCommand[]) => void;
+    podium?: ReactNode; fightOffer?: { opponentName: string; accepted: boolean; onAccept: () => void }; children?: ReactNode;
 }): React.ReactNode {
     const input = useRef<LobbyInput>(idle);
     const keyboard = useRef(new Set<string>());
@@ -52,6 +54,7 @@ export default function NorthPoleLobby({ players, positions, playerId, snapshotT
         </section>}
         <section className="north-pole card" aria-label="North Pole waiting room">
             <div className="north-pole-heading"><div><span className="badge green">THE NORTH POLE</span><h2>Waiting room</h2></div><p>{playerId ? 'Move with the joystick, ← → or A / D. Jump with the button, ↑, W or Space!' : 'Watch the players gather for the next game.'}</p></div>
+            {podium}
             {waiting && playerId && <p role="status">Waiting for the host to catch up with movement...</p>}
             <div className="north-pole-viewport" ref={viewport}>
                 <div className="north-pole-world" ref={world} style={{ width: LOBBY_WIDTH,
@@ -71,7 +74,10 @@ export default function NorthPoleLobby({ players, positions, playerId, snapshotT
             {playerId && <div className="north-pole-controls" aria-label="Movement controls">
                 <ArcadeJoystick label="Lobby movement joystick" onChange={({ x, y }) => { stick.current = lobbyJoystickInput(x, y); sync(); }} />
                 <button type="button" className="secondary" aria-label="Jump" onPointerDown={(event) => { event.preventDefault(); event.currentTarget.setPointerCapture(event.pointerId); jumpButton.current = true; sync(); }} onPointerUp={() => { jumpButton.current = false; sync(); }} onPointerCancel={() => { jumpButton.current = false; sync(); }} onLostPointerCapture={() => { jumpButton.current = false; sync(); }} onKeyDown={(event) => { if (event.key === ' ' || event.key === 'Enter') { event.preventDefault(); jumpButton.current = true; sync(); } }} onKeyUp={(event) => { if (event.key === ' ' || event.key === 'Enter') { event.preventDefault(); jumpButton.current = false; sync(); } }}>JUMP</button>
+                {fightOffer && <button type="button" disabled={fightOffer.accepted} onClick={fightOffer.onAccept}>{fightOffer.accepted ? `Waiting for ${fightOffer.opponentName}…` : 'Fight?'}</button>}
             </div>}
+            {fightOffer && !fightOffer.accepted && <p className="north-pole-fight-hint">Tied with {fightOffer.opponentName}. Both players must agree to a tiebreak fight.</p>}
+            {children}
         </section>
     </>;
 }

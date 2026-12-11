@@ -29,6 +29,7 @@ export interface Tournament {
     lobbyPositions?: Record<string, LobbyPosition>;
     lobbyTime?: number;
     results?: { placements: Placements; endsAt: number };
+    finalPodium?: { id: string; playerIds: string[]; accepted: string[] };
 }
 
 export interface PlayerGameProps {
@@ -39,6 +40,7 @@ export interface PlayerGameProps {
     player?: Player;
     players?: readonly Player[];
     hostClockOffset?: number;
+    tiebreak?: boolean;
 }
 
 export interface GamePlugin {

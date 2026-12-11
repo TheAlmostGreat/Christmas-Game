@@ -171,7 +171,7 @@ describe('Festive Fighters', () => {
         const View = festiveFighters.PlayerView;
         const pictures = avatars.map(({ id }) => renderToStaticMarkup(<View round={festiveFighters.createRound(ids)} playerId="a" send={vi.fn()}
             players={[{ id: 'a', name: 'Selected', avatarId: id, score: 0, connected: true }]} />));
-        expect(new Set(pictures.map((html) => /viewBox="0 \d+ 160 100"/.exec(html)?.[0])).size).toBe(12);
+        expect(new Set(pictures.map((html) => /viewBox="0 \d+ 200 120"/.exec(html)?.[0])).size).toBe(12);
         expect(pictures.every((html) => html.includes('/Christmas-Game/sprites/fighter-characters.png'))).toBe(true);
         expect(pictures.every((html) => html.includes('Arcade joystick') && html.includes('Arcade action buttons'))).toBe(true);
     });
@@ -181,8 +181,8 @@ describe('Festive Fighters', () => {
         const html = renderToStaticMarkup(<View round={festiveFighters.createRound(ids)} playerId="spectator" send={vi.fn()}
             players={[{ id: 'a', name: 'First', avatarId: 'taylor', score: 0, connected: true },
                 { id: 'b', name: 'Second', avatarId: 'harry', score: 0, connected: true }]} />);
-        expect(html).toContain('viewBox="0 1100 160 100"');
-        expect(html).toContain('viewBox="0 0 160 100"');
+        expect(html).toContain('viewBox="0 1320 200 120"');
+        expect(html).toContain('viewBox="0 0 200 120"');
         expect((html.match(/disabled=""/g) ?? []).length).toBe(6);
         expect(html).not.toContain('Fighter movement joystick');
     });
@@ -224,6 +224,16 @@ describe('Festive Fighters', () => {
         expect(data.finished).toBe(true);
         expect(data.fighters['preview-bot-1']!.x).not.toBe(original.fighters['preview-bot-1']!.x);
         expect(data.fighters[PREVIEW_PLAYER_ID]!.health).toBeLessThan(100);
-        expect(preview.score).toBeGreaterThan(0);
+        expect(preview.score).toBe(data.winners.includes(PREVIEW_PLAYER_ID) ? 1 : 0);
     });
+
+    it.each([[100, 50, 1], [50, 100, 0], [100, 100, 1]])(
+        'scores a preview at %i vs %i health as %i points', (ownHealth, botHealth, points) => {
+            vi.useFakeTimers(); vi.setSystemTime(1_000);
+            const preview = startPreview('festive-fighters');
+            const data = fighterState(preview.round!);
+            data.fighters[PREVIEW_PLAYER_ID]!.health = ownHealth;
+            data.fighters['preview-bot-1']!.health = botHealth;
+            expect(tickPreview(preview, data.endsAt + 1).score).toBe(points);
+        });
 });

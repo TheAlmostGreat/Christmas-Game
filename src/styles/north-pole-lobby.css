@@ -17,18 +17,19 @@
 .north-pole-character { position: absolute; left: 0; bottom: 56px; width: 80px; height: 100px; margin-left: -40px; will-change: transform; z-index: 2; text-align: center; pointer-events: none; }
 .north-pole-character > span { display: block; position: absolute; bottom: 103px; left: 50%; transform: translateX(-50%); padding: .15rem .4rem; border-radius: .4rem; white-space: nowrap; color: white; background: #20384cdd; font-size: .75rem; }
 .north-pole-character.is-you span { background: #9c1d2b; }
-.lobby-sprite { width: 60px; height: 100px; margin: 0 auto; background-repeat: no-repeat; background-size: 300px 1200px; background-position-x: 0; image-rendering: pixelated; }
+.lobby-sprite { position: absolute; bottom: 0; left: 50%; width: 100px; height: 120px; margin-left: -50px; background-repeat: no-repeat; background-size: 500px 1440px; background-position-x: 0; image-rendering: pixelated; }
 .lobby-sprite.facing-left { transform: scaleX(-1); }
-.lobby-sprite.running { background-position-x: -60px; animation: lobby-run .36s steps(3) infinite; }
-.lobby-sprite.jumping { background-position-x: -240px; }
+.lobby-sprite.running { background-position-x: -100px; animation: lobby-run .36s steps(3) infinite; }
+.lobby-sprite.jumping { background-position-x: -400px; }
 .lobby-character-placeholder { width: 60px; height: 100px; margin: 0 auto; display: flex; align-items: end; }
 .lobby-character-placeholder svg { width: 60px; height: 60px; }
-@keyframes lobby-run { from { background-position-x: -60px; } to { background-position-x: -240px; } }
+@keyframes lobby-run { from { background-position-x: -100px; } to { background-position-x: -400px; } }
 @media (prefers-reduced-motion: reduce) { .lobby-sprite.running { animation: none; } }
 .north-pole-podium { position: absolute; bottom: 22px; z-index: 3; width: 124px; min-height: 65px; transform: translateX(-50%); display: grid; align-content: center; text-align: center; background: #b93a32; color: #fff9db; border: 4px solid #6c312b; border-radius: 8px 8px 4px 4px; box-shadow: inset 0 4px #f7cc80; font-size: .85rem; line-height: 1.15; }
 .north-pole-podium strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 4px; }
 .north-pole-podium span { color: #ffe394; }
 .north-pole-controls { display: flex; justify-content: center; gap: .6rem; margin-top: .75rem; touch-action: none; }
+.north-pole-fight-hint { text-align: center; }
 .north-pole-controls button { min-width: 70px; user-select: none; touch-action: none; }
 .north-pole-controls { justify-content: space-between; align-items: end; }
 .north-pole-controls button { min-height: 48px; }

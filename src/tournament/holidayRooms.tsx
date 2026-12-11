@@ -256,6 +256,29 @@ function Countdown({ deadline, offset = 0 }: { deadline: number | null; offset?:
     return <p>Timer: {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')}{seconds === 0 && ' — waiting for host'}</p>;
 }
 
+export function HolidayRoomsCard({ card, colorOnly = false }: { card: Card; colorOnly?: boolean }): React.ReactNode {
+    const festive = card.team === 'festive';
+    return <article className={`holiday-role-card holiday-role-card--${card.team}`} aria-label={colorOnly ? 'Shared team color' : 'Role card'}>
+        <div className="holiday-role-card__frame">
+            <p className="holiday-role-card__eyebrow">Holiday Rooms · {colorOnly ? 'Team color' : 'Role card'}</p>
+            <svg className="holiday-role-card__emblem" viewBox="0 0 100 100" aria-hidden="true" focusable="false">
+                <circle cx="50" cy="50" r="44" fill="var(--cream)" stroke="var(--ink)" strokeWidth="4" />
+                {festive
+                    ? <path d="M50 16 L27 51 H37 L22 70 H44 V82 H56 V70 H78 L63 51 H73 Z" fill="var(--pine)" stroke="var(--ink)" strokeWidth="4" strokeLinejoin="round" />
+                    : <path d="M50 18 L57 38 L78 32 L66 50 L82 64 L60 64 L50 84 L40 64 L18 64 L34 50 L22 32 L43 38 Z" fill="var(--candy)" stroke="var(--ink)" strokeWidth="4" strokeLinejoin="round" />}
+            </svg>
+            <p className="holiday-role-card__team">{teamNames[card.team]} team</p>
+            {colorOnly ? <p className="holiday-role-card__color">Color only</p> : <>
+                <h4>{card.name}</h4>
+                <div className="holiday-role-card__details">
+                    <p><strong>Team objective</strong><br />{festive ? 'Santa and the Holiday Spoiler finish in different rooms.' : 'Santa and the Holiday Spoiler finish in the same room.'}</p>
+                    {card.goal && <p><strong>Bonus point</strong><br />{goalDescriptions[card.goal]}</p>}
+                </div>
+            </>}
+        </div>
+    </article>;
+}
+
 function RoomsPlayer({ round, playerId, players, send, hostClockOffset }: PlayerGameProps): React.ReactNode {
     const raw = round.data;
     const [show, setShow] = useState<'role' | 'color' | null>(null);
@@ -264,18 +287,15 @@ function RoomsPlayer({ round, playerId, players, send, hostClockOffset }: Player
     if (data.phase === 'setup') return <p>The host is setting up the game. Your secret card will appear when it starts.</p>;
     if (!data.self) return <p>You joined after this game started. Please wait for the next game.</p>;
     const self = data.self;
-    if (show && data.phase === 'playing') return <div className="party-prompt">
-        <p>{show === 'color' ? teamNames[self.card.team] : `${self.card.name} — ${teamNames[self.card.team]}`}</p>
-        {show === 'role' && self.card.goal && <p>Bonus point: {goalDescriptions[self.card.goal]}</p>}
+    if (show && data.phase === 'playing') return <div className="holiday-role-share">
+        <HolidayRoomsCard card={self.card} colorOnly={show === 'color'} />
         <button onClick={() => { setShow(null); }}>Hide card</button>
     </div>;
     return <>
         <p><strong>{roomNames[self.room]}</strong> · Round {data.roundNumber} of {data.settings.rounds}</p>
         {data.phase === 'playing' && <Countdown deadline={data.deadline} offset={hostClockOffset ?? 0} />}
         <h3>Your private card</h3>
-        <p><strong>{self.card.name}</strong> — {teamNames[self.card.team]}</p>
-        <p>{self.card.team === 'festive' ? 'Your team wins if Santa and the Holiday Spoiler finish in different rooms.' : 'Your team wins if Santa and the Holiday Spoiler finish in the same room.'}
-            {self.card.goal && <> Bonus point: {goalDescriptions[self.card.goal]}</>}</p>
+        <HolidayRoomsCard card={self.card} />
         {data.phase === 'playing' && <>
             <p>Share setting: {data.settings.sharing === 'both' ? 'color or role' : data.settings.sharing === 'none' ? 'no card sharing' : `${data.settings.sharing} only`}. You may still talk and bluff.</p>
             <div className="game-actions">

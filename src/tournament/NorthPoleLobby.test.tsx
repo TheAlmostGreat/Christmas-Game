@@ -35,6 +35,18 @@ describe('North Pole lobby rendering', () => {
         expect(markup.indexOf('alt="Lauren"')).toBeLessThan(markup.indexOf('North Pole waiting room'));
     });
 
+    it('shows joystick controls alongside the podium and tiebreak offer', () => {
+        const markup = renderToStaticMarkup(<NorthPoleLobby players={players} positions={{}} playerId="a" send={vi.fn()}
+            podium={<p>Final podium</p>} fightOffer={{ opponentName: 'Bea', accepted: false, onAccept: vi.fn() }}>
+            <p>Lobby content</p>
+        </NorthPoleLobby>);
+        expect(markup).toContain('Lobby movement joystick');
+        expect(markup).toContain('Final podium');
+        expect(markup).toContain('Fight?');
+        expect(markup).toContain('Tied with Bea');
+        expect(markup).toContain('Lobby content');
+    });
+
     it('does not show a selected character for the host or an unknown player', () => {
         for (const props of [{}, { playerId: 'unknown' }]) {
             const markup = renderToStaticMarkup(<NorthPoleLobby players={players} positions={{}} send={vi.fn()} {...props} />);
@@ -49,7 +61,7 @@ describe('North Pole lobby rendering', () => {
         for (const sprite of sprites) expect(sprite).toContain('lobby-sprite standing facing-right');
         const running = renderToStaticMarkup(<LobbyCharacter avatarId="chris" position={{ x: 0, y: 0, grounded: true, moving: true }} />);
         expect(running).toContain('lobby-sprite running facing-right');
-        expect(running).toContain('background-position-y:-400px');
+        expect(running).toContain('background-position-y:-480px');
     });
 
     it('uses a neutral placeholder for restored players without a chosen avatar', () => {

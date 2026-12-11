@@ -8,8 +8,15 @@ than continuing to move or attack.
 
 After a three-second countdown, each fighter has 100 health and 60 seconds.
 Knocking out a rival ends the match immediately. At timeout the most health
-remaining wins; equal health or simultaneous knockouts draw. The standard
-tournament placement scoring is awarded once, at the end.
+remaining wins; equal health or simultaneous knockouts draw. The winner earns
+1 tournament point and the loser earns 0. In a normal draw, both tied winners
+earn 1 point. Points are awarded once, at the end of the round.
+
+After the host concludes the tournament, two connected solo players tied on the
+final podium can both select **Fight?** in the waiting room to start a tiebreak
+match. Everyone can watch there. The winner earns 1 point; a drawn or manually
+ended tiebreak awards no points, so the tied players may choose to fight again.
+Ties involving more than two standings or tournament teams do not offer a fight.
 
 The arcade HUD has mirrored red-and-white candy-cane health bars, character
 portraits at the outer ends, and a central K.O. timer. Damage empties each bar
