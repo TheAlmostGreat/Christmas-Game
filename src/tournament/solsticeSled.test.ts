@@ -3,25 +3,13 @@ import { createElement } from 'react';
 import { PerspectiveCamera, Vector3 } from 'three';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { solsticeSled } from './solsticeSled';
-import { createSledPlayback, sledSteering, SLED_DURATION, SLED_GIFTS, SLED_ICE, SLED_RAMPS, SLED_STEP, SLED_TREES, sledState, stepSled } from './sledSimulation';
+import { createSledPlayback, SLED_DURATION, SLED_GIFTS, SLED_ICE, SLED_RAMPS, SLED_STEP, SLED_TREES, sledState, stepSled } from './sledSimulation';
+import { sledJoystick } from './sledControls';
 
 afterEach(() => { vi.useRealTimers(); });
 
 describe('Solstice Sled', () => {
-    it('requires 2–12 distinct players and renders the 3D slope and controls', () => {
-        expect(() => solsticeSled.createRound(['a'])).toThrow('2 to 12');
-        expect(() => solsticeSled.createRound(['a', 'a'])).toThrow('2 to 12');
-        expect(() => solsticeSled.createRound(Array.from({ length: 13 }, (_, i) => `${i}`))).toThrow('2 to 12');
-        const round = solsticeSled.createRound(['a', 'b']);
-        expect(solsticeSled.addPlayer(round, 'late')).toBe(round);
-        const markup = renderToStaticMarkup(createElement(solsticeSled.PlayerView, { round, playerId: 'a', send: vi.fn() }));
-        expect(markup).toContain('3D snowy sledding slope');
-        expect(markup).toContain('Steer up');
-        expect(markup).toContain('Steer down');
-        expect(markup).toContain('Sled steering joystick');
-    });
-
-    it('steers screen-left from the downhill camera and preserves analog input', () => {
+    it('steers screen-left with mirrored world coordinates and preserves analog input', () => {
         const camera = new PerspectiveCamera(48, 1, .1, 200);
         camera.position.set(0, 13, -18);
         camera.lookAt(0, .4, 7);
@@ -29,13 +17,13 @@ describe('Solstice Sled', () => {
         const data = sledState(solsticeSled.createRound(['a', 'b']));
         const racer = data.racers['a']!;
         Object.assign(racer, { x: 0, z: 0 });
-        Object.assign(data.inputs['a']!, sledSteering(-.5, 0), { updatedAt: data.time });
-        const before = new Vector3(racer.x, 0, racer.z).project(camera).x;
+        Object.assign(data.inputs['a']!, sledJoystick(-.5, 0), { updatedAt: data.time });
+        const before = new Vector3(-racer.x, 0, racer.z).project(camera).x;
         stepSled(data);
-        const after = new Vector3(racer.x, 0, racer.z).project(camera).x;
+        const after = new Vector3(-racer.x, 0, racer.z).project(camera).x;
         expect(after).toBeLessThan(before);
-        expect(racer.x).toBeCloseTo(.175);
-        expect(sledSteering(1, 0).x).toBe(-1);
+        expect(racer.x).toBeLessThan(0);
+        expect(racer.x).toBeGreaterThan(-.35);
     });
 
     it('predicts locally, reconciles without snapping, and interpolates remote snapshots', () => {
@@ -55,12 +43,11 @@ describe('Solstice Sled', () => {
         const reconciled = playback.frame(0, 200);
         expect(reconciled.racers['a']!.x).toBeCloseTo(moving);
         expect(reconciled.racers['b']!.x).toBeCloseTo(initial.racers['b']!.x + 1);
-        const settling = playback.frame(150, 350).racers['a']!.x;
-        expect(settling).toBeLessThan(moving + 1.05);
+        expect(playback.frame(150, 350).racers['a']!.x).toBeLessThan(moving + 1.05);
         expect(initial.racers['a']!.x).toBe(start);
     });
 
-    it('converges toward host corrections over time without moving the authoritative state', () => {
+    it('converges toward host corrections without modifying authoritative state', () => {
         const initial = sledState(solsticeSled.createRound(['a', 'b']));
         initial.time = 0;
         const playback = createSledPlayback(initial, 'a');
@@ -77,7 +64,19 @@ describe('Solstice Sled', () => {
         expect(snapshot.racers['a']!.x).toBe(before + 1);
     });
 
-    it('validates input on the host and moves continuously in all directions until input expires', () => {
+    it('requires 2–12 distinct players and renders the 3D slope and controls', () => {
+        expect(() => solsticeSled.createRound(['a'])).toThrow('2 to 12');
+        expect(() => solsticeSled.createRound(['a', 'a'])).toThrow('2 to 12');
+        expect(() => solsticeSled.createRound(Array.from({ length: 13 }, (_, i) => `${i}`))).toThrow('2 to 12');
+        const round = solsticeSled.createRound(['a', 'b']);
+        expect(solsticeSled.addPlayer(round, 'late')).toBe(round);
+        const markup = renderToStaticMarkup(createElement(solsticeSled.PlayerView, { round, playerId: 'a', send: vi.fn() }));
+        expect(markup).toContain('3D snowy sledding slope');
+        expect(markup).toContain('Sled joystick: forward to accelerate, back to brake');
+        expect(markup).toContain('never reverse');
+    });
+
+    it('validates input, steers both ways, accelerates forward and brakes without reversing', () => {
         vi.useFakeTimers(); vi.setSystemTime(0);
         let round = solsticeSled.createRound(['a', 'b']);
         expect(solsticeSled.play(round, 'unknown', { sequence: 1, x: 0, z: 0 })).toBeNull();
@@ -93,18 +92,44 @@ describe('Solstice Sled', () => {
         round = solsticeSled.play(round, 'a', { sequence: 2, x: -1, z: 0 })!.round;
         vi.setSystemTime(1000); round = solsticeSled.tick!(round, 1000)!.round;
         expect(sledState(round).racers['a']!.x).toBeLessThan(x);
-        round = solsticeSled.play(round, 'a', { sequence: 3, x: 0, z: -1 })!.round;
+        round = solsticeSled.play(round, 'a', { sequence: 3, x: 0, z: 1 })!.round;
         const z = sledState(round).racers['a']!.z;
         vi.setSystemTime(1200); round = solsticeSled.tick!(round, 1200)!.round;
-        expect(sledState(round).racers['a']!.z).toBeLessThan(z);
-        round = solsticeSled.play(round, 'a', { sequence: 4, x: 0, z: 1 })!.round;
-        const uphill = sledState(round).racers['a']!.z;
-        vi.setSystemTime(1400); round = solsticeSled.tick!(round, 1400)!.round;
-        expect(sledState(round).racers['a']!.z).toBeGreaterThan(uphill);
-        vi.setSystemTime(2500); round = solsticeSled.tick!(round, 2500)!.round;
-        const coasting = sledState(round).racers['a']!.z;
-        vi.setSystemTime(3000); round = solsticeSled.tick!(round, 3000)!.round;
-        expect(sledState(round).racers['a']!.z - coasting).toBeCloseTo(1);
+        expect(sledState(round).racers['a']!.z).toBeGreaterThan(z);
+        const moving = sledState(round).racers['a']!.speed;
+        round = solsticeSled.play(round, 'a', { sequence: 4, x: 0, z: -1 })!.round;
+        vi.setSystemTime(1300); round = solsticeSled.tick!(round, 1300)!.round;
+        expect(sledState(round).racers['a']!.speed).toBeLessThan(moving);
+        vi.setSystemTime(1600); round = solsticeSled.tick!(round, 1600)!.round;
+        const stopped = sledState(round).racers['a']!.z;
+        expect(sledState(round).racers['a']!.speed).toBe(0);
+        vi.setSystemTime(1800); round = solsticeSled.tick!(round, 1800)!.round;
+        expect(sledState(round).racers['a']!.z).toBe(stopped);
+    });
+
+    it('never moves untouched players and lets released or stale input coast to rest', () => {
+        const data = sledState(solsticeSled.createRound(['a', 'b']));
+        const untouched = structuredClone(data.racers['b']!);
+        Object.assign(data.inputs['a']!, { z: 1, updatedAt: data.time });
+        for (let i = 0; i < 10; i++) stepSled(data);
+        expect(data.racers['b']).toEqual(untouched);
+        const moving = data.racers['a']!.z;
+        Object.assign(data.inputs['a']!, { z: 0, updatedAt: data.time });
+        stepSled(data);
+        expect(data.racers['a']!.z).toBeGreaterThan(moving);
+        for (let i = 0; i < 60; i++) stepSled(data);
+        expect(data.racers['a']!.speed).toBe(0);
+        const stopped = data.racers['a']!.z;
+        for (let i = 0; i < 20; i++) stepSled(data);
+        expect(data.racers['a']!.z).toBe(stopped);
+        expect(data.racers['b']).toEqual(untouched);
+
+        Object.assign(data.inputs['a']!, { z: 1, x: 1, updatedAt: data.time });
+        for (let i = 0; i < 80; i++) stepSled(data);
+        expect(data.racers['a']!.speed).toBe(0);
+        const disconnected = { ...data.racers['a']! };
+        for (let i = 0; i < 20; i++) stepSled(data);
+        expect(data.racers['a']).toMatchObject({ x: disconnected.x, z: disconnected.z, speed: 0 });
     });
 
     it('launches downhill from a ramp and collects aerial presents only at height', () => {

@@ -14,12 +14,17 @@ import {
 import type { GamePlugin, PlayerGameProps, Round } from './types';
 import '../styles/festive-fighters.css';
 
-function createRound(ids: string[]): Round {
+function createRound(ids: string[], teams?: string[][]): Round {
     if (ids.length !== 2 || new Set(ids).size !== 2) throw new Error('Festive Fighters needs exactly two different players.');
+    if (teams && (teams.length !== 2 || teams.some((team, index) => team.length !== 2 || team[0] !== ids[index])
+        || new Set(teams.flat()).size !== 4)) throw new Error('A team tiebreak needs two different players per side.');
     const now = Date.now(), startsAt = now + FIGHTER_COUNTDOWN;
+    const roster = teams?.flat() ?? ids;
     return { id: crypto.randomUUID(), gameId: 'festive-fighters', data: {
-        order: [...ids], fighters: { [ids[0]!]: createFighter(260, 1), [ids[1]!]: createFighter(540, -1) },
-        queues: Object.fromEntries(ids.map((id) => [id, []])), startsAt, endsAt: startsAt + FIGHTER_DURATION,
+        order: [...ids], ...(teams ? { teams: teams.map((team) => [...team]) } : {}),
+        fighters: Object.fromEntries(roster.map((id) => [id, createFighter(teams ? (teams[0]!.includes(id) ? 260 : 540) : (id === ids[0] ? 260 : 540),
+            teams ? (teams[0]!.includes(id) ? 1 : -1) : (id === ids[0] ? 1 : -1))])),
+        queues: Object.fromEntries(roster.map((id) => [id, []])), startsAt, endsAt: startsAt + FIGHTER_DURATION,
         time: now, finished: false, winners: []
     } satisfies FighterState };
 }
@@ -40,7 +45,7 @@ function FightersView(props: PlayerGameProps): React.ReactNode {
     useLayoutEffect(() => { latest.current = props; }, [props]);
     useLayoutEffect(() => {
         const initial = fighterState(latest.current.round);
-        const own = initial.fighters[playerId];
+        const own = participating ? initial.fighters[playerId] : undefined;
         const prediction = own ? new FighterPrediction(own) : undefined;
         const interpolation = new LobbyInterpolation();
         const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -101,7 +106,8 @@ function FightersView(props: PlayerGameProps): React.ReactNode {
             if (timer.current && timer.current.textContent !== seconds) timer.current.textContent = seconds;
             if (status.current) {
                 const text = state.finished ? 'Round over' : prediction?.stalled ? 'Waiting for the host to catch up...'
-                    : hostNow < state.startsAt ? 'Get ready!' : participating ? 'Fight!' : 'Watching the duel';
+                    : hostNow < state.startsAt ? 'Get ready!' : participating ? 'Fight!'
+                        : state.teams?.some((team) => team.includes(playerId)) ? 'Waiting for your turn' : 'Watching the duel';
                 if (status.current.textContent !== text) status.current.textContent = text;
             }
             animation = requestAnimationFrame(frame);
@@ -215,7 +221,9 @@ function FightersView(props: PlayerGameProps): React.ReactNode {
             </g>)}
         </svg>
         {data.finished && <p className="fighter-result" role="status">{data.winners.length > 1 ? 'Draw!' : `${name(data.winners[0]!)} wins!`}</p>}
-        {!participating && <p>{props.tiebreak ? 'You are watching the tiebreak.' : 'You are spectating. Join the next round to play.'}</p>}
+        {!participating && <p>{data.teams?.some((team) => team.includes(playerId))
+            ? data.fighters[playerId]!.health ? 'You will enter if your teammate is knocked out.' : 'You have been knocked out.'
+            : props.tiebreak ? 'You are watching the tiebreak.' : 'You are spectating. Join the next round to play.'}</p>}
         <div className="fighter-controls" aria-label="Fighter controls">
             <div className="fighter-movement" role="group" aria-label="Arcade joystick and movement buttons">
                 {!disabled && <ArcadeJoystick label="Fighter movement joystick" onChange={({ x, y }) => {
@@ -259,16 +267,27 @@ export const festiveFighters: GamePlugin = {
         const steps = Math.min(15, Math.floor((Math.min(now, data.endsAt) - data.time + 1e-6) / (LOBBY_STEP * 1000)));
         for (let i = 0; i < steps; i++) {
             const commands = Object.fromEntries(data.order.map((id) => [id, data.queues[id]!.shift()]));
-            data.fighters = stepFight(data.fighters, data.order, commands);
+            data.fighters = { ...data.fighters, ...stepFight(data.fighters, data.order, commands) };
             data.time += LOBBY_STEP * 1000;
+            if (data.teams) {
+                for (let side = 0; side < 2; side++) {
+                    const active = data.order[side]!;
+                    if (data.fighters[active]!.health > 0) continue;
+                    data.queues[active] = [];
+                    const replacement = data.teams[side]!.find((id) => data.fighters[id]!.health > 0);
+                    if (replacement) data.order[side] = replacement;
+                }
+            }
             if (data.order.some((id) => data.fighters[id]!.health === 0)) { data.finished = true; break; }
         }
         data.finished ||= now >= data.endsAt;
         if (!data.finished) return { round: { ...round, data } };
-        const best = Math.max(...data.order.map((id) => data.fighters[id]!.health));
-        data.winners = data.order.filter((id) => data.fighters[id]!.health === best);
-        data.queues = Object.fromEntries(data.order.map((id) => [id, []]));
-        return { round: { ...round, data }, placements: rankCompetitors(data.order.map((id) => ({ players: [id], value: data.fighters[id]!.health }))) };
+        const sides = data.teams ?? data.order.map((id) => [id]);
+        const values = sides.map((team) => team.reduce((sum, id) => sum + data.fighters[id]!.health, 0));
+        const best = Math.max(...values);
+        data.winners = data.order.filter((_, side) => values[side] === best);
+        data.queues = Object.fromEntries(Object.keys(data.queues).map((id) => [id, []]));
+        return { round: { ...round, data }, placements: rankCompetitors(sides.map((players, side) => ({ players, value: values[side]! }))) };
     },
     previewBotAction: (round, id) => {
         const data = fighterState(round), body = data.fighters[id];

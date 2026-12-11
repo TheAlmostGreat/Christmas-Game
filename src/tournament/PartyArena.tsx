@@ -7,7 +7,7 @@ import { createAvatarMarker } from './avatarMarker';
 import { createGarland } from './garlandDecoration';
 import { createArenaGestures } from './arenaGestures';
 import { createPenguinRushScene, createRushAvatarFigure, type PenguinWave } from './penguinRushScene';
-import { PenguinRushClock, PenguinRushResolution } from './penguinRushPerformance';
+import { PenguinRushClock, PenguinRushResolution, penguinRushPixelRatio } from './penguinRushPerformance';
 import type { Player } from './types';
 import '../styles/party-arena.css';
 
@@ -25,10 +25,16 @@ interface ArenaProps {
     actors: ArenaActor[]; props?: ArenaProp[]; polygons?: ArenaPolygon[]; lines?: ArenaLine[];
     playerId: string; onMove?: ((point: ArenaPoint) => void) | undefined; onSelect?: ((id: string) => void) | undefined; onTap?: (() => void) | undefined; tapOnPointerDown?: boolean;
     label: string; size?: number; floorRadius?: number; platforms?: ArenaPlatform[]; walking?: boolean; players?: readonly Player[] | undefined; followCamera?: boolean;
-    firstPerson?: boolean; cameraResetKey?: number; bursts?: ArenaBurst[]; followCameraZoom?: number; openIce?: boolean; penguinWave?: PenguinWave;
+    firstPerson?: boolean; topDown?: boolean; cameraResetKey?: number; bursts?: ArenaBurst[]; followCameraZoom?: number; openIce?: boolean; penguinWave?: PenguinWave;
 }
 
 const colors = ['#D7263D', '#1F7A4D', '#F2B134', '#8FD3E8'];
+
+export function topDownCameraPosition(size: number, aspect: number): { x: number; y: number; z: number } {
+    const height = (size * 2.5 + 6) * Math.max(1, 1 / Math.max(.1, aspect));
+    // About 80 degrees above the floor: overhead navigation with visible 3D sides.
+    return { x: 0, y: height, z: height * .18 };
+}
 
 export function PartyArena(input: ArenaProps): React.ReactNode {
     const environment = useGameEnvironment();
@@ -48,7 +54,7 @@ export function PartyArena(input: ArenaProps): React.ReactNode {
             renderer.domElement.addEventListener('webglcontextlost', (event) => {
                 event.preventDefault(); setError('The graphics context was lost. Reload this game to restore it.');
             });
-            renderer.setPixelRatio(Math.min(window.devicePixelRatio, latest.current.penguinWave ? 1 : 2));
+            renderer.setPixelRatio(latest.current.penguinWave ? penguinRushPixelRatio(window.devicePixelRatio, 1) : Math.min(window.devicePixelRatio, 2));
             if (latest.current.tapOnPointerDown) renderer.domElement.style.touchAction = 'none';
             const palette = environmentPalette[environment.theme];
             renderer.setClearColor(palette.sky);
@@ -73,7 +79,6 @@ export function PartyArena(input: ArenaProps): React.ReactNode {
             const geometry = new THREE.BoxGeometry(1, 1, 1);
             const rushResolution = latest.current.penguinWave ? new PenguinRushResolution() : undefined;
             const rushClock = new PenguinRushClock();
-            const rushBaseRatio = Math.min(window.devicePixelRatio, 1);
             const platformGeometry = new THREE.CylinderGeometry(1, 1, .4, 64);
             const material = (color: string): import('three').MeshStandardMaterial => {
                 let found = materials.get(color);
@@ -220,12 +225,10 @@ export function PartyArena(input: ArenaProps): React.ReactNode {
             const drag = (event: PointerEvent): void => {
                 if (!latest.current.firstPerson) { gesture.move(event); return; }
                 if (!dragging) return;
-                if (latest.current.firstPerson) {
-                    const dx = event.clientX - pointerX, dy = event.clientY - pointerY;
-                    viewYaw.current += dx * .006; pitch = Math.max(-1.1, Math.min(.65, pitch - dy * .006));
-                    dragDistance += Math.abs(dx) + Math.abs(dy);
-                    pointerX = event.clientX; pointerY = event.clientY;
-                } else move(event);
+                const dx = event.clientX - pointerX, dy = event.clientY - pointerY;
+                viewYaw.current += dx * .006; pitch = Math.max(-1.1, Math.min(.65, pitch - dy * .006));
+                dragDistance += Math.abs(dx) + Math.abs(dy);
+                pointerX = event.clientX; pointerY = event.clientY;
             };
             const up = (event: PointerEvent): void => {
                 if (dragging && latest.current.firstPerson && dragDistance < 8) {
@@ -268,7 +271,7 @@ export function PartyArena(input: ArenaProps): React.ReactNode {
                 lastFrame = frameTime;
                 const current = latest.current, size = current.size ?? 8, reducedMotion = motionPreference.matches;
                 const resolution = rushResolution?.sample(frameTime, !document.hidden);
-                if (resolution !== undefined) { renderer.setPixelRatio(rushBaseRatio * resolution); resize(); }
+                if (resolution !== undefined) { renderer.setPixelRatio(penguinRushPixelRatio(window.devicePixelRatio, resolution)); resize(); }
                 if (current.penguinWave) {
                     if (!penguinWave || current.penguinWave.penguins.length > penguinCapacity) {
                         if (penguinWave) { world.remove(penguinWave.group); penguinWave.dispose(); }
@@ -523,6 +526,10 @@ export function PartyArena(input: ArenaProps): React.ReactNode {
                     const yaw = viewYaw.current;
                     camera.lookAt(camera.position.x + Math.sin(yaw) * Math.cos(pitch), camera.position.y + Math.sin(pitch), camera.position.z - Math.cos(yaw) * Math.cos(pitch));
                     if (self.ragdoll !== undefined && !reducedMotion) camera.rotateZ(Math.sin(Math.min(self.ragdoll, 2) * 12) * Math.max(0, 1 - self.ragdoll / 2) * .6);
+                } else if (current.topDown) {
+                    const position = topDownCameraPosition(size, camera.aspect);
+                    camera.position.set(position.x, position.y, position.z);
+                    camera.lookAt(0, 0, 0);
                 } else if (current.followCamera && actors.has(current.playerId)) {
                     const followed = actors.get(current.playerId)!;
                     const zoom = Math.max(1, .75 / camera.aspect) * (current.followCameraZoom ?? 1);

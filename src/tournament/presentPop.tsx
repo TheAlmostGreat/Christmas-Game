@@ -1,9 +1,12 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { ArcadeJoystick, type JoystickVector } from './ArcadeJoystick';
+import { useEffect, useRef, useState } from 'react';
 import { shufflePlayers } from './partyArt';
+import PartyArena, { type ArenaPoint } from './PartyArena';
+import { VirtualJoystick } from './VirtualJoystick';
+import { PresentPopStick } from './presentPopControls';
 import { rankCompetitors } from './scoring';
 import type { GamePlugin, PlayerGameProps, Round } from './types';
 import '../styles/flash-games.css';
+import '../styles/present-pop.css';
 
 export interface PopState {
     order: string[];
@@ -15,198 +18,133 @@ export interface PopState {
     deadline: number;
     bursts: { player: string; box: number; phrase: string }[];
     eliminated: Record<string, number>;
+    positions: Record<string, ArenaPoint>;
+    cursors: Record<string, number>;
+    previewBotsPending?: boolean;
 }
 
-export type PresentDirection = 'up' | 'down' | 'left' | 'right';
 const GRAB_MS = 10_000;
 const EXPLOSION_MS = 3_000;
-const GRID_COLUMNS = 4;
+const PREVIEW_BROWSE_MS = 6_000;
+const colors = ['#d83c4c', '#28765a', '#f4c944', '#7dbbd5'];
 const phrases = ['Merry Christmas!', 'Have a blast this Christmas!', 'Sleigh you later!', 'Ho ho BOOM!'];
 const state = (round: Round): PopState => round.data as PopState;
 const boxesFor = (count: number): number[] => Array.from({ length: count }, (_, i) => i);
 
-export function neighboringPresent(selected: number, direction: PresentDirection, available: readonly number[], columns = GRID_COLUMNS): number {
-    const row = Math.floor(selected / columns), column = selected % columns;
-    const candidates = available.filter((box) => {
-        const candidateRow = Math.floor(box / columns), candidateColumn = box % columns;
-        if (direction === 'up') return candidateRow < row;
-        if (direction === 'down') return candidateRow > row;
-        if (direction === 'left') return candidateRow === row && candidateColumn < column;
-        return candidateRow === row && candidateColumn > column;
-    });
-    if (!candidates.length) return selected;
-    return candidates.reduce((nearest, box) => {
-        const bestRow = Math.floor(nearest / columns), bestColumn = nearest % columns;
-        const candidateRow = Math.floor(box / columns), candidateColumn = box % columns;
-        const primary = direction === 'up' || direction === 'down'
-            ? Math.abs(candidateRow - row) : Math.abs(candidateColumn - column);
-        const bestPrimary = direction === 'up' || direction === 'down'
-            ? Math.abs(bestRow - row) : Math.abs(bestColumn - column);
-        const secondary = direction === 'up' || direction === 'down'
-            ? Math.abs(candidateColumn - column) : Math.abs(candidateRow - row);
-        const bestSecondary = direction === 'up' || direction === 'down'
-            ? Math.abs(bestColumn - column) : Math.abs(bestRow - row);
-        return primary < bestPrimary || (primary === bestPrimary && secondary < bestSecondary) ? box : nearest;
-    });
+export function presentPosition(box: number, count = 12): ArenaPoint & { y: number } {
+    const columns = Math.min(4, count), rows = Math.ceil(count / columns);
+    return { x: (box % columns - (columns - 1) / 2) * 2.5, z: (Math.floor(box / columns) - (rows - 1) / 2) * 3.2 - .8, y: 0 };
+}
+
+const boxPosition = (data: PopState, box: number): ArenaPoint & { y: number } => presentPosition(box, data.available.length + Object.keys(data.picks).length);
+const characterPosition = (box: number, count: number): ArenaPoint => {
+    const point = presentPosition(box, count);
+    return { x: point.x - .9, z: point.z + .3 };
+};
+const spawnPositions = (ids: string[]): Record<string, ArenaPoint> => Object.fromEntries(ids.map((id, i) => [id, characterPosition(i, ids.length)]));
+const initialCursors = (ids: string[]): Record<string, number> => Object.fromEntries(ids.map((id, i) => [id, i]));
+
+function focusPresent(data: PopState, id: string, box: number): PopState {
+    return {
+        ...data, cursors: { ...data.cursors, [id]: box },
+        positions: { ...data.positions, [id]: characterPosition(box, data.available.length + Object.keys(data.picks).length) }
+    };
 }
 
 function PopView({ round, playerId, players, send, hostClockOffset = 0 }: PlayerGameProps): React.ReactNode {
     const data = state(round);
+    const stick = useRef(new PresentPopStick());
     const [clock, setClock] = useState(Date.now);
-    const [selected, setSelected] = useState(data.available[0] ?? 0);
-    const selectedRef = useRef(selected);
-    const joystick = useRef<JoystickVector>({ x: 0, y: 0 });
-    const lastDirection = useRef<PresentDirection | ''>('');
-    const lastNavigation = useRef(0);
     useEffect(() => {
         const timer = window.setInterval(() => { setClock(Date.now()); }, 100);
         return () => { window.clearInterval(timer); };
     }, []);
-    useEffect(() => {
-        if (!data.available.includes(selectedRef.current) && data.available.length) {
-            selectedRef.current = data.available[0]!;
-            setSelected(selectedRef.current);
-        }
-    }, [data.available, data.turn]);
+    useEffect(() => { stick.current.reset(); }, [data.turn, data.phase, data.picks[playerId]]);
+    if (!data.order.includes(playerId)) return <p>This contest is underway. You can play in the next game.</p>;
     const now = clock - hostClockOffset;
     const name = (id: string): string => players?.find((player) => player.id === id)?.name ?? 'Player';
     const active = data.phase === 'grabbing' && data.safe.includes(playerId) && now < data.deadline;
     const canGrab = active && data.picks[playerId] === undefined;
-    const selectNeighbor = useCallback((direction: PresentDirection, timestamp: number): void => {
-        if (!active || timestamp - lastNavigation.current < 180) return;
-        lastNavigation.current = timestamp;
-        const next = neighboringPresent(selectedRef.current, direction, data.available);
-        if (next !== selectedRef.current) {
-            selectedRef.current = next;
-            setSelected(next);
+    const focused = data.cursors[playerId];
+    const move = (direction: -1 | 1): void => { if (canGrab) send({ type: 'step', turn: data.turn, direction }); };
+    const confirm = (): void => { if (canGrab) send({ type: 'grab', turn: data.turn, box: focused }); };
+    const age = Math.max(0, (now - (data.deadline - EXPLOSION_MS)) / 1000);
+    return <section className="flash-game present-pop" onKeyDown={(event) => {
+        if (event.defaultPrevented || !canGrab || event.repeat) return;
+        const key = event.key.toLowerCase();
+        if (['arrowleft', 'a', 'arrowright', 'd'].includes(key)) {
+            event.preventDefault(); move(key === 'arrowleft' || key === 'a' ? -1 : 1);
+        } else if ((key === 'enter' || key === ' ') && !(event.target instanceof HTMLButtonElement)) {
+            event.preventDefault(); confirm();
         }
-    }, [active, data.available]);
-    const readDirection = useCallback((): PresentDirection | '' => {
-        const x = joystick.current.x, y = joystick.current.y;
-        const left = keyboardDirections.current.has('a') || keyboardDirections.current.has('arrowleft');
-        const right = keyboardDirections.current.has('d') || keyboardDirections.current.has('arrowright');
-        const up = keyboardDirections.current.has('w') || keyboardDirections.current.has('arrowup');
-        const down = keyboardDirections.current.has('s') || keyboardDirections.current.has('arrowdown');
-        const horizontal = Number(right) - Number(left) + x;
-        const vertical = Number(down) - Number(up) + y;
-        if (Math.max(Math.abs(horizontal), Math.abs(vertical)) < .35) return '';
-        if (Math.abs(horizontal) > Math.abs(vertical)) return horizontal < 0 ? 'left' : 'right';
-        return vertical < 0 ? 'up' : 'down';
-    }, []);
-    const navigate = useCallback((timestamp: number): void => {
-        const direction = readDirection();
-        if (!direction) { lastDirection.current = ''; lastNavigation.current = 0; return; }
-        if (direction !== lastDirection.current || timestamp - lastNavigation.current >= 220) {
-            lastDirection.current = direction;
-            selectNeighbor(direction, timestamp);
-        }
-    }, [readDirection, selectNeighbor]);
-    const popSelected = useCallback((): void => {
-        if (canGrab && data.available.includes(selectedRef.current)) send({ turn: data.turn, box: selectedRef.current });
-    }, [canGrab, data.available, data.turn, send]);
-    if (!data.order.includes(playerId)) return <p>This contest is underway. You can play in the next game.</p>;
-    return <section className="flash-game present-pop">
-        <p>Move between the presents and pop one before time runs out. Everyone chooses together! Unclaimed gifts are assigned automatically, then some explode. Last survivor wins.</p>
-        <p><strong>{data.safe.length} players left · Round {data.turn + 1} · {data.phase === 'grabbing' ? `${Math.max(0, Math.ceil((data.deadline - now) / 1000))} seconds to choose` : data.phase === 'finished' ? 'Game over' : 'Christmas confetti blast!'}</strong></p>
+    }}>
+        <p>Move the joystick left or right to move your whole character to the next available present. Confirm separately with Grab selected present. Everyone chooses together! After 10 seconds, unclaimed gifts are assigned automatically, then some explode. Last survivor wins.</p>
+        <p><strong>{data.safe.length} players left · Round {data.turn + 1} · {data.phase === 'grabbing' ? `${Math.max(0, Math.ceil((data.deadline - now) / 1000))} seconds to grab` : data.phase === 'finished' ? 'Game over' : 'Christmas confetti blast!'}</strong></p>
         <p role="status">{data.phase === 'finished' ? data.safe.includes(playerId) ? 'You win!' : `${name(data.safe[0]!)} wins!`
             : !data.safe.includes(playerId) ? 'You are out. Watch the others play!'
-                : data.phase === 'exploding' ? 'Safe! Get ready for the next round.'
-                    : data.picks[playerId] !== undefined ? 'Present popped! Watch the others choose.'
-                        : 'Use the joystick or arrow keys to choose a present, then press POP!'}</p>
+                : data.phase === 'exploding' ? 'Safe! Get ready for the next pile.'
+                    : data.picks[playerId] !== undefined ? 'Present grabbed! Watch the others choose.'
+                        : `Present ${(focused ?? 0) + 1} selected. Move to browse, then grab to confirm.`}</p>
         {data.phase === 'exploding' && <p role="status">{data.bursts.map((burst) => `${name(burst.player)}: ${burst.phrase}`).join(' ')}</p>}
-        <div className="present-pop__board" role="group" aria-label="Present selection board" style={{ '--present-columns': GRID_COLUMNS } as React.CSSProperties}>
-            {boxesFor(data.order.length).map((box) => {
-                const owner = Object.entries(data.picks).find(([, picked]) => picked === box)?.[0];
-                const isSelected = selected === box && data.available.includes(box);
-                return <button key={box} type="button" className={`present-pop__gift${isSelected ? ' is-selected' : ''}${owner ? ' is-claimed' : ''}`}
-                    aria-label={owner ? `Present ${box + 1}, chosen by ${name(owner)}` : `Present ${box + 1}${isSelected ? ', selected' : ''}`}
-                    aria-pressed={isSelected} disabled={!active || owner !== undefined}
-                    onPointerDown={(event) => {
-                        if (!active || owner !== undefined) return;
-                        event.preventDefault();
-                        selectedRef.current = box;
-                        setSelected(box);
-                    }}
-                    onClick={(event) => {
-                        if (event.detail === 0 && active && owner === undefined) {
-                            selectedRef.current = box;
-                            setSelected(box);
-                        }
-                    }}>
-                    <span className="present-pop__gift-icon" aria-hidden="true">{owner ? '✓' : '🎁'}</span>
-                    <span>{owner ? name(owner) : `Gift ${box + 1}`}</span>
-                    {isSelected && <span className="present-pop__cursor" aria-hidden="true">YOU</span>}
-                </button>;
-            })}
-        </div>
-        {canGrab && <div className="present-pop__controls">
-            <ArcadeJoystick label="Move between presents" onChange={(vector) => {
-                joystick.current = vector;
-                navigate(Date.now());
+        <PartyArena players={players} label="Present Pop arena: top-down 3D view. Move left or right between presents, then confirm your choice."
+            size={6} playerId={playerId} topDown
+            actors={data.order.map((id) => ({
+                id, ...data.positions[id]!, label: name(id), color: data.safe.includes(id) ? '#d83c4c' : '#777777',
+                ...(data.eliminated[id] !== undefined ? { ragdoll: data.eliminated[id] === data.turn ? age : 3 } : {})
+            }))}
+            bursts={data.phase === 'exploding' ? data.bursts.map((burst) => ({
+                id: `${data.turn}-${burst.player}`, ...data.positions[burst.player]!, phrase: burst.phrase, age
+            })) : []}
+            props={[
+                ...data.available.map((box) => ({ id: `box-${box}`, kind: 'gift' as const, ...boxPosition(data, box), color: colors[box % colors.length]!,
+                    ...(canGrab && box === focused ? { scale: 1.2 } : {}) })),
+                ...Object.entries(data.picks).filter(([id]) => data.phase === 'grabbing' || !data.bursts.some((burst) => burst.player === id)).map(([id, box]) => ({
+                    id: `held-${id}`, kind: 'gift' as const,
+                    x: data.positions[id]!.x + .65, z: data.positions[id]!.z + .3,
+                    y: .65, width: .45, height: .45, depth: .45, color: colors[box % colors.length]!
+                }))
+            ]}
+            onSelect={canGrab ? (id) => {
+                const match = /^box-(\d+)$/.exec(id);
+                if (match) send({ type: 'focus', turn: data.turn, box: Number(match[1]) });
+            } : undefined} />
+        <div className="present-pop-controls">
+            <VirtualJoystick label="Present selection joystick" disabled={!canGrab} onChange={({ x }) => {
+                if (!canGrab) { stick.current.reset(); return; }
+                const direction = stick.current.sample(x);
+                if (direction) move(direction);
             }} />
-            <button type="button" className="present-pop__pop" onPointerDown={(event) => { event.preventDefault(); popSelected(); }}
-                onClick={(event) => { if (event.detail === 0) popSelected(); }}>
-                POP SELECTED · SPACE / ENTER
-            </button>
-        </div>}
-        <NavigationInput active={canGrab} onNavigate={navigate} onPop={popSelected} />
+            <div className="present-pop-actions" role="group" aria-label="Present selection">
+                <button type="button" disabled={!canGrab} onClick={() => { move(-1); }}>Previous present</button>
+                <button type="button" disabled={!canGrab} onClick={() => { move(1); }}>Next present</button>
+                <button type="button" disabled={!canGrab} onClick={confirm}>Grab selected present</button>
+            </div>
+        </div>
+        <p className="hint">Tilt once per present; center the joystick to move again. Use Left/Right or A/D, then Enter/Space to grab. Tapping a gift only moves to it.</p>
     </section>;
 }
 
-const keyboardDirections = { current: new Set<string>() };
-function NavigationInput({ active, onNavigate, onPop }: { active: boolean; onNavigate: (timestamp: number) => void; onPop: () => void }): null {
-    useEffect(() => {
-        if (!active) {
-            keyboardDirections.current.clear();
-            return;
-        }
-        const handleKeyDown = (event: KeyboardEvent): void => {
-            const key = event.key.toLowerCase();
-            if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'w', 'a', 's', 'd'].includes(key)) {
-                event.preventDefault();
-                keyboardDirections.current.add(key);
-                onNavigate(Date.now());
-            } else if ((key === ' ' || key === 'enter') && !event.repeat) {
-                event.preventDefault();
-                onPop();
-            }
-        };
-        const handleKeyUp = (event: KeyboardEvent): void => { keyboardDirections.current.delete(event.key.toLowerCase()); };
-        const clear = (): void => { keyboardDirections.current.clear(); };
-        window.addEventListener('keydown', handleKeyDown);
-        window.addEventListener('keyup', handleKeyUp);
-        window.addEventListener('blur', clear);
-        const repeat = window.setInterval(() => { onNavigate(Date.now()); }, 60);
-        return () => {
-            window.removeEventListener('keydown', handleKeyDown);
-            window.removeEventListener('keyup', handleKeyUp);
-            window.removeEventListener('blur', clear);
-            window.clearInterval(repeat);
-            keyboardDirections.current.clear();
-        };
-    }, [active, onNavigate, onPop]);
-    return null;
-}
-
 function explode(round: Round, now: number): Round {
-    const data = state(round), available = [...data.available], picks = { ...data.picks };
+    const data = state(round), available = [...data.available], picks = { ...data.picks }, positions = { ...data.positions };
+    const count = available.length + Object.keys(picks).length;
     for (const id of data.safe) {
         if (picks[id] !== undefined) continue;
         const index = Math.floor(Math.random() * available.length);
         picks[id] = available.splice(index, 1)[0]!;
+        positions[id] = characterPosition(picks[id], count);
     }
     // Choose only after grabs close, so no client can discover a dangerous gift early.
     const victims = shufflePlayers(data.safe).slice(0, Math.max(1, Math.floor(data.safe.length / 3)));
     const bursts = victims.map((player, i) => ({ player, box: picks[player]!, phrase: phrases[(data.turn + i) % phrases.length]! }));
     return { ...round, data: {
-        ...data, picks, available: [], phase: 'exploding', deadline: now + EXPLOSION_MS, bursts,
+        ...data, picks, positions, available: [], phase: 'exploding', deadline: now + EXPLOSION_MS, bursts,
         safe: data.safe.filter((id) => !victims.includes(id)),
         eliminated: { ...data.eliminated, ...Object.fromEntries(victims.map((id) => [id, data.turn])) }
     } satisfies PopState };
 }
 
 export const presentPop: GamePlugin = {
-    instructions: 'Use the joystick or arrow keys/WASD to move between presents. Press POP, Space, or Enter to choose one. Some presents explode; be the last player standing.',
+    instructions: 'Move left or right to browse presents, then grab the selected present to confirm. Unclaimed gifts are assigned after ten seconds. Some explode; last survivor wins.',
     id: 'present-pop',
     name: 'Present Pop',
     previewPlayerCount: 4,
@@ -215,21 +153,49 @@ export const presentPop: GamePlugin = {
         const order = shufflePlayers(ids);
         return { id: crypto.randomUUID(), gameId: 'present-pop', data: {
             order, safe: [...order], turn: 0, phase: 'grabbing', available: boxesFor(ids.length),
-            picks: {}, deadline: Date.now() + GRAB_MS, bursts: [], eliminated: {}
+            picks: {}, deadline: Date.now() + GRAB_MS, bursts: [], eliminated: {}, positions: spawnPositions(order), cursors: initialCursors(order)
         } satisfies PopState };
+    },
+    createPreviewRound: (ids) => {
+        const round = presentPop.createRound(ids);
+        return { ...round, data: { ...state(round), previewBotsPending: true } satisfies PopState };
     },
     addPlayer: (round) => round,
     play: (round, playerId, action) => {
         const data = state(round), now = Date.now();
         if (data.phase !== 'grabbing' || now >= data.deadline || !data.safe.includes(playerId)
             || typeof action !== 'object' || action === null || !('turn' in action) || action.turn !== data.turn) return null;
-        if (data.picks[playerId] !== undefined || !('box' in action) || typeof action.box !== 'number' || !Number.isInteger(action.box)
-            || !data.available.includes(action.box)) return null;
-        const next = { ...round, data: { ...data, picks: { ...data.picks, [playerId]: action.box }, available: data.available.filter((box) => box !== action.box) } };
+        if (data.picks[playerId] !== undefined || !('type' in action)) return null;
+        if (action.type === 'step') {
+            if (!('direction' in action) || (action.direction !== -1 && action.direction !== 1)) return null;
+            const index = data.available.indexOf(data.cursors[playerId]!);
+            const box = data.available[index + action.direction];
+            if (box === undefined) return null;
+            return { round: { ...round, data: focusPresent(data, playerId, box) }, points: 0 };
+        }
+        if ((action.type !== 'grab' && action.type !== 'focus') || !('box' in action) || typeof action.box !== 'number'
+            || !Number.isInteger(action.box) || !data.available.includes(action.box)) return null;
+        if (action.type === 'focus') return { round: { ...round, data: focusPresent(data, playerId, action.box) }, points: 0 };
+        if (action.box !== data.cursors[playerId]) return null;
+        const grabbedBox = action.box;
+        let nextData: PopState = { ...data, picks: { ...data.picks, [playerId]: grabbedBox }, available: data.available.filter((box) => box !== grabbedBox) };
+        // A shared highlight is not a reservation. Move anyone displaced by a grab
+        // to the next free gift without confirming on their behalf.
+        for (const id of data.safe) {
+            if (nextData.picks[id] !== undefined || nextData.cursors[id] !== grabbedBox || !nextData.available.length) continue;
+            nextData = focusPresent(nextData, id, nextData.available.find((box) => box > grabbedBox) ?? nextData.available.at(-1)!);
+        }
+        const next = { ...round, data: nextData };
         return { round: Object.keys(next.data.picks).length === data.safe.length ? explode(next, now) : next, points: 0 };
     },
     tick: (round, now) => {
         const data = state(round);
+        // The local preview driver advances bots only after an action or a changed
+        // tick. Wake it once after browsing, without broadcasting idle hosted ticks.
+        if (data.phase === 'grabbing' && data.previewBotsPending && now < data.deadline
+            && now >= data.deadline - GRAB_MS + PREVIEW_BROWSE_MS) {
+            return { round: { ...round, data: { ...data, previewBotsPending: false } satisfies PopState } };
+        }
         if (data.phase === 'finished' || now < data.deadline) return null;
         if (data.phase === 'grabbing') return { round: explode(round, now) };
         if (data.safe.length === 1) {
@@ -238,14 +204,16 @@ export const presentPop: GamePlugin = {
         }
         return { round: { ...round, data: {
             ...data, turn: data.turn + 1, phase: 'grabbing', available: boxesFor(data.safe.length),
-            picks: {}, bursts: [], deadline: now + GRAB_MS
+            picks: {}, bursts: [], deadline: now + GRAB_MS, positions: { ...data.positions, ...spawnPositions(data.safe) }, cursors: initialCursors(data.safe),
+            ...(data.previewBotsPending !== undefined ? { previewBotsPending: true } : {})
         } satisfies PopState } };
     },
     previewBotAction: (round, id) => {
         const data = state(round);
-        if (data.phase !== 'grabbing' || !data.safe.includes(id) || Date.now() >= data.deadline || data.picks[id] !== undefined) return null;
-        const box = data.available[0];
-        return box === undefined ? null : { turn: data.turn, box };
+        const now = Date.now();
+        if (data.phase !== 'grabbing' || !data.safe.includes(id) || now >= data.deadline || data.picks[id] !== undefined
+            || now < data.deadline - GRAB_MS + PREVIEW_BROWSE_MS) return null;
+        return { type: 'grab', turn: data.turn, box: data.cursors[id] };
     },
     PlayerView: PopView
 };

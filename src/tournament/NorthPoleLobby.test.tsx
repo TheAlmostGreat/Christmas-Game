@@ -35,6 +35,22 @@ describe('North Pole lobby rendering', () => {
         expect(markup.indexOf('alt="Lauren"')).toBeLessThan(markup.indexOf('North Pole waiting room'));
     });
 
+    it('shows the shared team score including a teammate outside the waiting room', () => {
+        const first = { ...player, teamId: 'team' };
+        const second = { ...player, id: 'b', name: 'Bea', score: 3, teamId: 'team' };
+        const markup = renderToStaticMarkup(<NorthPoleLobby players={[first]} scorePlayers={[first, second]} positions={{}} send={vi.fn()} />);
+        expect(markup).toContain('10 pts');
+        expect(markup).not.toContain('7 pts');
+    });
+
+    it('does not show a selected character for the host or an unknown player', () => {
+        for (const props of [{}, { playerId: 'unknown' }]) {
+            const markup = renderToStaticMarkup(<NorthPoleLobby players={players} positions={{}} send={vi.fn()} {...props} />);
+            expect(markup).not.toContain('Your selected character');
+            expect(markup).toContain('North Pole waiting room');
+        }
+    });
+
     it('shows joystick controls alongside the podium and tiebreak offer', () => {
         const markup = renderToStaticMarkup(<NorthPoleLobby players={players} positions={{}} playerId="a" send={vi.fn()}
             podium={<p>Final podium</p>} fightOffer={{ opponentName: 'Bea', accepted: false, onAccept: vi.fn() }}>
@@ -45,14 +61,6 @@ describe('North Pole lobby rendering', () => {
         expect(markup).toContain('Fight?');
         expect(markup).toContain('Tied with Bea');
         expect(markup).toContain('Lobby content');
-    });
-
-    it('does not show a selected character for the host or an unknown player', () => {
-        for (const props of [{}, { playerId: 'unknown' }]) {
-            const markup = renderToStaticMarkup(<NorthPoleLobby players={players} positions={{}} send={vi.fn()} {...props} />);
-            expect(markup).not.toContain('Your selected character');
-            expect(markup).toContain('North Pole waiting room');
-        }
     });
 
     it('maps all twelve avatars to distinct sprite rows and preserves standing and running poses', () => {

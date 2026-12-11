@@ -19,7 +19,7 @@ export const SLED_GIFTS = [
 
 export interface SledInput { x: number; z: number; sequence: number; updatedAt: number }
 export interface SledRacer {
-    x: number; z: number; y: number; vy: number; score: number;
+    x: number; z: number; y: number; vy: number; speed: number; score: number;
     spin: number; hazardCooldown: number; rampCooldown: number;
 }
 export interface SledState {
@@ -34,7 +34,7 @@ export function createSledRound(ids: string[]): Round {
     const now = Date.now();
     return { id: crypto.randomUUID(), gameId: 'solstice-sled', data: {
         order: [...ids], racers: Object.fromEntries(ids.map((id, i) => [id, {
-            x: (i % 6 - 2.5) * 3.5, z: Math.floor(i / 6) * 2, y: 0, vy: 0, score: 0, spin: 0, hazardCooldown: 0, rampCooldown: 0
+            x: (i % 6 - 2.5) * 3.5, z: Math.floor(i / 6) * 2, y: 0, vy: 0, speed: 0, score: 0, spin: 0, hazardCooldown: 0, rampCooldown: 0
         }])), inputs: Object.fromEntries(ids.map((id) => [id, { x: 0, z: 0, sequence: 0, updatedAt: now - 1000 }])),
         collected: [], time: now, endsAt: now + SLED_DURATION, finished: false
     } satisfies SledState };
@@ -48,8 +48,11 @@ export function stepSledRacer(racer: SledRacer, input: SledInput, time: number):
     racer.rampCooldown = Math.max(0, racer.rampCooldown - dt);
     const active = time - input.updatedAt <= 700 && racer.spin <= 0;
     const oldZ = racer.z;
+    const throttle = active ? input.z : 0;
+    racer.speed = clamp(racer.speed + (throttle > 0 ? throttle * 24 : throttle < 0 ? throttle * 20 : -4) * dt, 0, 8);
     racer.x = clamp(racer.x + (active ? input.x : 0) * 7 * dt, -SLED_WIDTH, SLED_WIDTH);
-    racer.z = clamp(racer.z + (2 + (active ? input.z : 0) * 6) * dt, 0, SLED_LENGTH);
+    racer.z = clamp(racer.z + racer.speed * dt, 0, SLED_LENGTH);
+    if (racer.z === SLED_LENGTH) racer.speed = 0;
     if (racer.y === 0 && racer.rampCooldown === 0 && racer.z > oldZ && SLED_RAMPS.some((r) =>
         Math.abs(r.x - racer.x) < 1.5 && oldZ <= r.z && racer.z >= r.z)) {
         racer.vy = 7.5; racer.rampCooldown = 1.5;
@@ -97,11 +100,6 @@ export function tickSled(round: Round, now: number): ReturnType<NonNullable<impo
 }
 
 /** Convert screen-relative controls to the world axes seen by the downhill camera. */
-export function sledSteering(x: number, y: number): { x: number; z: number } {
-    const length = Math.max(1, Math.hypot(x, y));
-    return { x: -x / length, z: y / length };
-}
-
 interface SledControl { x: number; z: number; time: number }
 
 /** Client-only prediction and delayed snapshot interpolation; scores remain authoritative. */
@@ -122,7 +120,7 @@ export function createSledPlayback(initial: SledState, playerId: string): {
     const inputAt = (time: number, state: SledState): SledInput => {
         const control = controls.findLast((entry) => entry.time <= time);
         const hostInput = state.inputs[playerId]!;
-        return control ? { ...hostInput, x: control.x, z: control.z, updatedAt: time } : hostInput;
+        return control ? { ...hostInput, x: control.x, z: control.z, updatedAt: control.time } : hostInput;
     };
     return {
         setInput: (x, z, time) => { controls.push({ x, z, time }); },

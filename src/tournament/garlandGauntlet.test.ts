@@ -10,15 +10,15 @@ vi.mock('./PartyArena', () => ({ PartyArena: vi.fn(() => null) }));
 
 interface GauntletTestState {
     order: string[]; alive: string[]; startedAt: number; updatedAt: number; finished: boolean; winners: string[];
-    positions: Record<string, { x: number; z: number }>; movedAt: Record<string, number>;
+    positions: Record<string, { x: number; z: number }>;
     platforms: Record<string, number>;
     jumps: Record<string, number>; knocked: Record<string, { x: number; z: number; at: number }>;
 }
 const state = (round: Round): GauntletTestState => round.data as GauntletTestState;
 const pointAt = (angle: number, radius = 6.2): { x: number; z: number } => ({ x: Math.cos(angle) * radius, z: Math.sin(angle) * radius });
 const contactTime = (angle: number, radius = 6.2): number => {
-    const contactAngle = angle - Math.asin(.95 / radius), speed = Math.PI / 4, acceleration = .05;
-    return 20_000 + 2 * contactAngle / (speed + Math.sqrt(speed ** 2 + 2 * acceleration * contactAngle)) * 1000;
+    const contactAngle = angle - Math.asin(.95 / radius), speed = Math.PI / 2;
+    return 20_000 + 2 * contactAngle / (speed + Math.sqrt(speed ** 2 + .16 * contactAngle)) * 1000;
 };
 const fixture = (positions: Record<string, { x: number; z: number }>): Round => {
     const round = garlandGauntlet.createRound(Object.keys(positions));
@@ -43,19 +43,16 @@ describe('Garland Gauntlet arena', () => {
             expect(html).toContain(`<strong>${10 - second}</strong>`);
             const arena = vi.mocked(PartyArena).mock.calls.at(-1)![0];
             expect(arena.lines![0]!.to).toEqual({ x: gauntletArena.garlandLength, z: 0 });
-            expect(arena.onMove).toBeDefined();
+            expect(arena.onMove).toBeUndefined();
             expect(garlandGauntlet.tick!(round, Date.now())).toBeNull();
             expect(garlandGauntlet.play(round, 'one', { jump: true })).toBeNull();
         }
-        vi.setSystemTime(data.startedAt - 151);
-        expect(garlandGauntlet.play(round, 'one', { jump: true })).toBeNull();
         vi.setSystemTime(data.startedAt - 1);
-        const buffered = garlandGauntlet.play(round, 'one', { jump: true })!;
-        expect(state(buffered.round).jumps['one']).toBe(data.startedAt);
+        expect(garlandGauntlet.play(round, 'one', { jump: true })).toBeNull();
         vi.setSystemTime(data.startedAt);
         const html = renderToStaticMarkup(createElement(garlandGauntlet.PlayerView, { round, playerId: 'one', send: () => undefined }));
         expect(html).not.toContain('gauntlet-countdown');
-        expect(garlandGauntlet.play(buffered.round, 'one', { jump: true })).toBeNull();
+        expect(garlandGauntlet.play(round, 'one', { jump: true })).not.toBeNull();
         vi.setSystemTime(data.startedAt + 30);
         renderToStaticMarkup(createElement(garlandGauntlet.PlayerView, { round, playerId: 'one', send: () => undefined }));
         expect(vi.mocked(PartyArena).mock.calls.at(-1)![0].lines![0]!.to.z).toBeGreaterThan(0);
@@ -71,32 +68,15 @@ describe('Garland Gauntlet arena', () => {
         expect(vi.mocked(PartyArena).mock.calls.at(-1)![0].lines![0]!.to.z).toBe(0);
     });
 
-    it('lets pointer-down arena taps jump without waiting for release and buffers near-ready taps', () => {
-        const round = garlandGauntlet.createRound(['one', 'two']), send = vi.fn(), data = state(round);
-        const render = (current = round): void => {
-            renderToStaticMarkup(createElement(garlandGauntlet.PlayerView, { round: current, playerId: 'one', send }));
-        };
-        render();
+    it('shows an explicit Jump button before the arena instructions without delegating to drag gestures', () => {
+        const round = garlandGauntlet.createRound(['one', 'two']);
+        const html = renderToStaticMarkup(createElement(garlandGauntlet.PlayerView, { round, playerId: 'one', send: vi.fn() }));
+        expect(html).toContain('disabled="">Jump</button>');
+        expect(html.indexOf('>Jump</button>')).toBeLessThan(html.indexOf('Players are randomly'));
         const arena = vi.mocked(PartyArena).mock.calls.at(-1)![0];
-        expect(arena.tapOnPointerDown).toBe(true);
-        arena.onTap!();
-        expect(send).not.toHaveBeenCalled();
-        vi.setSystemTime(data.startedAt - 100);
-        render();
-        vi.mocked(PartyArena).mock.calls.at(-1)![0].onTap!();
-        expect(send).toHaveBeenCalledExactlyOnceWith({ jump: true });
-        send.mockClear();
-        vi.setSystemTime(data.startedAt);
-        render();
-        vi.mocked(PartyArena).mock.calls.at(-1)![0].onTap!();
-        expect(send).toHaveBeenCalledExactlyOnceWith({ jump: true });
-        const jumped = garlandGauntlet.play(round, 'one', { jump: true })!.round;
-        send.mockClear();
-        render(jumped);
-        vi.mocked(PartyArena).mock.calls.at(-1)![0].onTap!();
-        expect(send).not.toHaveBeenCalled();
-        render({ ...round, data: { ...data, alive: ['two'] } });
-        expect(vi.mocked(PartyArena).mock.calls.at(-1)![0].onTap).toBeUndefined();
+        expect(arena.onTap).toBeUndefined();
+        expect(arena.onMove).toBeUndefined();
+        expect(arena.walking).toBeUndefined();
     });
 
     it('balances every supported player count across four distinct roomy platforms', () => {
@@ -147,41 +127,17 @@ describe('Garland Gauntlet arena', () => {
         }
     });
 
-    it('allows walking around the assigned platform but rejects edges, gaps and platform hopping', () => {
-        let round = garlandGauntlet.createRound(['one', 'two']);
-        const id = state(round).order[0]!, platform = gauntletArena.platforms[state(round).platforms[id]!]!;
-        const edge = platform.radius - gauntletArena.playerRadius;
-        for (let step = 1; step <= 4; step++) {
-            vi.advanceTimersByTime(110);
-            round = garlandGauntlet.play(round, id, { move: { x: platform.x + step * .6, z: platform.z } })!.round;
-        }
-        expect(state(round).positions[id]!.x - platform.x).toBeCloseTo(2.4);
-        vi.advanceTimersByTime(110);
-        round = garlandGauntlet.play(round, id, { move: { x: platform.x + edge, z: platform.z } })!.round;
-        vi.advanceTimersByTime(110);
-        for (const move of [
-            { x: platform.x + edge + .01, z: platform.z }, { x: platform.x + edge, z: platform.z + .2 },
-            { x: 0, z: 0 }, gauntletArena.platforms[1]!, { x: platform.x, z: platform.z }
-        ]) expect(garlandGauntlet.play(round, id, { move })).toBeNull();
-        round = garlandGauntlet.play(round, id, { move: { x: platform.x + edge - .3, z: platform.z + .3 } })!.round;
-        expect(state(round).positions[id]!.z).toBeCloseTo(platform.z + .3);
-    });
-
-    it('lets all twelve players take their first walking step in every cardinal direction', () => {
+    it('rejects movement for all twelve players, including mixed jump/move requests', () => {
         const round = garlandGauntlet.createRound(Array.from({ length: 12 }, (_, i) => `p${i}`)), data = state(round);
         for (const id of data.order) {
             const send = vi.fn(), from = data.positions[id]!;
             renderToStaticMarkup(createElement(garlandGauntlet.PlayerView, { round, playerId: id, send }));
             const arena = vi.mocked(PartyArena).mock.calls.at(-1)![0];
             for (const direction of [{ x: 1, z: 0 }, { x: -1, z: 0 }, { x: 0, z: 1 }, { x: 0, z: -1 }]) {
-                const target = { x: from.x + direction.x * .3, z: from.z + direction.z * .3 };
-                send.mockClear();
-                arena.onMove!(target);
-                expect(send).toHaveBeenCalledOnce();
-                expect(send).toHaveBeenCalledWith({ move: target });
-                const moved = garlandGauntlet.play(round, id, { move: target });
-                expect(moved).not.toBeNull();
-                expect(state(moved!.round).positions[id]).toEqual(target);
+                const move = { x: from.x + direction.x * .3, z: from.z + direction.z * .3 };
+                expect(arena.onMove).toBeUndefined();
+                expect(garlandGauntlet.play(round, id, { move })).toBeNull();
+                expect(garlandGauntlet.play(round, id, { move, jump: true })).toBeNull();
             }
         }
     });
@@ -211,34 +167,6 @@ describe('Garland Gauntlet arena', () => {
         expect(arena.platforms).toEqual(gauntletArena.platforms);
     });
 
-    it('uses the same platform boundaries for client controls and permits movement during a jump', () => {
-        const round = garlandGauntlet.createRound(['one', 'two']), id = state(round).order[0]!;
-        const send = vi.fn(), data = state(round), from = data.positions[id]!, platform = gauntletArena.platforms[data.platforms[id]!]!;
-        renderToStaticMarkup(createElement(garlandGauntlet.PlayerView, { round, playerId: id, send }));
-        const arena = vi.mocked(PartyArena).mock.calls.at(-1)![0];
-        arena.onMove!({ x: platform.x + platform.radius - gauntletArena.playerRadius + .1, z: platform.z });
-        expect(send).not.toHaveBeenCalled();
-        arena.onMove!({ x: from.x + .3, z: from.z });
-        expect(send).toHaveBeenCalledWith({ move: { x: from.x + .3, z: from.z } });
-        vi.setSystemTime(data.startedAt);
-        const jumped = garlandGauntlet.play(round, id, { jump: true })!.round;
-        const moved = garlandGauntlet.play(jumped, id, { move: { x: from.x + .3, z: from.z } })!.round;
-        expect(state(moved).positions[id]!.x).toBeCloseTo(from.x + .3);
-        expect(state(moved).jumps[id]).toBe(data.startedAt);
-    });
-
-    it('keeps players on a shared platform from walking through each other', () => {
-        const round = garlandGauntlet.createRound(Array.from({ length: 12 }, (_, i) => `p${i}`));
-        const data = state(round), id = data.order[0]!, from = data.positions[id]!, neighbor = data.positions[data.order[4]!]!;
-        const distance = Math.hypot(neighbor.x - from.x, neighbor.z - from.z);
-        const dx = (neighbor.x - from.x) / distance, dz = (neighbor.z - from.z) / distance;
-        const step = distance - gauntletArena.playerRadius * 2 + .1;
-        const blocked = { x: from.x + dx * step, z: from.z + dz * step };
-        expect(garlandGauntlet.play(round, id, { move: blocked })).toBeNull();
-        const sideways = { x: from.x - dz * .3, z: from.z + dx * .3 };
-        expect(state(garlandGauntlet.play(round, id, { move: sideways })!.round).positions[id]).toEqual(sideways);
-    });
-
     it('supports twelve individual seats and validates movement, players and jump actions', () => {
         expect(() => garlandGauntlet.createRound(['one'])).toThrow('2 to 12');
         expect(() => garlandGauntlet.createRound(['one', 'one'])).toThrow('2 to 12');
@@ -256,10 +184,12 @@ describe('Garland Gauntlet arena', () => {
         }
         expect(garlandGauntlet.play(round, 'outsider', { jump: true })).toBeNull();
         expect(garlandGauntlet.play(round, id, { jump: true })).toBeNull();
-        const moved = garlandGauntlet.play(round, id, { move: { x: from.x * 1.1, z: from.z * 1.1 } })!.round;
-        expect(garlandGauntlet.play(moved, id, { move: from })).toBeNull();
+        expect(garlandGauntlet.play(round, id, { move: from })).toBeNull();
         vi.setSystemTime(data.startedAt);
-        const jumped = garlandGauntlet.play(moved, id, { jump: true })!.round;
+        const jumped = garlandGauntlet.play(round, id, { jump: true, at: data.startedAt - 500 })!.round;
+        expect(state(jumped).positions).toEqual(data.positions);
+        expect(state(jumped).jumps[id]).toBe(data.startedAt);
+        expect(garlandGauntlet.play(jumped, id, { move: { x: from.x + .3, z: from.z } })).toBeNull();
         expect(garlandGauntlet.play(jumped, id, { jump: true })).toBeNull();
         expect(garlandGauntlet.play(jumped, id, { dodge: 'duck' })).toBeNull();
         expect(garlandGauntlet.play(jumped, id, { jump: 'true' })).toBeNull();
@@ -269,8 +199,6 @@ describe('Garland Gauntlet arena', () => {
         let round = fixture({ one: pointAt(Math.PI), two: pointAt(Math.PI * 1.5) });
         const first = contactTime(Math.PI), second = contactTime(Math.PI + Math.PI * 2), third = contactTime(Math.PI + Math.PI * 4);
         expect(third - second).toBeLessThan(second - first);
-        expect(second - first).toBeGreaterThan(5_000);
-        expect(first).toBeGreaterThan(4_000);
         const angles = Array.from({ length: 9 }, (_, cycle) => [Math.PI + cycle * Math.PI * 2, Math.PI * 1.5 + cycle * Math.PI * 2]).flat();
         const jumps = angles.map((angle, i) => ({
             id: i % 2 ? 'two' : 'one', at: contactTime(angle) - 300
@@ -286,6 +214,19 @@ describe('Garland Gauntlet arena', () => {
         expect(state(round).alive).toHaveLength(2);
         expect(state(round).updatedAt).toBeGreaterThan(second);
         expect(state(round).jumps['one']).toBe(Math.trunc(jumps.at(-2)!.at));
+    });
+
+    it('enforces host recovery through its exact boundary and ignores client timestamps', () => {
+        const round = fixture({ one: pointAt(3), two: pointAt(5) });
+        vi.setSystemTime(20_000);
+        const first = garlandGauntlet.play(round, 'one', { jump: true, at: 1 })!.round;
+        expect(state(first).jumps['one']).toBe(20_000);
+        vi.setSystemTime(21_099);
+        expect(garlandGauntlet.play(first, 'one', { jump: true, at: 99_999 })).toBeNull();
+        vi.setSystemTime(21_100);
+        const next = garlandGauntlet.play(first, 'one', { jump: true, at: 1 })!.round;
+        expect(state(next).jumps['one']).toBe(21_100);
+        expect(state(next).positions).toEqual(state(round).positions);
     });
 
     it('launches missed players off and finishes at the last standing player, not the end of a revolution', () => {
@@ -311,7 +252,7 @@ describe('Garland Gauntlet arena', () => {
         expect(arena.lines![0]!.y).toBe(.45);
         expect(arena.platforms).toEqual(gauntletArena.platforms);
         expect(arena.floorRadius).toBeUndefined();
-        expect(arena.walking).toBe(true);
+        expect(arena.walking).toBeUndefined();
         expect(garlandGauntlet.play(result.round, 'three', { jump: true })).toBeNull();
     });
 
@@ -346,32 +287,19 @@ describe('Garland Gauntlet arena', () => {
         expect(state(result.round).winners).toEqual(['two']);
     });
 
-    it('cannot escape a past collision with a late move or jump', () => {
+    it('cannot escape a past collision with a late jump', () => {
         const round = fixture({ one: pointAt(1), two: pointAt(5) });
         vi.setSystemTime(contactTime(1) + 1);
-        for (const action of [{ jump: true }, { move: pointAt(1.1) }]) {
+        for (const action of [{ jump: true }, { jump: true, at: 20_000 }]) {
             const result = garlandGauntlet.play(round, 'one', action)!;
             expect(state(result.round).winners).toEqual(['two']);
             expect(result.placements).toEqual([[['two']], [['one']]]);
         }
     });
 
-    it('knocks off players moving through the bar rather than treating it as a wall', () => {
-        const angle = Math.PI / 4;
-        const round = fixture({ one: pointAt(angle + .16), two: pointAt(5) });
-        const at = contactTime(angle + Math.asin(.95 / 6.2));
-        vi.setSystemTime(at);
-        const hit = garlandGauntlet.play(round, 'one', { move: pointAt(angle - .08) })!;
-        expect(state(hit.round).winners).toEqual(['two']);
-        expect(state(hit.round).knocked['one']!.at).toBe(Math.trunc(at));
-        expect(garlandGauntlet.play(hit.round, 'one', { move: pointAt(.2) })).toBeNull();
-    });
-
     it('ties genuinely simultaneous final collisions', () => {
-        const one = { x: -3 - .95 * Math.SQRT2, z: 3 }, two = { x: -4.5 - .95 * Math.SQRT2, z: 4.5 };
-        const round = fixture({ one, two });
-        const contact = contactTime(Math.atan2(one.z, one.x), Math.hypot(one.x, one.z));
-        const hit = garlandGauntlet.tick!(round, contact + 1)!;
+        const round = fixture({ one: { x: -3 - .95 * Math.SQRT2, z: 3 }, two: { x: -4.5 - .95 * Math.SQRT2, z: 4.5 } });
+        const hit = garlandGauntlet.tick!(round, 21_500)!;
         expect(state(hit.round).alive).toEqual([]);
         expect(state(hit.round).winners.sort()).toEqual(['one', 'two']);
         expect(hit.awards).toEqual({ one: 2, two: 2 });

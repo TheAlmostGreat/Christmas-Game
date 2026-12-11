@@ -1,4 +1,2 @@
 .parade-game { max-width: 760px; margin: auto; overflow-wrap: anywhere; }
-.parade-controls { display: flex; flex-wrap: wrap; gap: 8px; margin-block: .75rem; }
-.parade-controls button { flex: 1 1 100px; min-height: 48px; padding-inline: .5rem; }
 .parade-game [role="alert"] { color: var(--candy); font-weight: 700; }

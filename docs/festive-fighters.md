@@ -12,11 +12,17 @@ remaining wins; equal health or simultaneous knockouts draw. The winner earns
 1 tournament point and the loser earns 0. In a normal draw, both tied winners
 earn 1 point. Points are awarded once, at the end of the round.
 
-After the host concludes the tournament, two connected solo players tied on the
-final podium can both select **Fight?** in the waiting room to start a tiebreak
-match. Everyone can watch there. The winner earns 1 point; a drawn or manually
-ended tiebreak awards no points, so the tied players may choose to fight again.
-Ties involving more than two standings or tournament teams do not offer a fight.
+After the host concludes the tournament, two tied solo players or two tied
+two-player tournament teams can select **Fight?** in the waiting room. All
+members must be connected; one player from each side accepts and fights first.
+When a fighter is knocked out, their teammate enters with full health. Both
+teams can substitute, including on simultaneous knockouts; the fight ends when
+a side has no fighters left. At the 60-second timeout, each side's remaining
+health includes any unused teammate. Equal totals draw. Everyone can watch;
+reserves cannot control a fighter until they enter. The winning tournament team
+earns 1 point once. A drawn or manually ended tiebreak awards no points, so
+the tied sides may fight again. Ties involving more than two standings, mixed
+side sizes, or larger teams do not offer a fight.
 
 The arcade HUD has mirrored red-and-white candy-cane health bars, character
 portraits at the outer ends, and a central K.O. timer. Damage empties each bar

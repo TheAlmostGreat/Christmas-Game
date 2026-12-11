@@ -136,4 +136,45 @@ describe('HTTPS lobby connection', () => {
             await player.close(); await host.close();
         }
     }, 10000);
+
+    it('coalesces only adjacent pending game inputs without crossing a discrete action', async () => {
+        let opened!: () => void;
+        const connected = new Promise<void>((resolve) => { opened = resolve; });
+        const host = await LobbyConnection.host({
+            onOpen: (peerId) => { host.send(peerId, { type: 'state' }); },
+            onClose: () => undefined, onData: () => undefined, onError: (message) => { throw new Error(message); }
+        });
+        const player = await LobbyConnection.join(host.code, crypto.randomUUID(), 'Player', 'harry', {
+            onOpen: () => { opened(); }, onClose: () => undefined, onData: () => undefined,
+            onError: (message) => { throw new Error(message); }
+        });
+        const realFetch = globalThis.fetch;
+        let release!: () => void;
+        const gate = new Promise<void>((resolve) => { release = resolve; });
+        const sent: number[] = [];
+        try {
+            await connected;
+            vi.stubGlobal('fetch', async (input: string, init?: RequestInit) => {
+                if (init?.method === 'POST' && input.endsWith('/messages')) {
+                    if (typeof init.body !== 'string') throw new Error('Expected a JSON message body.');
+                    const { data } = JSON.parse(init.body) as { data: { value: number } };
+                    sent.push(data.value);
+                    if (data.value === 1) await gate;
+                }
+                return realFetch(input, init);
+            });
+            player.send('host', { value: 1 }, 'movement');
+            player.send('host', { value: 2 }, 'movement');
+            player.send('host', { value: 3 }, 'movement');
+            player.send('host', { value: 4 });
+            player.send('host', { value: 5 }, 'movement');
+            player.send('host', { value: 6 }, 'movement');
+            player.send('host', { value: 7 }, 'other-round');
+            release();
+            await vi.waitFor(() => { expect(sent).toEqual([1, 3, 4, 6, 7]); });
+        } finally {
+            release(); vi.stubGlobal('fetch', realFetch);
+            await player.close(); await host.close();
+        }
+    }, 10000);
 });

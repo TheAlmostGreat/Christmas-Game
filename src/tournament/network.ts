@@ -33,7 +33,7 @@ async function request<T>(path: string, options: RequestInit = {}, token?: strin
 
 export class LobbyConnection {
     private peers = new Set<string>();
-    private pending = new Map<string, { body: string; replaceable: boolean }[]>();
+    private pending = new Map<string, { body: string; replaceable: boolean; coalesceKey?: string }[]>();
     private sending = new Set<string>();
     private stopped = false;
     private timer: number | undefined;
@@ -184,12 +184,12 @@ export class LobbyConnection {
             });
     }
 
-    send(peerId: string, data: unknown): void {
+    send(peerId: string, data: unknown, coalesceKey?: string): void {
         if (!this.peers.has(peerId)) throw new Error('The player is not connected.');
-        this.enqueue(peerId, data);
+        this.enqueue(peerId, data, coalesceKey);
     }
 
-    private enqueue(peerId: string, data: unknown): void {
+    private enqueue(peerId: string, data: unknown, coalesceKey?: string): void {
         const body = JSON.stringify({ to: peerId, data });
         if (!body || body.length > 100000) throw new Error('Invalid peer message.');
         const replaceable = typeof data === 'object' && data !== null && 'type' in data
@@ -199,8 +199,9 @@ export class LobbyConnection {
         if (replaceable) {
             for (let index = queue.length - 1; index >= 0; index--) if (queue[index]!.replaceable) queue.splice(index, 1);
         }
+        if (coalesceKey && queue.at(-1)?.coalesceKey === coalesceKey) queue.pop();
         if (queue.length >= 100) throw new Error('The connection is busy. Try again.');
-        queue.push({ body, replaceable });
+        queue.push({ body, replaceable, ...(coalesceKey ? { coalesceKey } : {}) });
         this.pending.set(lane, queue);
         this.flush(lane);
     }
