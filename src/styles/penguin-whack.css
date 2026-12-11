@@ -1,0 +1,50 @@
+.whack-game { max-width: 900px; margin: auto; overflow-wrap: anywhere; }
+.whack-stage { position: relative; }
+.whack-scene {
+    display: block; width: 100%; height: auto; aspect-ratio: 1000 / 680; border: 3px solid var(--ink); border-radius: 12px;
+    background: #A9D7EE; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; cursor: crosshair;
+}
+.whack-scene:focus-visible { outline: 3px solid var(--gold); outline-offset: 3px; }
+.whack-scene text { font-family: Fredoka, sans-serif; }
+.whack-popup { font-family: 'Luckiest Guy', Fredoka, sans-serif; stroke: #FFF4E0; stroke-width: 4px; paint-order: stroke fill; }
+.whack-bob { animation: whack-bob 3.2s ease-in-out infinite; }
+.whack-stars { animation: whack-spin .4s linear infinite; }
+
+.whack-hud { position: absolute; inset: 3px; pointer-events: none; font-family: Fredoka, sans-serif; color: var(--ink); }
+.whack-topbar {
+    position: absolute; top: 8px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 12px;
+    padding: 6px 12px; border: 3px solid var(--ink); border-radius: 12px; background: #FFF4E0; box-shadow: 0 4px 8px #1A142340;
+    font-weight: 700; font-size: 1rem; white-space: nowrap;
+}
+.whack-timer { min-width: 4.2ch; }
+.whack-timer.urgent { color: #D7263D; animation: whack-pulse .5s ease-in-out infinite alternate; }
+.whack-swatch { display: inline-block; flex: none; width: 1rem; height: 1rem; border-radius: 50%; border: 2px solid var(--ink); }
+.whack-banner {
+    position: absolute; top: 30%; left: 50%; transform: translate(-50%, -50%); width: 92%;
+    font-family: 'Luckiest Guy', Fredoka, sans-serif; font-size: clamp(2.2rem, 11vw, 4.5rem); line-height: 1; text-align: center;
+    color: #F2B134; -webkit-text-stroke: 3px #1A1423; paint-order: stroke fill; text-shadow: 0 4px 8px #1A142340;
+    animation: whack-pop .35s ease-out both;
+}
+.whack-banner.final { font-size: clamp(1.6rem, 7vw, 2.8rem); color: #F4F7FB; }
+
+.whack-leaderboard {
+    list-style: none; padding: 0; margin: .75rem 0 0; display: grid; gap: 6px;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 210px), 1fr));
+}
+.whack-leaderboard li {
+    display: flex; align-items: center; gap: 6px; padding: 4px 8px; border: 3px solid var(--ink); border-radius: 12px; background: #FFF4E0;
+}
+.whack-leaderboard li.me { background: #D8F1F8; }
+.whack-leaderboard svg, .whack-leaderboard img { width: 2rem; height: 2rem; flex: none; object-fit: cover; border-radius: 6px; }
+.whack-leaderboard small { flex: none; font-size: .8rem; }
+.whack-leaderboard strong { flex: none; margin-left: auto; min-width: 2.5ch; text-align: right; font-size: 1.1rem; }
+.whack-rank { font-weight: 700; min-width: 2.2ch; }
+.whack-name { flex: 0 1 auto; min-width: 2.5rem; overflow-wrap: break-word; }
+
+@keyframes whack-pop { from { transform: translate(-50%, -50%) scale(.4); opacity: 0; } to { transform: translate(-50%, -50%) scale(1); opacity: 1; } }
+@keyframes whack-pulse { to { transform: scale(1.12); } }
+@keyframes whack-bob { 0%, 100% { transform: translateY(0) rotate(-2deg); } 50% { transform: translateY(6px) rotate(2deg); } }
+@keyframes whack-spin { to { transform: translateY(-4px); } }
+@media (prefers-reduced-motion: reduce) {
+    .whack-banner, .whack-timer.urgent, .whack-bob, .whack-stars { animation: none; }
+}
