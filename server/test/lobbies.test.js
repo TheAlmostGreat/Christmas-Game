@@ -293,3 +293,40 @@ test('lobby creation is capped and expired lobbies are reclaimed', async () => {
   clock += 120001;
   assert.equal((await call('/lobbies', { method: 'POST' })).status, 201);
 });
+
+test('authenticated event streams deliver joins and data immediately and close with the lobby', async () => {
+  const host = await createLobby();
+  const events = `/lobbies/${host.code}/events`;
+  assert.equal((await call(events, { token: 'wrong' })).status, 401);
+  const response = await call(events, { token: host.token, origin: 'https://party.example' });
+  assert.match(response.headers.get('content-type'), /text\/event-stream/);
+  assert.equal(response.headers.get('access-control-allow-origin'), 'https://party.example');
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  await reader.read();
+  const player = await joinLobby(host);
+  const join = decoder.decode((await reader.read()).value);
+  assert.equal(JSON.parse(join.slice(6)).messages[0].from, player.peerId);
+  await call(`/lobbies/${host.code}/messages`, { method: 'POST', token: player.token, body: { to: 'host', data: { type: 'action', value: 1 } } });
+  const action = decoder.decode((await reader.read()).value);
+  assert.equal(JSON.parse(action.slice(6)).messages[0].data.value, 1);
+  await call(`/lobbies/${host.code}`, { method: 'DELETE', token: host.token });
+  assert.equal((await reader.read()).done, true);
+});
+
+test('long polls wait for and immediately deliver messages and clean up on abort', async () => {
+  const host = await createLobby();
+  const path = `/lobbies/${host.code}/messages`;
+  const controller = new AbortController();
+  let settled = false;
+  const pending = fetch(base + path + '?wait=1', { headers: { Authorization: `Bearer ${host.token}` }, signal: controller.signal }).then((response) => { settled = true; return response; });
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.equal(settled, false);
+  const player = await joinLobby(host);
+  const result = await pending;
+  assert.equal((await result.json()).messages[0].from, player.peerId);
+  const abandoned = fetch(base + path + '?wait=1', { headers: { Authorization: `Bearer ${host.token}` }, signal: controller.signal });
+  controller.abort();
+  await assert.rejects(abandoned);
+  await call(`/lobbies/${host.code}`, { method: 'DELETE', token: host.token });
+});

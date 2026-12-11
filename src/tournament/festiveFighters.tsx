@@ -5,6 +5,7 @@ import { rankCompetitors } from './scoring';
 import { AvatarPortrait } from './AvatarPortrait';
 import { characterSpriteRows } from './LobbyCharacter';
 import { FighterControls, joystickInput } from './fighterControls';
+import { ArcadeJoystick } from './ArcadeJoystick';
 import {
     createFighter, decodeFighterCommands, encodeFighterCommands, fighterState, FighterPrediction,
     FIGHTER_COUNTDOWN, FIGHTER_DURATION, FIGHTER_MAX_PENDING, FIGHTER_WIDTH, stepFight,
@@ -34,8 +35,6 @@ function FightersView(props: PlayerGameProps): React.ReactNode {
     const [initialFighters] = useState(data.fighters);
     const latest = useRef(props);
     const controls = useRef(new FighterControls());
-    const joystickPointer = useRef<number | null>(null);
-    const joystickKnob = useRef<HTMLSpanElement>(null);
     const viewport = useRef<SVGSVGElement>(null);
     const figures = useRef(new Map<string, SVGGElement>());
     const poses = useRef(new Map<string, SVGGElement>());
@@ -134,8 +133,7 @@ function FightersView(props: PlayerGameProps): React.ReactNode {
         const down = (event: KeyboardEvent): void => { handle(event, true); };
         const up = (event: KeyboardEvent): void => { handle(event, false); };
         const reset = (): void => {
-            controls.current.reset(); joystickPointer.current = null;
-            joystickKnob.current?.style.setProperty('transform', 'translate(0px, 0px)');
+            controls.current.reset();
         };
         window.addEventListener('keydown', down); window.addEventListener('keyup', up); window.addEventListener('blur', reset);
         document.addEventListener('visibilitychange', reset);
@@ -149,23 +147,6 @@ function FightersView(props: PlayerGameProps): React.ReactNode {
     }, [data.finished]);
     const name = (id: string): string => players.find((player) => player.id === id)?.name ?? id;
     const disabled = !participating || data.finished;
-    const moveJoystick = (event: React.PointerEvent<HTMLDivElement>): void => {
-        if (joystickPointer.current !== event.pointerId) return;
-        const bounds = event.currentTarget.getBoundingClientRect();
-        const radius = Math.min(bounds.width, bounds.height) / 2;
-        if (!radius) return;
-        const dx = (event.clientX - bounds.left - bounds.width / 2) / radius;
-        const dy = (event.clientY - bounds.top - bounds.height / 2) / radius;
-        const length = Math.max(1, Math.hypot(dx, dy));
-        const x = dx / length, y = dy / length;
-        controls.current.set('joystick', joystickInput(x, y));
-        joystickKnob.current?.style.setProperty('transform', `translate(${x * radius * .55}px, ${y * radius * .55}px)`);
-    };
-    const releaseJoystick = (event: React.PointerEvent<HTMLDivElement>): void => {
-        if (joystickPointer.current !== event.pointerId) return;
-        controls.current.release('joystick'); joystickPointer.current = null;
-        joystickKnob.current?.style.setProperty('transform', 'translate(0px, 0px)');
-    };
     const controlButton = (field: keyof FighterInput, label: string): React.ReactNode => <button key={field} type="button" disabled={disabled}
         className={`fighter-control fighter-control-${field}`} aria-label={label}
         onPointerDown={(event) => {
@@ -245,17 +226,9 @@ function FightersView(props: PlayerGameProps): React.ReactNode {
             : props.tiebreak ? 'You are watching the tiebreak.' : 'You are spectating. Join the next round to play.'}</p>}
         <div className="fighter-controls" aria-label="Fighter controls">
             <div className="fighter-movement" role="group" aria-label="Arcade joystick and movement buttons">
-                <div className="fighter-joystick" aria-hidden="true" data-disabled={disabled}
-                    onPointerDown={(event) => {
-                        if (disabled || joystickPointer.current !== null) return;
-                        event.preventDefault(); joystickPointer.current = event.pointerId;
-                        event.currentTarget.setPointerCapture(event.pointerId); moveJoystick(event);
-                    }}
-                    onPointerMove={moveJoystick} onPointerUp={releaseJoystick}
-                    onPointerCancel={releaseJoystick} onLostPointerCapture={releaseJoystick}>
-                    <span className="fighter-joystick-guide">↑<br />←&nbsp; →<br />↓</span>
-                    <span ref={joystickKnob} className="fighter-joystick-knob" />
-                </div>
+                {!disabled && <ArcadeJoystick label="Fighter movement joystick" onChange={({ x, y }) => {
+                    controls.current.set('joystick', joystickInput(x, y));
+                }} />}
                 <div className="fighter-directions">
                     {controlButton('left', 'Move left')}{controlButton('jump', 'Jump')}{controlButton('right', 'Move right')}
                 </div>
@@ -268,6 +241,7 @@ function FightersView(props: PlayerGameProps): React.ReactNode {
 }
 
 export const festiveFighters: GamePlugin = {
+    instructions: 'Use the joystick or keyboard to move and jump, then jab or use your special. Block attacks and defeat your rival.',
     id: 'festive-fighters',
     name: 'Festive Fighters',
     mode: '1v1',

@@ -46,6 +46,7 @@ export interface PlayerGameProps {
 export interface GamePlugin {
     id: string;
     name: string;
+    instructions?: string | string[];
     mode?: '1v1' | '2v2' | '1v3' | 'Teams';
     manualOnly?: boolean;
     playerCount?: number;

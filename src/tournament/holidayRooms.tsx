@@ -358,6 +358,7 @@ export function HolidayRoomsHost({ round, players, send }: { round: Round; playe
 }
 
 export const holidayRooms: GamePlugin = {
+    instructions: 'Discuss and bluff in your assigned room. Choose a leader and exchange travelers; Santa’s team wants Santa and the Spoiler apart, while the Spoiler’s team wants them together.',
     id: 'holiday-rooms',
     name: 'Holiday Rooms',
     manualOnly: true,

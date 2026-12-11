@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import NorthPoleLobby from './NorthPoleLobby';
+import NorthPoleLobby, { lobbyJoystickInput } from './NorthPoleLobby';
 import { LobbyCharacter } from './LobbyCharacter';
 import { avatars } from './avatars';
 import type { Player } from './types';
@@ -8,6 +8,11 @@ import type { Player } from './types';
 const player: Player = { id: 'a', name: 'A', connected: true, score: 7, avatarId: 'harry' };
 const players = [player];
 describe('North Pole lobby rendering', () => {
+    it('maps joystick axes and neutral to lobby controls', () => {
+        expect(lobbyJoystickInput(-.8, -.7)).toEqual({ left: true, right: false, jump: true });
+        expect(lobbyJoystickInput(.8, .8)).toEqual({ left: false, right: true, jump: false });
+        expect(lobbyJoystickInput(.3, -.3)).toEqual({ left: false, right: false, jump: false });
+    });
     afterEach(() => { vi.unstubAllEnvs(); });
     it('renders the supplied sprite with its synchronized jump pose, podium, and deployment base path', () => {
         vi.stubEnv('BASE_URL', '/Christmas-Game/');
@@ -44,6 +49,18 @@ describe('North Pole lobby rendering', () => {
             expect(markup).not.toContain('Your selected character');
             expect(markup).toContain('North Pole waiting room');
         }
+    });
+
+    it('shows joystick controls alongside the podium and tiebreak offer', () => {
+        const markup = renderToStaticMarkup(<NorthPoleLobby players={players} positions={{}} playerId="a" send={vi.fn()}
+            podium={<p>Final podium</p>} fightOffer={{ opponentName: 'Bea', accepted: false, onAccept: vi.fn() }}>
+            <p>Lobby content</p>
+        </NorthPoleLobby>);
+        expect(markup).toContain('Lobby movement joystick');
+        expect(markup).toContain('Final podium');
+        expect(markup).toContain('Fight?');
+        expect(markup).toContain('Tied with Bea');
+        expect(markup).toContain('Lobby content');
     });
 
     it('maps all twelve avatars to distinct sprite rows and preserves standing and running poses', () => {

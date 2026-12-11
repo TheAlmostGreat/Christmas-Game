@@ -63,6 +63,35 @@ describe('HTTPS lobby connection', () => {
         }
     }, 10000);
 
+    it('falls back to long polling when the event stream is unavailable', async () => {
+        const realFetch = globalThis.fetch;
+        let polls = 0;
+        vi.stubGlobal('fetch', (input: string, init?: RequestInit) => {
+            if (input.endsWith('/events')) return Promise.resolve(new Response(null, { status: 404 }));
+            if (input.includes('/messages?wait=1')) polls++;
+            return realFetch(input, init);
+        });
+        let opened!: () => void;
+        const connected = new Promise<void>((resolve) => { opened = resolve; });
+        const errors: string[] = [];
+        const host = await LobbyConnection.host({
+            onOpen: (peerId) => { host.send(peerId, { type: 'state' }); },
+            onClose: () => undefined, onData: () => undefined, onError: (message) => { errors.push(message); }
+        });
+        const player = await LobbyConnection.join(host.code, crypto.randomUUID(), 'Player', 'harry', {
+            onOpen: () => { opened(); }, onClose: () => undefined, onData: () => undefined,
+            onError: (message) => { errors.push(message); }
+        });
+        try {
+            await connected;
+            expect(polls).toBeGreaterThanOrEqual(2);
+            expect(errors).toEqual([]);
+        } finally {
+            await player.close(); await host.close();
+            vi.stubGlobal('fetch', realFetch);
+        }
+    }, 10000);
+
     it('replaces queued movement batches on a slow connection without dropping game actions', async () => {
         let opened!: () => void;
         const connected = new Promise<void>((resolve) => { opened = resolve; });
@@ -94,6 +123,9 @@ describe('HTTPS lobby connection', () => {
             player.send('host', { type: 'lobby-inputs', value: 2 });
             player.send('host', { type: 'action', value: 3 });
             player.send('host', { type: 'lobby-inputs', value: 4 });
+            await vi.waitFor(() => { expect(sent).toEqual([
+                { type: 'lobby-inputs', value: 1 }, { type: 'action', value: 3 }
+            ]); });
             release();
             await vi.waitFor(() => { expect(sent).toEqual([
                 { type: 'lobby-inputs', value: 1 }, { type: 'action', value: 3 }, { type: 'lobby-inputs', value: 4 }

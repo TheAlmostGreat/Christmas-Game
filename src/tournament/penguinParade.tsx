@@ -89,6 +89,7 @@ function ParadeView({ round, playerId, players, send, hostClockOffset = 0 }: Pla
 }
 
 export const penguinParade: GamePlugin = {
+    instructions: 'Use the joystick or arena arrow keys to dodge the penguins and survive on the ice for 60 seconds.',
     id: 'penguin-parade', name: 'Penguin Parade', previewPlayerCount: 6,
     createRound: (ids) => {
         if (ids.length < 2 || ids.length > 12 || new Set(ids).size !== ids.length) throw new Error('Penguin Parade needs 2 to 12 different players.');

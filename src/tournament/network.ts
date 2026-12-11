@@ -37,6 +37,7 @@ export class LobbyConnection {
     private sending = new Set<string>();
     private stopped = false;
     private timer: number | undefined;
+    private receiveController: AbortController | undefined;
     private joinTimeout: number | undefined;
 
     private constructor(
@@ -50,7 +51,7 @@ export class LobbyConnection {
     static async host(callbacks: Callbacks): Promise<LobbyConnection> {
         const result = await request<{ code: string; token: string }>('/api/lobbies', { method: 'POST' });
         const lobby = new LobbyConnection(result.code, result.token, 'host', 'host', callbacks);
-        lobby.poll();
+        lobby.connect();
         return lobby;
     }
 
@@ -63,7 +64,7 @@ export class LobbyConnection {
             lobby.fail(new Error('Connecting to the host timed out. Leave and try again.'));
             callbacks.onClose('host');
         }, 60000);
-        lobby.poll();
+        lobby.connect();
         return lobby;
     }
 
@@ -75,27 +76,74 @@ export class LobbyConnection {
         if (!this.stopped) this.callbacks.onError(error instanceof Error ? error.message : 'The lobby connection failed.');
     }
 
-    private poll(): void {
+    private deliver(messages: RelayMessage[]): void {
         if (this.stopped) return;
-        void request<{ messages: RelayMessage[] }>(this.messagesPath, {}, this.token)
-            .then(({ messages }) => {
-                if (this.stopped) return;
-                for (const message of messages) {
-                    if (message.type === 'join' && this.role === 'host') {
-                        this.peers.add(message.from);
-                        this.callbacks.onOpen(message.from, message.playerId, message.displayName, message.avatarId);
-                    } else if (message.type === 'leave' && this.role === 'host') {
-                        this.removePeer(message.from, false);
-                    } else if (message.type === 'data') {
-                        if (this.role === 'player' && message.from === 'host' && !this.peers.has('host')) {
-                            this.peers.add('host');
-                            if (this.joinTimeout !== undefined) clearTimeout(this.joinTimeout);
-                            this.callbacks.onOpen('host');
-                        }
-                        if (this.peers.has(message.from)) this.callbacks.onData(message.from, message.data);
+        for (const message of messages) {
+            if (message.type === 'join' && this.role === 'host') {
+                this.peers.add(message.from);
+                this.callbacks.onOpen(message.from, message.playerId, message.displayName, message.avatarId);
+            } else if (message.type === 'leave' && this.role === 'host') {
+                this.removePeer(message.from, false);
+            } else if (message.type === 'data') {
+                if (this.role === 'player' && message.from === 'host' && !this.peers.has('host')) {
+                    this.peers.add('host');
+                    if (this.joinTimeout !== undefined) clearTimeout(this.joinTimeout);
+                    this.callbacks.onOpen('host');
+                }
+                if (this.peers.has(message.from)) this.callbacks.onData(message.from, message.data);
+            }
+        }
+    }
+
+    private connect(): void {
+        const controller = new AbortController();
+        this.receiveController = controller;
+        // Proxies can accept a stream but buffer it indefinitely.
+        let timeout = window.setTimeout(() => { controller.abort(); }, 5000);
+        void (async () => {
+            try {
+                const response = await fetch(`${apiUrl()}/api/lobbies/${encodeURIComponent(this.code)}/events`, {
+                    headers: { Authorization: `Bearer ${this.token}` }, signal: controller.signal
+                });
+                if (!response.ok || !response.body || !response.headers.get('content-type')?.includes('text/event-stream')) throw new Error('Streaming unavailable.');
+                const reader = response.body.getReader();
+                const decoder = new TextDecoder();
+                let buffer = '';
+                while (!this.stopped) {
+                    const { value, done } = await reader.read();
+                    if (done) throw new Error('Stream closed.');
+                    clearTimeout(timeout);
+                    timeout = window.setTimeout(() => { controller.abort(); }, 35000);
+                    buffer += decoder.decode(value, { stream: true }).replace(/\r\n/g, '\n');
+                    let end: number;
+                    while ((end = buffer.indexOf('\n\n')) >= 0) {
+                        const event = buffer.slice(0, end);
+                        buffer = buffer.slice(end + 2);
+                        const data = event.split('\n').filter((line) => line.startsWith('data:')).map((line) => line.slice(5).trimStart()).join('\n');
+                        if (data) this.deliver((JSON.parse(data) as { messages: RelayMessage[] }).messages);
                     }
                 }
-                this.timer = window.setTimeout(() => { this.poll(); }, 200);
+            } catch {
+                controller.abort();
+                if (!this.stopped) this.poll();
+            } finally {
+                clearTimeout(timeout);
+            }
+        })();
+    }
+
+    private poll(): void {
+        if (this.stopped) return;
+        const controller = new AbortController();
+        this.receiveController = controller;
+        const started = Date.now();
+        void request<{ messages: RelayMessage[] }>(`${this.messagesPath}?wait=1`, { signal: controller.signal }, this.token)
+            .then(({ messages }) => {
+                if (this.stopped) return;
+                this.deliver(messages);
+                // Older servers ignore wait; avoid a tight loop during a rolling deployment.
+                const delay = messages.length ? 0 : Math.max(0, 200 - (Date.now() - started));
+                this.timer = window.setTimeout(() => { this.poll(); }, delay);
             })
             .catch((error: unknown) => {
                 this.fail(error);
@@ -110,6 +158,7 @@ export class LobbyConnection {
     private removePeer(id: string, notifyServer = true): void {
         if (!this.peers.delete(id)) return;
         this.pending.delete(id);
+        this.pending.delete(`${id}:state`);
         if (!this.stopped) this.callbacks.onClose(id);
         if (this.role === 'host' && !this.stopped && notifyServer) {
             void request(`/api/lobbies/${encodeURIComponent(this.code)}/players/${encodeURIComponent(id)}`, { method: 'DELETE' }, this.token)
@@ -143,17 +192,18 @@ export class LobbyConnection {
     private enqueue(peerId: string, data: unknown, coalesceKey?: string): void {
         const body = JSON.stringify({ to: peerId, data });
         if (!body || body.length > 100000) throw new Error('Invalid peer message.');
-        const queue = this.pending.get(peerId) ?? [];
-        const replaceable = this.role === 'host'
-            || (typeof data === 'object' && data !== null && 'type' in data && data.type === 'lobby-inputs');
+        const replaceable = typeof data === 'object' && data !== null && 'type' in data
+            && (this.role === 'host' ? data.type === 'state' : data.type === 'lobby-inputs');
+        const lane = replaceable ? `${peerId}:state` : peerId;
+        const queue = this.pending.get(lane) ?? [];
         if (replaceable) {
             for (let index = queue.length - 1; index >= 0; index--) if (queue[index]!.replaceable) queue.splice(index, 1);
         }
         if (coalesceKey && queue.at(-1)?.coalesceKey === coalesceKey) queue.pop();
         if (queue.length >= 100) throw new Error('The connection is busy. Try again.');
         queue.push({ body, replaceable, ...(coalesceKey ? { coalesceKey } : {}) });
-        this.pending.set(peerId, queue);
-        this.flush(peerId);
+        this.pending.set(lane, queue);
+        this.flush(lane);
     }
 
     broadcast(data: unknown): void {
@@ -175,6 +225,7 @@ export class LobbyConnection {
 
     async close(): Promise<void> {
         this.stopped = true;
+        this.receiveController?.abort();
         if (this.timer !== undefined) clearTimeout(this.timer);
         if (this.joinTimeout !== undefined) clearTimeout(this.joinTimeout);
         this.peers.clear();

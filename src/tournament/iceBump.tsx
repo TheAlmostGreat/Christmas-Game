@@ -85,6 +85,7 @@ function simulate(data: IceState): { players: Record<string, Penguin>; frames: R
 }
 
 export const iceBump: GamePlugin = {
+    instructions: 'Aim with the joystick and lock your move, or pull back and release to slide. Knock penguins off the shrinking ice; be the last one standing.',
     id: 'ice-bump',
     name: 'Ice Bump',
     previewPlayerCount: MAX_PLAYERS,

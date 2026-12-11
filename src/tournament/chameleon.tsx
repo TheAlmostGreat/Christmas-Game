@@ -118,6 +118,7 @@ function ChameleonView({ round, playerId, players, send }: PlayerGameProps): Rea
 }
 
 export const chameleon: GamePlugin = {
+    instructions: 'Give a one-word clue, discuss, and vote for the Chameleon. If caught, the Chameleon can still win by guessing the secret word.',
     id: 'chameleon',
     name: 'Chameleon',
     playerCount: 4,

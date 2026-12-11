@@ -3,7 +3,7 @@ import type { Player } from './types';
 
 const idle: LobbyInput = { left: false, right: false, jump: false };
 const MAX_PENDING = 180;
-export const LOBBY_SEND_MS = 250;
+export const LOBBY_SEND_MS = 50;
 export interface LobbyCommand { sequence: number; input: LobbyInput }
 export interface LobbyInputBatch { sequence: number; buttons: number[] }
 
@@ -164,7 +164,7 @@ export class LobbyInterpolation {
         const dt = this.sampledAt === undefined ? 0 : Math.max(0, Math.min(.1, (now - this.sampledAt) / 1000));
         this.sampledAt = now;
         this.renderOffset += (this.offset - this.renderOffset) * (1 - Math.exp(-dt * 2));
-        const target = now - this.renderOffset - 300;
+        const target = now - this.renderOffset - 100;
         return Object.fromEntries([...this.tracks].map(([id, track]) => {
             let before = track[0]!;
             for (const after of track.slice(1)) {

@@ -66,6 +66,7 @@ export function createApp({ allowedOrigins = [], now = Date.now } = {}) {
   function pushMessage(mailbox, message) {
     mailbox.messages.push(message);
     mailbox.bytes += messageSize(message);
+    mailbox.notify?.();
   }
 
   function drainMailbox(mailbox) {
@@ -74,14 +75,22 @@ export function createApp({ allowedOrigins = [], now = Date.now } = {}) {
   }
 
   function removePlayer(lobby, id) {
-    if (!lobby.players.delete(id)) return;
+    const player = lobby.players.get(id);
+    if (!player || !lobby.players.delete(id)) return;
+    player.mailbox.close?.();
     pushMessage(lobby.hostMessages, { type: 'leave', from: id });
+  }
+
+  function dropLobby(key, lobby) {
+    lobbies.delete(key);
+    lobby.hostMessages.close?.();
+    for (const player of lobby.players.values()) player.mailbox.close?.();
   }
 
   function getLobby(req, res, next) {
     const lobby = lobbies.get(req.params.code.toUpperCase());
     if (!lobby || now() - lobby.lastHostPoll > LOBBY_TTL) {
-      if (lobby) lobbies.delete(req.params.code.toUpperCase());
+      if (lobby) dropLobby(req.params.code.toUpperCase(), lobby);
       return res.status(404).json({ error: 'Lobby not found or host is offline.' });
     }
     const currentTime = now();
@@ -109,7 +118,7 @@ export function createApp({ allowedOrigins = [], now = Date.now } = {}) {
   app.post('/api/lobbies', (_req, res) => {
     // Drop abandoned rooms on creation as well as access.
     for (const [key, lobby] of lobbies) {
-      if (now() - lobby.lastHostPoll > LOBBY_TTL) lobbies.delete(key);
+      if (now() - lobby.lastHostPoll > LOBBY_TTL) dropLobby(key, lobby);
     }
     if (lobbies.size >= MAX_LOBBIES) return res.status(429).json({ error: 'Too many lobbies. Try again.' });
     let lobbyCode;
@@ -139,16 +148,51 @@ export function createApp({ allowedOrigins = [], now = Date.now } = {}) {
     res.status(201).json({ peerId: id, token: playerToken });
   });
 
-  app.get('/api/lobbies/:code/messages', getLobby, authenticate, (req, res) => {
+  function receive(req, res, streaming) {
     const lobby = req.lobby;
-    if (req.peerId === 'host') {
-      lobby.lastHostPoll = now();
-      return res.json({ messages: drainMailbox(lobby.hostMessages) });
-    }
-    const player = lobby.players.get(req.peerId);
-    player.lastPoll = now();
-    res.json({ messages: drainMailbox(player.mailbox) });
-  });
+    const player = req.peerId === 'host' ? undefined : lobby.players.get(req.peerId);
+    const mailbox = player?.mailbox ?? lobby.hostMessages;
+    const renew = () => { if (player) player.lastPoll = now(); else lobby.lastHostPoll = now(); };
+    renew();
+    const waiting = streaming || req.query.wait === '1';
+    if (!waiting) return res.json({ messages: drainMailbox(mailbox) });
+
+    // Only one receiver owns a mailbox, including during reconnects.
+    mailbox.close?.();
+    let blocked = false;
+    let closed = false;
+    let timeout;
+    const cleanup = () => {
+      if (closed) return;
+      closed = true;
+      clearTimeout(timeout);
+      clearInterval(heartbeat);
+      if (mailbox.notify === deliver) { delete mailbox.notify; delete mailbox.close; }
+    };
+    const close = () => { cleanup(); if (!res.writableEnded) res.end(); };
+    const deliver = () => {
+      if (closed || blocked || !mailbox.messages.length) return;
+      const messages = drainMailbox(mailbox);
+      if (streaming) blocked = !res.write(`data: ${JSON.stringify({ messages })}\n\n`);
+      else { cleanup(); res.json({ messages }); }
+    };
+    const heartbeat = streaming ? setInterval(() => {
+      if (!blocked) { renew(); blocked = !res.write(': keepalive\n\n'); }
+    }, 15000) : undefined;
+    mailbox.notify = deliver;
+    mailbox.close = close;
+    res.on('close', cleanup);
+    res.on('drain', () => { blocked = false; deliver(); });
+    if (streaming) {
+      res.set({ 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache, no-transform', 'X-Accel-Buffering': 'no' });
+      res.flushHeaders();
+      res.write(': connected\n\n');
+    } else timeout = setTimeout(() => { cleanup(); res.json({ messages: [] }); }, 25000);
+    deliver();
+  }
+
+  app.get('/api/lobbies/:code/messages', getLobby, authenticate, (req, res) => receive(req, res, false));
+  app.get('/api/lobbies/:code/events', getLobby, authenticate, (req, res) => receive(req, res, true));
 
   app.post('/api/lobbies/:code/messages', getLobby, authenticate, (req, res) => {
     const { to, description, error, data } = req.body ?? {};
@@ -218,7 +262,7 @@ export function createApp({ allowedOrigins = [], now = Date.now } = {}) {
 
   app.delete('/api/lobbies/:code', getLobby, authenticate, (req, res) => {
     if (req.peerId !== 'host') return res.status(403).json({ error: 'Only the host can close the lobby.' });
-    lobbies.delete(req.params.code.toUpperCase());
+    dropLobby(req.params.code.toUpperCase(), req.lobby);
     res.sendStatus(204);
   });
 

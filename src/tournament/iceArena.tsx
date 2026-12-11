@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
+import { ArcadeJoystick } from './ArcadeJoystick';
 import { ARROW_MS, iceState, SLIDE_MS, type IceState, type Vector } from './iceBump';
-import { aimToWorld, edgeProximity, limitAim, pullToAim, skyAt, wingFlapsPerSecond, wrapAngle } from './iceMath';
+import { aimToWorld, edgeProximity, joystickAim, limitAim, pullToAim, skyAt, wingFlapsPerSecond, wrapAngle } from './iceMath';
 import type { PlayerGameProps } from './types';
 import { paintEnvironmentTexture } from './arenaTextures';
 import { AvatarPortrait } from './AvatarPortrait';
@@ -388,6 +389,9 @@ export function IceArena({ round, playerId, players, send, hostClockOffset = 0 }
                 <span className="ice-pull" style={{ transform: `translateY(-50%) rotate(${Math.atan2(aim.z, -aim.x)}rad)`, width: `${Math.max(12, power * 70)}px` }} />
             </span>}
         </div>
+        {canAim && <div className="ice-controls"><ArcadeJoystick label="Launch direction joystick" onChange={({ x, y }) => {
+            if (x || y) setAim(joystickAim(x, y));
+        }} /><button type="button" onPointerDown={(event) => { event.preventDefault(); lock(aim); }} onClick={(event) => { if (event.detail === 0) lock(aim); }}>Lock move</button></div>}
         <div className="ice-roster">{data.order.map((id, index) => <span key={id}>
             <AvatarPortrait avatarId={players?.find((player) => player.id === id)?.avatarId ?? null} />{id === playerId ? 'You' : players?.find((p) => p.id === id)?.name ?? `Penguin ${index + 1}`}
             {' · '}{data.phase === 'slide' ? data.contenders.includes(id) ? aiming ? 'aiming' : 'sliding' : 'out'
@@ -403,7 +407,6 @@ export function IceArena({ round, playerId, players, send, hostClockOffset = 0 }
                             <p>Power: {Math.round(power * 100)}%. Keyboard alternative:</p>
                             <label>Launch left / right <input type="range" min="-1" max="1" step=".1" value={aim.x} onChange={(event) => { setAim(limitAim({ x: Number(event.target.value), z: aim.z })); }} /></label>
                             <label>Launch back / forward <input type="range" min="-1" max="1" step=".1" value={aim.z} onChange={(event) => { setAim(limitAim({ x: aim.x, z: Number(event.target.value) })); }} /></label>
-                            <button onClick={() => { lock(aim); }}>Lock move</button>
                         </div>}
     </section>;
 }

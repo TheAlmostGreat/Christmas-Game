@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { createSledRound, SLED_GIFTS, SLED_RAMPS, sledState, tickSled, type SledState } from './sledSimulation';
+import { createSledPlayback, createSledRound, SLED_GIFTS, SLED_RAMPS, sledState, tickSled, type SledState } from './sledSimulation';
 import { createSledScene } from './sledScene';
 import { listenForSledKeys, SledControls, sledJoystick } from './sledControls';
 import { VirtualJoystick } from './VirtualJoystick';
@@ -13,6 +13,7 @@ function SledView({ round, playerId, players, send, hostClockOffset = 0 }: Playe
     const latest = useRef({ data, send, hostClockOffset });
     useLayoutEffect(() => { latest.current = { data, send, hostClockOffset }; }, [data, send, hostClockOffset]);
     const controls = useRef(new SledControls());
+    const playback = useRef<ReturnType<typeof createSledPlayback> | null>(null);
     const transmit = useRef<((immediate?: boolean) => void) | null>(null);
     const sequence = useRef(me ? data.inputs[playerId]!.sequence : 0);
     const mount = useRef<HTMLDivElement>(null);
@@ -22,25 +23,40 @@ function SledView({ round, playerId, players, send, hostClockOffset = 0 }: Playe
     useEffect(() => {
         const element = mount.current;
         if (!element) return;
-        let cancelled = false;
+        let cancelled = false, frame = 0, lastFrame = 0;
+        const controller = createSledPlayback(latest.current.data, playerId);
+        playback.current = controller;
+        const render = (time: number): void => {
+            const current = latest.current;
+            controller.snapshot(current.data);
+            const elapsed = lastFrame ? time - lastFrame : 0;
+            lastFrame = time;
+            const state = controller.frame(elapsed, Date.now() - current.hostClockOffset);
+            scene.current?.update(state, true);
+            frame = requestAnimationFrame(render);
+        };
+        frame = requestAnimationFrame(render);
         void import('three').then((THREE) => {
             if (cancelled) return;
             scene.current = createSledScene(THREE, element, playerId);
-            scene.current.update(latest.current.data);
         }).catch(() => { if (!cancelled) setError('3D graphics could not start.'); });
-        return () => { cancelled = true; scene.current?.dispose(); scene.current = null; };
+        return () => {
+            cancelled = true; cancelAnimationFrame(frame); playback.current = null;
+            scene.current?.dispose(); scene.current = null;
+        };
     }, [round.id, playerId]);
-    useEffect(() => { scene.current?.update(data); }, [data]);
     useEffect(() => {
         const steering = controls.current;
         let lastSent = -Infinity;
         const publish = (immediate = true): void => {
             const current = latest.current, input = current.data.inputs[playerId];
             if (!input || current.data.finished || Date.now() - current.hostClockOffset >= current.data.endsAt) return;
+            const intent = steering.sample();
+            playback.current?.setInput(intent.x, intent.z, Date.now() - current.hostClockOffset);
             if (!immediate && performance.now() - lastSent < 50) return;
             lastSent = performance.now();
             sequence.current = Math.max(sequence.current, input.sequence) + 1;
-            current.send({ sequence: sequence.current, ...steering.sample() });
+            current.send({ sequence: sequence.current, ...intent });
         };
         transmit.current = publish;
         const stopKeys = me ? listenForSledKeys(steering, publish) : undefined;
@@ -75,6 +91,7 @@ function SledView({ round, playerId, players, send, hostClockOffset = 0 }: Playe
 }
 
 export const solsticeSled: GamePlugin = {
+    instructions: 'Push forward or hold Up/W to accelerate downhill. Pull back or hold Down/S to brake without reversing. Steer left and right, collect presents, and avoid trees and ice.',
     id: 'solstice-sled', name: 'Solstice Sled', previewPlayerCount: 6,
     createRound: createSledRound, createPreviewRound: createSledRound, addPlayer: (round) => round,
     play: (round, id, action) => {

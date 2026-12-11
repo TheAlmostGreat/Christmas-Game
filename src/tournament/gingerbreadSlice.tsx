@@ -136,6 +136,11 @@ export function sliceError(shape: Point[], top: number, bottom: number): number 
     return endpointError(shape.map((p) => ({ x: p.x, z: p.y })), { x: top, z: 0 }, { x: bottom, z: 100 });
 }
 
+export function moveEndpoint(end: ArenaPoint, other: ArenaPoint, x: number, y: number): ArenaPoint | null {
+    const next = stepEndpoint(end, { x, y }, 40, other);
+    return next === end ? null : next;
+}
+
 function resolveCut(round: Round, now: number): { round: Round; awards?: Record<string, number>; placements?: string[][][] } {
     const data = state(round);
     const teams = data.teams.map((team) => {
@@ -222,6 +227,7 @@ function SliceView({ round, playerId, players, send, hostClockOffset = 0 }: Play
 }
 
 export const gingerbreadSlice: GamePlugin = {
+    instructions: 'Use the joystick or arena arrow keys to move your endpoint, then lock the cutting line with your teammate. Divide each treat as evenly as possible.',
     id: 'gingerbread-slice', name: 'Gingerbread Slice', mode: 'Teams', previewPlayerCount: 4,
     createRound: (ids, sides) => {
         if (ids.length < 2 || ids.length > 12 || new Set(ids).size !== ids.length) throw new Error('Gingerbread Slice needs 2 to 12 different players.');

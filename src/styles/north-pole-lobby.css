@@ -31,3 +31,5 @@
 .north-pole-controls { display: flex; justify-content: center; gap: .6rem; margin-top: .75rem; touch-action: none; }
 .north-pole-fight-hint { text-align: center; }
 .north-pole-controls button { min-width: 70px; user-select: none; touch-action: none; }
+.north-pole-controls { justify-content: space-between; align-items: end; }
+.north-pole-controls button { min-height: 48px; }

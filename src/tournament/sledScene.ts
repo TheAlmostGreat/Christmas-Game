@@ -5,7 +5,7 @@ const ground = (z: number): number => -z * .12;
 const colors = [0xd52e42, 0x14825b, 0xf2b134, 0x397ec2, 0x9b59b6, 0xf278a2];
 
 export function createSledScene(THREE: typeof Three, mount: HTMLElement, playerId: string): {
-    update: (state: SledState) => void; dispose: () => void;
+    update: (state: SledState, predicted?: boolean) => void; dispose: () => void;
 } {
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0x9bd5ed);
@@ -90,10 +90,10 @@ export function createSledScene(THREE: typeof Three, mount: HTMLElement, playerI
     const observer = new ResizeObserver(resize); observer.observe(mount); resize();
     document.addEventListener('visibilitychange', schedule);
     return {
-        update: (state) => {
+        update: (state, predicted = false) => {
             // Input packets change the round object without moving anything.
-            if (disposed || (state.time === target?.time && state.finished === target.finished)) return;
-            duration = target ? Math.max(50, Math.min(150, state.time - target.time)) : 0;
+            if (disposed || (!predicted && state.time === target?.time && state.finished === target.finished)) return;
+            duration = target && !predicted ? Math.max(50, Math.min(150, state.time - target.time)) : 0;
             target = state; startedAt = performance.now();
             for (const [i, id] of state.order.entries()) {
                 let sled = sleds.get(id);

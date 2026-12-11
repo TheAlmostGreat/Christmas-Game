@@ -148,7 +148,9 @@ function GauntletView({ round, playerId, players, send, hostClockOffset = 0 }: P
         <PartyArena players={players} label="Garland Gauntlet four-platform rotating arena" playerId={playerId} size={10} platforms={gauntletArena.platforms}
             actors={data.order.map((id, index) => {
                 const hit = data.knocked[id], point = data.positions[id]!;
-                const elapsed = data.jumps[id] === undefined ? JUMP_MS : hostNow - data.jumps[id];
+                const localJump = id === playerId && request.roundId === round.id ? request.at : -Infinity;
+                const jumpAt = Math.max(data.jumps[id] ?? -Infinity, localJump);
+                const elapsed = Number.isFinite(jumpAt) ? hostNow - jumpAt : JUMP_MS;
                 const flight = hit ? Math.max(0, Math.min(1.3, (hostNow - hit.at) / 1000)) : 0;
                 const radius = Math.hypot(point.x, point.z);
                 return { id, x: point.x + flight * (point.x * 14 - point.z * 6) / radius,
@@ -177,6 +179,7 @@ function GauntletView({ round, playerId, players, send, hostClockOffset = 0 }: P
 }
 
 export const garlandGauntlet: GamePlugin = {
+    instructions: 'Press Jump, touch the arena, or use Space, Up or W to jump over the garland. There is no walking. Stay on your floe longer than the other players.',
     id: 'garland-gauntlet', name: 'Garland Gauntlet', previewPlayerCount: 12,
     createRound: (ids) => {
         if (ids.length < 2 || ids.length > 12 || new Set(ids).size !== ids.length) throw new Error('Garland Gauntlet needs 2 to 12 different players.');

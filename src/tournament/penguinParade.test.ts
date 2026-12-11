@@ -168,4 +168,13 @@ describe('Penguin Parade survival rush', () => {
         }
         expect(state(preview.round!).finished).toBe(true);
     });
+
+    it('replaces the joystick with a spectator message after elimination', () => {
+        const round = setup(penguinParade.createRound(['one', 'two']), {
+            one: { ...racer(8, 0), eliminatedAt: 10_000 }, two: racer(0, 0)
+        }, []);
+        const html = renderToStaticMarkup(createElement(penguinParade.PlayerView, { round, playerId: 'one', send: vi.fn() }));
+        expect(html).toContain('Watch the remaining players');
+        expect(html).not.toContain('Crossing joystick');
+    });
 });

@@ -144,6 +144,7 @@ function explode(round: Round, now: number): Round {
 }
 
 export const presentPop: GamePlugin = {
+    instructions: 'Move left or right to browse presents, then grab the selected present to confirm. Unclaimed gifts are assigned after ten seconds. Some explode; last survivor wins.',
     id: 'present-pop',
     name: 'Present Pop',
     previewPlayerCount: 4,

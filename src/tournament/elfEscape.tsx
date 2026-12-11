@@ -94,6 +94,14 @@ function result(round: Round, data: ElfEscapeState): NonNullable<ReturnType<NonN
     } : {}) };
 }
 
+function mazeControlInput(held: Set<string>, stick: { x: number; y: number }): MazePoint {
+    const x = Number(held.has('arrowright') || held.has('d')) - Number(held.has('arrowleft') || held.has('a'));
+    const z = Number(held.has('arrowdown') || held.has('s')) - Number(held.has('arrowup') || held.has('w'));
+    const input = x || z ? { x, z } : { x: stick.x, z: stick.y };
+    const length = Math.max(1, Math.hypot(input.x, input.z));
+    return { x: input.x / length, z: input.z / length };
+}
+
 function ElfEscapeView({ round, playerId, players, send, hostClockOffset = 0 }: PlayerGameProps): React.ReactNode {
     const data = state(round), me = data.runners[playerId];
     const [now, setNow] = useState(() => Date.now());
@@ -101,12 +109,40 @@ function ElfEscapeView({ round, playerId, players, send, hostClockOffset = 0 }: 
     const keys = useRef(new Set<string>());
     const stick = useRef({ x: 0, y: 0 });
     const flushInput = useRef<(() => void) | null>(null);
-    const latest = useRef({ send, active: false });
+    const latest = useRef({ data, me, send, hostClockOffset, active: false });
+    const predicted = useRef<{ position: MazePoint; stage: number; catches: number } | null>(null);
+    const [localFrame, setLocalFrame] = useState(() => ({ position: me?.position ?? { x: 0, z: 0 }, stage: me?.stage, catches: me?.catches }));
     const active = !!me && now - hostClockOffset >= data.startsAt && me.finishMs === null && !data.finished;
-    useEffect(() => { latest.current = { send, active }; }, [send, active]);
+    useEffect(() => { latest.current = { data, me, send, hostClockOffset, active }; }, [data, me, send, hostClockOffset, active]);
     useEffect(() => {
-        let frame = 0;
-        const update = (): void => { setNow(Date.now()); frame = requestAnimationFrame(update); };
+        let frame = 0, previous = performance.now();
+        const update = (time: number): void => {
+            const current = latest.current, runner = current.me, now = Date.now();
+            const hostNow = now - current.hostClockOffset;
+            const dt = Math.min(.05, Math.max(0, (time - previous) / 1000));
+            previous = time;
+            if (runner) {
+                const maze = current.data.mazes[Math.min(runner.stage, current.data.mazes.length - 1)]!;
+                let local = predicted.current;
+                if (local?.stage !== runner.stage || local.catches !== runner.catches) {
+                    local = { position: runner.position, stage: runner.stage, catches: runner.catches };
+                }
+                const active = hostNow >= current.data.startsAt && runner.finishMs === null && !current.data.finished;
+                const input = active ? mazeControlInput(keys.current, stick.current) : { x: 0, z: 0 };
+                local.position = moveMazePoint(maze, local.position, input.x * MAZE_SPEED * dt, input.z * MAZE_SPEED * dt);
+                const projectedMs = Math.max(0, Math.min(hostNow, runner.inputUntil) - runner.checkedAt);
+                const projected = moveMazePoint(maze, runner.position, runner.input.x * MAZE_SPEED * projectedMs / 1000, runner.input.z * MAZE_SPEED * projectedMs / 1000);
+                const dx = projected.x - local.position.x, dz = projected.z - local.position.z;
+                if (Math.hypot(dx, dz) > .01 && runner.inputUntil > current.data.startsAt) {
+                    const blend = Math.min(1, dt * 3);
+                    local.position = moveMazePoint(maze, local.position, dx * blend, dz * blend);
+                }
+                predicted.current = local;
+                setLocalFrame({ position: local.position, stage: runner.stage, catches: runner.catches });
+            }
+            setNow(now);
+            frame = requestAnimationFrame(update);
+        };
         frame = requestAnimationFrame(update);
         return () => { cancelAnimationFrame(frame); };
     }, []);
@@ -114,10 +150,7 @@ function ElfEscapeView({ round, playerId, players, send, hostClockOffset = 0 }: 
         let moving = false;
         const emit = (): void => {
             if (!latest.current.active) { keys.current.clear(); stick.current = { x: 0, y: 0 }; moving = false; return; }
-            const held = keys.current;
-            const x = Number(held.has('arrowright') || held.has('d')) - Number(held.has('arrowleft') || held.has('a'));
-            const y = Number(held.has('arrowdown') || held.has('s')) - Number(held.has('arrowup') || held.has('w'));
-            const input = x || y ? { x, z: y } : { x: stick.current.x, z: stick.current.y };
+            const input = mazeControlInput(keys.current, stick.current);
             const nextMoving = !!(input.x || input.z);
             if (nextMoving || moving) latest.current.send({ input });
             moving = nextMoving;
@@ -137,7 +170,8 @@ function ElfEscapeView({ round, playerId, players, send, hostClockOffset = 0 }: 
         return { x: (p.x - (maze.size - 1) / 2) * 1.6, z: (p.z - (maze.size - 1) / 2) * 1.6 };
     };
     const countdown = Math.max(0, Math.ceil((data.startsAt - hostNow) / 1000));
-    const position = { x: (me.position.x - (maze.size - 1) / 2) * 1.6, z: (me.position.z - (maze.size - 1) / 2) * 1.6 };
+    const local = localFrame.stage === me.stage && localFrame.catches === me.catches ? localFrame.position : me.position;
+    const position = { x: (local.x - (maze.size - 1) / 2) * 1.6, z: (local.z - (maze.size - 1) / 2) * 1.6 };
     const name = (id: string): string => players?.find((player) => player.id === id)?.name ?? 'Player';
     // Recreate the visual actor on teleports instead of interpolating through maze walls.
     const scenePlayerId = `${playerId}:${me.stage}:${me.catches}`;
@@ -166,7 +200,7 @@ function ElfEscapeView({ round, playerId, players, send, hostClockOffset = 0 }: 
             ? `Escaped in ${formatMazeTime(me.finishMs)}! ${data.finished ? 'Race complete.' : 'Waiting for the other runners.'}`
             : `${me.catches ? `Caught ${me.catches} ${me.catches === 1 ? 'time' : 'times'} · ` : ''}Stage ${me.stage + 1} / 3${hostNow < me.safeUntil ? ' · Safe at spawn' : ' · Keep moving!'}`}</div>
         <div className="maze-scene">
-            <PartyArena playerId={scenePlayerId} players={players?.map((player) => player.id === playerId ? { ...player, id: scenePlayerId } : player)} size={maze.size * .8} followCamera={!overview}
+            <PartyArena playerId={scenePlayerId} players={players?.map((player) => player.id === playerId ? { ...player, id: scenePlayerId } : player)} size={maze.size * .8} followCamera={!overview} followCameraZoom={1.4}
                 label="Your private 3D maze. Use arrow keys, WASD, or the joystick to reach the gold exit."
                 actors={[
                     { id: scenePlayerId, ...position, label: name(playerId), color: '#d94b49' },
@@ -202,6 +236,7 @@ function ElfEscapeView({ round, playerId, players, send, hostClockOffset = 0 }: 
 }
 
 export const elfEscape: GamePlugin = {
+    instructions: 'Hold the joystick or arrow keys / WASD to run through each maze. Reach the gold exit and avoid patrolling elves. Getting caught restarts the current stage.',
     id: 'elf-escape', name: 'Elf Escape', previewPlayerCount: 4,
     createRound: (ids) => create(ids, false), createPreviewRound: (ids) => create(ids, true), addPlayer: (round) => round,
     PlayerView: ElfEscapeView, previewBotAction: () => null,
