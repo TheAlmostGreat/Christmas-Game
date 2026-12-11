@@ -17,7 +17,7 @@ interface GauntletTestState {
 const state = (round: Round): GauntletTestState => round.data as GauntletTestState;
 const pointAt = (angle: number, radius = 6.2): { x: number; z: number } => ({ x: Math.cos(angle) * radius, z: Math.sin(angle) * radius });
 const contactTime = (angle: number, radius = 6.2): number => {
-    const contactAngle = angle - Math.asin(.95 / radius), speed = Math.PI / 2;
+    const contactAngle = angle - Math.asin(.95 / radius), speed = Math.PI / 6;
     return 20_000 + 2 * contactAngle / (speed + Math.sqrt(speed ** 2 + .16 * contactAngle)) * 1000;
 };
 const fixture = (positions: Record<string, { x: number; z: number }>): Round => {
@@ -66,6 +66,16 @@ describe('Garland Gauntlet arena', () => {
         }));
         expect(html).toContain('aria-label="Game starts in 5 seconds"');
         expect(vi.mocked(PartyArena).mock.calls.at(-1)![0].lines![0]!.to.z).toBe(0);
+    });
+
+    it('starts at one third of the original speed while retaining acceleration', () => {
+        const round = fixture({ one: pointAt(3), two: pointAt(5) });
+        vi.setSystemTime(state(round).startedAt + 1000);
+        renderToStaticMarkup(createElement(garlandGauntlet.PlayerView, { round, playerId: 'one', send: () => undefined }));
+        const end = vi.mocked(PartyArena).mock.calls.at(-1)![0].lines![0]!.to;
+        const expectedAngle = Math.PI / 6 + .08 / 2;
+        expect(end.x).toBeCloseTo(gauntletArena.garlandLength * Math.cos(expectedAngle));
+        expect(end.z).toBeCloseTo(gauntletArena.garlandLength * Math.sin(expectedAngle));
     });
 
     it('shows an explicit Jump button before the arena instructions without delegating to drag gestures', () => {
@@ -278,6 +288,15 @@ describe('Garland Gauntlet arena', () => {
         expect(state(garlandGauntlet.tick!(late, contact + 200)!.round).knocked['one']!.at).toBeCloseTo(contact);
     });
 
+    it('times preview bot jumps to clear the slower initial sweep', () => {
+        const round = fixture({ one: pointAt(Math.PI / 4), two: pointAt(5) });
+        const contact = contactTime(Math.PI / 4);
+        vi.setSystemTime(contact - 200);
+        expect(garlandGauntlet.previewBotAction!(round, 'one')).toEqual({ jump: true });
+        const jumped = garlandGauntlet.play(round, 'one', { jump: true })!.round;
+        expect(state(garlandGauntlet.tick!(jumped, contact + 600)!.round).alive).toContain('one');
+    });
+
     it('detects collisions on later revolutions across the angle wrap', () => {
         const original = fixture({ one: pointAt(Math.PI / 4), two: pointAt(5) });
         const round = { ...original, data: { ...state(original), updatedAt: contactTime(Math.PI * 2 - .1) } };
@@ -299,7 +318,7 @@ describe('Garland Gauntlet arena', () => {
 
     it('ties genuinely simultaneous final collisions', () => {
         const round = fixture({ one: { x: -3 - .95 * Math.SQRT2, z: 3 }, two: { x: -4.5 - .95 * Math.SQRT2, z: 4.5 } });
-        const hit = garlandGauntlet.tick!(round, 21_500)!;
+        const hit = garlandGauntlet.tick!(round, 30_000)!;
         expect(state(hit.round).alive).toEqual([]);
         expect(state(hit.round).winners.sort()).toEqual(['one', 'two']);
         expect(hit.awards).toEqual({ one: 2, two: 2 });

@@ -62,8 +62,9 @@ describe('sled steering', () => {
         expect(controls.sample()).toEqual({ x: 0, z: 0 });
     });
 
-    it.each(['keyboard', 'joystick'])('%s drives forward, steers, then brakes to a stop', (source) => {
+    it.each(['keyboard', 'joystick'])('%s speeds up, steers, then slows to the baseline', (source) => {
         const data = sledState(createSledRound(['a', 'b']));
+        data.time = data.startsAt;
         const racer = data.racers['a']!, input = data.inputs['a']!;
         const start = { ...racer };
         const apply = (key: string, stick: { x: number; z: number }): void => {
@@ -78,9 +79,9 @@ describe('sled steering', () => {
         expect(racer.x).toBeCloseTo(start.x);
         apply('s', sledJoystick(0, 1));
         for (let i = 0; i < 10; i++) stepSled(data);
-        expect(racer.speed).toBe(0);
+        expect(racer.speed).toBe(2);
         const z = racer.z;
         for (let i = 0; i < 4; i++) stepSled(data);
-        expect(racer.z).toBe(z);
+        expect(racer.z).toBeGreaterThan(z);
     });
 });

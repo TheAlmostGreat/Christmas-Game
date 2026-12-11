@@ -20,7 +20,7 @@ interface GauntletState {
 }
 
 const READY_MS = 10_000, JUMP_MS = 900, COOLDOWN_MS = 1_100;
-const TAU = Math.PI * 2, INITIAL_SPEED = TAU / 4, ACCELERATION = .08, PLATFORM_RADIUS = 3.2;
+const TAU = Math.PI * 2, INITIAL_SPEED = TAU / 12, ACCELERATION = .08, PLATFORM_RADIUS = 3.2;
 export const gauntletArena = {
     playerRadius: .55, garlandLength: 10, garlandWidth: .8,
     platforms: Array.from({ length: 4 }, (_, i) => ({
@@ -213,7 +213,7 @@ export const garlandGauntlet: GamePlugin = {
     previewBotAction: (round, id) => {
         const data = state(round), now = Date.now();
         if (data.finished || !data.alive.includes(id) || !canJump(data, id, now)) return null;
-        const contact = nextContact({ ...data, jumps: {} }, id, now, now + 450);
+        const contact = nextContact({ ...data, jumps: {} }, id, now, now + 250);
         return contact !== null && contact - now >= 150 ? { jump: true } : null;
     },
     PlayerView: GauntletView

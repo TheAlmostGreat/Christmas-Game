@@ -70,16 +70,20 @@ function SledView({ round, playerId, players, send, hostClockOffset = 0 }: Playe
     }, [round.id, playerId, Boolean(me)]);
     const name = (id: string): string => players?.find((player) => player.id === id)?.name ?? `Sled ${data.order.indexOf(id) + 1}`;
     const standings = [...data.order].sort((a, b) => data.racers[b]!.score - data.racers[a]!.score);
+    const countdown = Math.max(0, Math.ceil((data.startsAt - (now - hostClockOffset)) / 1000));
     return <section className="solstice-sled">
         <h3>Solstice Sled</h3>
-        <p>Push the joystick forward (or hold ↑ / W) to sled downhill. Pull back (↓ / S) to brake, never reverse. Steer left/right with the stick, arrows or A/D. Release to coast to a stop. Ride over gold ramps for floating presents; avoid trees and blue ice. Collect the most presents!</p>
-        <p><strong>{data.finished ? 'Round complete' : `${Math.max(0, Math.ceil((data.endsAt - (now - hostClockOffset)) / 1000))} seconds left`}</strong>
+        <p>Slide downhill automatically. Push the joystick forward (or hold ↑ / W) to speed up; pull back (↓ / S) to slow down. Steer left/right with the stick, arrows or A/D. Ride over gold ramps for floating presents; avoid trees and blue ice. Collect the most presents before anyone reaches the finish!</p>
+        <p><strong>{data.finished ? 'Round complete' : countdown ? 'Get ready!' : `${Math.max(0, Math.ceil((data.endsAt - (now - hostClockOffset)) / 1000))} seconds left`}</strong>
             {me && <> · Your presents: {me.score}{me.spin > 0 ? ' · Spinning out!' : ''}</>}</p>
-        <div ref={mount} className="sled-scene" role="img" aria-label="3D snowy sledding slope with ramps, trees, ice and presents" />
+        <div className="sled-course">
+            <div ref={mount} className="sled-scene" role="img" aria-label="3D snowy sledding slope with ramps, trees, ice, presents and a finish line" />
+            {!data.finished && countdown > 0 && <div className="sled-countdown" aria-label={`Starting in ${countdown} seconds`}>{countdown}</div>}
+        </div>
         {error && <p role="alert">{error}</p>}
         {!me && <p>This round is underway. Join the next game to play.</p>}
         <div className="sled-controls" aria-label="Sled steering controls">
-            <VirtualJoystick label="Sled joystick: forward to accelerate, back to brake" disabled={!me || data.finished}
+            <VirtualJoystick label="Sled joystick: forward to accelerate, back to slow down" disabled={!me || data.finished}
                 onChange={({ x, y }) => {
                     controls.current.set('joystick', sledJoystick(x, y));
                     transmit.current?.(x === 0 && y === 0);
@@ -91,7 +95,7 @@ function SledView({ round, playerId, players, send, hostClockOffset = 0 }: Playe
 }
 
 export const solsticeSled: GamePlugin = {
-    instructions: 'Push forward or hold Up/W to accelerate downhill. Pull back or hold Down/S to brake without reversing. Steer left and right, collect presents, and avoid trees and ice.',
+    instructions: 'Slide downhill automatically after the countdown. Push forward or hold Up/W to speed up; pull back or hold Down/S to slow down. Steer, collect presents, and reach the finish.',
     id: 'solstice-sled', name: 'Solstice Sled', previewPlayerCount: 6,
     createRound: createSledRound, createPreviewRound: createSledRound, addPlayer: (round) => round,
     play: (round, id, action) => {

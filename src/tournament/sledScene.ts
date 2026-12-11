@@ -25,6 +25,15 @@ export function createSledScene(THREE: typeof Three, mount: HTMLElement, playerI
     };
     const floor = mesh(new THREE.PlaneGeometry(SLED_WIDTH * 2 + 5, SLED_LENGTH + 10), snow, 0, ground(SLED_LENGTH / 2), SLED_LENGTH / 2);
     floor.rotation.x = -Math.PI / 2 + Math.atan(.12);
+    const finishDark = material(0x173851), finishLight = material(0xffffff);
+    const finishTile = new THREE.PlaneGeometry(2, 1);
+    for (let x = -SLED_WIDTH; x < SLED_WIDTH; x += 2) {
+        for (let row = 0; row < 2; row++) {
+            const z = SLED_LENGTH - 1.5 + row;
+            const tile = mesh(finishTile, ((x + SLED_WIDTH) / 2 + row) % 2 ? finishDark : finishLight, x + 1, ground(z) + .05, z);
+            tile.rotation.x = -Math.PI / 2 + Math.atan(.12);
+        }
+    }
     const trunkGeometry = new THREE.CylinderGeometry(.3, .4, 2, 8), pineGeometry = new THREE.ConeGeometry(1.25, 3.6, 8);
     for (const tree of SLED_TREES) {
         mesh(trunkGeometry, trunk, tree.x, ground(tree.z) + 1, tree.z);
