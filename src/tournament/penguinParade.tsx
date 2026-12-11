@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react';
+import { ArcadeJoystick } from './ArcadeJoystick';
+import { useJoystickMotion } from './useJoystickMotion';
 import { PartyArena, type ArenaPoint } from './PartyArena';
 import { shufflePlayers } from './partyArt';
 import {
@@ -17,6 +19,13 @@ function ParadeView({ round, playerId, players, send, hostClockOffset = 0 }: Pla
         const timer = window.setInterval(() => { setNow(Date.now()); }, 250);
         return () => { clearInterval(timer); };
     }, []);
+    const joystick = useJoystickMotion(({ x, y }) => {
+        if (me?.eliminatedAt !== null || data.finished || Date.now() - hostClockOffset >= data.deadline) return;
+        const hostTime = Math.min(Date.now() - hostClockOffset, data.deadline);
+        const distance = Math.min(1.1, Math.max(0, hostTime - me.movedAt - 25) * RUSH_SPEED);
+        const target = { x: Math.max(-RUSH_EDGE, Math.min(RUSH_EDGE, me.x + x * distance)), z: Math.max(-RUSH_EDGE, Math.min(RUSH_EDGE, me.z + y * distance)) };
+        if (Math.hypot(target.x - me.x, target.z - me.z) >= .01) send({ move: target });
+    }, !!me && me.eliminatedAt === null && !data.finished && now - hostClockOffset < data.deadline);
     if (!me) return <p>This contest is underway. You can play in the next game.</p>;
     const hostNow = Math.min(now - hostClockOffset, data.deadline);
     const active = !data.finished && hostNow < data.deadline && me.eliminatedAt === null;
@@ -44,8 +53,7 @@ function ParadeView({ round, playerId, players, send, hostClockOffset = 0 }: Pla
             penguinWave={{ penguins: rushPenguins(data), hostClockOffset, stopAt: data.finished ? data.simulatedAt : data.deadline }} />
         {data.finished ? <p role="status">{data.winners.includes(playerId) ? data.winners.length === 1 ? 'You win!' : 'You tie for first!' : `${data.winners.map(name).join(', ')} wins.`}</p>
             : me.eliminatedAt !== null ? <p role="status">You were pushed into the water. Watch the remaining players!</p>
-                : <div className="parade-controls" aria-label="Movement controls">{([['Up', 0, -.7], ['Left', -.7, 0], ['Right', .7, 0], ['Down', 0, .7]] as const).map(([label, x, z]) =>
-                    <button key={label} type="button" disabled={!active} onClick={() => { move({ x: me.x + x, z: me.z + z }); }}>{label}</button>)}</div>}
+                : <div className="parade-controls" aria-label="Movement controls"><ArcadeJoystick onChange={joystick} label="Crossing joystick" /></div>}
         <h4>Standings</h4>
         <ol>{standings.map((id) => {
             const eliminatedAt = data.racers[id]!.eliminatedAt;
@@ -57,6 +65,7 @@ function ParadeView({ round, playerId, players, send, hostClockOffset = 0 }: Pla
 }
 
 export const penguinParade: GamePlugin = {
+    instructions: 'Use the joystick or arena arrow keys to dodge the penguins and survive on the ice for 60 seconds.',
     id: 'penguin-parade', name: 'Penguin Parade', previewPlayerCount: 6,
     createRound: (ids) => {
         if (ids.length < 2 || ids.length > 12 || new Set(ids).size !== ids.length) throw new Error('Penguin Parade needs 2 to 12 different players.');

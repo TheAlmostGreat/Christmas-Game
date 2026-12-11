@@ -22,6 +22,15 @@ describe('arena pointer gestures', () => {
         expect(controls.move).not.toHaveBeenCalled();
     });
 
+    it('fires opt-in taps on pointer down without firing them again on release', () => {
+        const controls = { canTap: () => true, tap: vi.fn(), move: vi.fn(), stop: vi.fn(), tapOnPointerDown: true };
+        const gesture = createArenaGestures(controls);
+        expect(gesture.down(point(100, 100))).toBe(true);
+        expect(controls.tap).toHaveBeenCalledOnce();
+        gesture.up(point(100, 100));
+        expect(controls.tap).toHaveBeenCalledOnce();
+    });
+
     it('moves during a drag, stops on release and never turns a drag back into a tap', () => {
         const { controls, gesture } = setup();
         gesture.down(point(100, 100));

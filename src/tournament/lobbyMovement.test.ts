@@ -119,8 +119,8 @@ describe('lobby snapshot interpolation', () => {
         const interpolation = new LobbyInterpolation();
         const samples: number[] = [];
         for (let now = 0; now <= 1200; now += 10) {
-            if (now % 200 === 0) {
-                const sequence = Math.floor(now / 250) * 15;
+            if (now % 50 === 0) {
+                const sequence = Math.floor(now / 50) * 3;
                 interpolation.push({ a: { x: 100 + sequence * LOBBY_STEP * 220, y: 0,
                     sequence, moving: true, facing: 1, grounded: true } }, now, now);
             }
@@ -131,8 +131,7 @@ describe('lobby snapshot interpolation', () => {
 
     it('renders continuous motion across irregular packet arrivals using host timestamps', () => {
         const interpolation = new LobbyInterpolation();
-        const arrivals = [{ time: 0, received: 0 }, { time: 200, received: 280 }, { time: 400, received: 410 },
-            { time: 600, received: 770 }, { time: 800, received: 840 }, { time: 1000, received: 1080 }];
+        const arrivals = Array.from({ length: 25 }, (_, index) => ({ time: index * 50, received: index * 50 + (index % 3) * 10 }));
         const samples: number[] = [];
         for (let now = 0; now <= 1200; now += 10) {
             for (const arrival of arrivals.filter((item) => item.received === now)) {
@@ -148,7 +147,7 @@ describe('lobby snapshot interpolation', () => {
         interpolation.push({ a: { x: 100, y: 0, moving: true, facing: 1, grounded: true } }, 0, 0);
         interpolation.push({ a: { x: 144, y: 0, moving: true, facing: 1, grounded: true } }, 200, 200);
         interpolation.push({ a: { x: 0, y: 0 } }, 100, 300);
-        expect(interpolation.sample(550)['a']!.x).toBeCloseTo(155);
+        expect(interpolation.sample(250)['a']!.x).toBeCloseTo(133);
         expect(interpolation.sample(10000)['a']!.x).toBeCloseTo(166);
     });
 
@@ -156,9 +155,9 @@ describe('lobby snapshot interpolation', () => {
         const interpolation = new LobbyInterpolation();
         interpolation.push({ a: { x: 100, y: 0, moving: true, grounded: true } }, 0, 100);
         interpolation.push({ a: { x: 144, y: 0, moving: true, grounded: true } }, 200, 300);
-        const before = interpolation.sample(590)['a']!.x;
+        const before = interpolation.sample(390)['a']!.x;
         interpolation.push({ a: { x: 188, y: 0, moving: true, grounded: true } }, 400, 420);
-        const after = interpolation.sample(600)['a']!.x;
+        const after = interpolation.sample(400)['a']!.x;
         expect(after - before).toBeGreaterThan(0);
         expect(after - before).toBeLessThan(3);
     });

@@ -118,11 +118,21 @@ describe('Penguin Parade survival rush', () => {
         const View = penguinParade.PlayerView;
         const html = renderToStaticMarkup(createElement(View, { round: preview.round!, playerId: 'local-preview-player', send: vi.fn() }));
         expect(html).toContain('Survive the penguin rush for 60 seconds');
+        expect(html).toContain('Crossing joystick');
         expect(html).not.toContain('finish line');
         for (let i = 0; i < 605 && !state(preview.round!).finished; i++) {
             vi.advanceTimersByTime(100);
             preview = tickPreview(preview, Date.now());
         }
         expect(state(preview.round!).finished).toBe(true);
+    });
+
+    it('replaces the joystick with a spectator message after elimination', () => {
+        const round = setup(penguinParade.createRound(['one', 'two']), {
+            one: { ...racer(8, 0), eliminatedAt: 10_000 }, two: racer(0, 0)
+        }, []);
+        const html = renderToStaticMarkup(createElement(penguinParade.PlayerView, { round, playerId: 'one', send: vi.fn() }));
+        expect(html).toContain('Watch the remaining players');
+        expect(html).not.toContain('Crossing joystick');
     });
 });

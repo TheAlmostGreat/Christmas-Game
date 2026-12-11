@@ -1,7 +1,6 @@
 export type MazeDirection = 'up' | 'right' | 'down' | 'left';
 export interface ElfMaze { size: number; walls: number[]; start: number; exit: number; patrols: number[][] }
 export interface MazePoint { x: number; z: number }
-export const MAZE_STEP_MS = 180;
 export const ELF_STEP_MS = 1_100;
 export const MAZE_COUNTDOWN_MS = 3_000;
 export const MAZE_SAFE_MS = 1_800;
@@ -104,15 +103,59 @@ function distanceToSegment(point: MazePoint, from: MazePoint, to: MazePoint): nu
     return Math.hypot(point.x - from.x - dx * t, point.z - from.z - dz * t);
 }
 
-export function caughtByElf(maze: ElfMaze, cell: number, fromElapsed: number, toElapsed: number, nextCell = cell): boolean {
-    const point = mazePoint(maze, cell), next = mazePoint(maze, nextCell);
+export const MAZE_SPEED = 3.5;
+export const MAZE_RADIUS = .22;
+
+export function normalizeMazeInput(input: MazePoint): MazePoint {
+    const length = Math.hypot(input.x, input.z);
+    if (!Number.isFinite(length) || !length) return { x: 0, z: 0 };
+    const scale = 1 / Math.max(1, length);
+    return { x: input.x * scale, z: input.z * scale };
+}
+
+export function mazeCell(maze: ElfMaze, point: MazePoint): number {
+    const x = Math.max(0, Math.min(maze.size - 1, Math.floor(point.x + .5)));
+    const z = Math.max(0, Math.min(maze.size - 1, Math.floor(point.z + .5)));
+    return z * maze.size + x;
+}
+
+export function moveMazePlayer(maze: ElfMaze, position: MazePoint, input: MazePoint, seconds: number): MazePoint {
+    const direction = normalizeMazeInput(input);
+    const distance = Math.max(0, Number.isFinite(seconds) ? seconds : 0) * MAZE_SPEED;
+    const steps = Math.max(1, Math.ceil(distance / .08));
+    const walls = new Set(maze.walls);
+    const blocked = (point: MazePoint): boolean => {
+        if (point.x - MAZE_RADIUS < -.5 || point.z - MAZE_RADIUS < -.5 ||
+            point.x + MAZE_RADIUS > maze.size - .5 || point.z + MAZE_RADIUS > maze.size - .5) return true;
+        for (let z = Math.floor(point.z - MAZE_RADIUS + .5); z <= Math.floor(point.z + MAZE_RADIUS + .5); z++) {
+            for (let x = Math.floor(point.x - MAZE_RADIUS + .5); x <= Math.floor(point.x + MAZE_RADIUS + .5); x++) {
+                if (!walls.has(z * maze.size + x)) continue;
+                const dx = Math.max(Math.abs(point.x - x) - .5, 0), dz = Math.max(Math.abs(point.z - z) - .5, 0);
+                if (dx * dx + dz * dz < MAZE_RADIUS * MAZE_RADIUS) return true;
+            }
+        }
+        return false;
+    };
+    let next = { ...position };
+    for (let i = 0; i < steps; i++) {
+        const x = { x: next.x + direction.x * distance / steps, z: next.z };
+        if (!blocked(x)) next = x;
+        const z = { x: next.x, z: next.z + direction.z * distance / steps };
+        if (!blocked(z)) next = z;
+    }
+    return next;
+}
+
+export function caughtByElfAt(maze: ElfMaze, from: MazePoint, to: MazePoint, fromElapsed: number, toElapsed: number): boolean {
     return maze.patrols.some((patrol) => {
         const end = Math.max(0, toElapsed), start = Math.max(0, fromElapsed, end - patrol.length * ELF_STEP_MS);
         let time = start;
         do {
             const until = Math.min(end, (Math.floor(time / ELF_STEP_MS) + 1) * ELF_STEP_MS);
-            const a = elfPosition(maze, patrol, time), b = elfPosition(maze, patrol, until);
-            if (distanceToSegment(point, a, b) < .55 || distanceToSegment(b, point, next) < .55) return true;
+            const duration = Math.max(1, end - start);
+            const playerAt = (t: number): MazePoint => ({ x: from.x + (to.x - from.x) * (t - start) / duration, z: from.z + (to.z - from.z) * (t - start) / duration });
+            const a = elfPosition(maze, patrol, time), b = elfPosition(maze, patrol, until), p = playerAt(time), q = playerAt(until);
+            if (distanceToSegment({ x: 0, z: 0 }, { x: a.x - p.x, z: a.z - p.z }, { x: b.x - q.x, z: b.z - q.z }) < .55) return true;
             time = until;
         } while (time < end);
         return false;

@@ -1,11 +1,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { aimToWorld, limitAim, pullToAim, skyAt, wingFlapsPerSecond } from './iceMath';
+import { aimToWorld, joystickAim, limitAim, pullToAim, skyAt, wingFlapsPerSecond } from './iceMath';
 import { AIM_MS, ARROW_MS, iceBump, iceState, MAX_PLAYERS, SLIDE_MS } from './iceBump';
 import { PREVIEW_PLAYER_ID, playPreview, startPreview, tickPreview } from './preview';
 
 afterEach(() => { vi.useRealTimers(); });
 
 describe('simultaneous penguin slides', () => {
+    it('maps joystick up to a forward camera-relative launch', () => {
+        expect(aimToWorld({ x: 0, z: -1 }, joystickAim(.5, -.8))).toEqual({ x: .5, z: -.8 });
+    });
     it('flaps faster near the current rink edge and caps the speed outside it', () => {
         const center = wingFlapsPerSecond(0, 0, 5);
         const halfway = wingFlapsPerSecond(3, 4, 10);

@@ -28,5 +28,5 @@ export class FighterControls {
 }
 
 export function joystickInput(x: number, y: number): Partial<FighterInput> {
-    return { left: x < -.25, right: x > .25, jump: y < -.35, block: y > .35 };
+    return { left: x < -.4, right: x > .4, jump: y < -.4, block: y > .4 };
 }

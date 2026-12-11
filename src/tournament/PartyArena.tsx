@@ -23,9 +23,9 @@ export interface ArenaPlatform extends ArenaPoint { id: string; radius: number; 
 interface ArenaBurst extends ArenaPoint { id: string; age: number; phrase: string }
 interface ArenaProps {
     actors: ArenaActor[]; props?: ArenaProp[]; polygons?: ArenaPolygon[]; lines?: ArenaLine[];
-    playerId: string; onMove?: ((point: ArenaPoint) => void) | undefined; onSelect?: ((id: string) => void) | undefined; onTap?: (() => void) | undefined;
+    playerId: string; onMove?: ((point: ArenaPoint) => void) | undefined; onSelect?: ((id: string) => void) | undefined; onTap?: (() => void) | undefined; tapOnPointerDown?: boolean;
     label: string; size?: number; floorRadius?: number; platforms?: ArenaPlatform[]; walking?: boolean; players?: readonly Player[] | undefined; followCamera?: boolean;
-    firstPerson?: boolean; cameraResetKey?: number; bursts?: ArenaBurst[]; openIce?: boolean; penguinWave?: PenguinWave;
+    firstPerson?: boolean; cameraResetKey?: number; bursts?: ArenaBurst[]; followCameraZoom?: number; openIce?: boolean; penguinWave?: PenguinWave;
 }
 
 const colors = ['#D7263D', '#1F7A4D', '#F2B134', '#8FD3E8'];
@@ -49,6 +49,7 @@ export function PartyArena(input: ArenaProps): React.ReactNode {
                 event.preventDefault(); setError('The graphics context was lost. Reload this game to restore it.');
             });
             renderer.setPixelRatio(Math.min(window.devicePixelRatio, latest.current.penguinWave ? 1 : 2));
+            if (latest.current.tapOnPointerDown) renderer.domElement.style.touchAction = 'none';
             const palette = environmentPalette[environment.theme];
             renderer.setClearColor(palette.sky);
             container.appendChild(renderer.domElement);
@@ -197,6 +198,7 @@ export function PartyArena(input: ArenaProps): React.ReactNode {
             const gesture = createArenaGestures({
                 canTap: () => !!latest.current.onTap,
                 tap: () => { latest.current.onTap?.(); },
+                tapOnPointerDown: !!latest.current.tapOnPointerDown,
                 move,
                 stop: () => { movementTarget = undefined; }
             });
@@ -212,6 +214,7 @@ export function PartyArena(input: ArenaProps): React.ReactNode {
                     const selected = raycaster.intersectObjects(props.children, true).find((item) => typeof item.object.userData['id'] === 'string');
                     if (selected) { movementTarget = undefined; latest.current.onSelect(String(selected.object.userData['id'])); return; }
                 }
+                if (latest.current.tapOnPointerDown && latest.current.onTap) event.preventDefault();
                 if (gesture.down(event)) renderer.domElement.setPointerCapture(event.pointerId);
             };
             const drag = (event: PointerEvent): void => {
@@ -259,7 +262,10 @@ export function PartyArena(input: ArenaProps): React.ReactNode {
             container.addEventListener('keyup', keyup);
             container.addEventListener('blur', clearKeys);
             window.addEventListener('blur', clearKeys);
+            let lastFrame = performance.now();
             const render = (frameTime: number): void => {
+                const dt = Math.min(.1, Math.max(0, (frameTime - lastFrame) / 1000));
+                lastFrame = frameTime;
                 const current = latest.current, size = current.size ?? 8, reducedMotion = motionPreference.matches;
                 const resolution = rushResolution?.sample(frameTime, !document.hidden);
                 if (resolution !== undefined) { renderer.setPixelRatio(rushBaseRatio * resolution); resize(); }
@@ -471,7 +477,7 @@ export function PartyArena(input: ArenaProps): React.ReactNode {
                             }
                         });
                     } else {
-                        group.position.lerp(target, .3);
+                        group.position.lerp(target, 1 - Math.exp(-18 * dt));
                         if (current.firstPerson) group.rotation.y = Math.atan2(-actor.x, -actor.z);
                         else if (actor.facing !== undefined) group.rotation.y = actor.facing;
                         group.children.forEach((child) => { if (child.userData['limb']) child.rotation.set(0, 0, 0); });
@@ -519,7 +525,7 @@ export function PartyArena(input: ArenaProps): React.ReactNode {
                     if (self.ragdoll !== undefined && !reducedMotion) camera.rotateZ(Math.sin(Math.min(self.ragdoll, 2) * 12) * Math.max(0, 1 - self.ragdoll / 2) * .6);
                 } else if (current.followCamera && actors.has(current.playerId)) {
                     const followed = actors.get(current.playerId)!;
-                    const zoom = Math.max(1, .75 / camera.aspect);
+                    const zoom = Math.max(1, .75 / camera.aspect) * (current.followCameraZoom ?? 1);
                     camera.position.set(followed.position.x, 13 * zoom, followed.position.z + 10 * zoom);
                     camera.lookAt(followed.position.x, 0, followed.position.z);
                 } else {
