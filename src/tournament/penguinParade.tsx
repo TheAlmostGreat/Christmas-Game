@@ -20,7 +20,7 @@ function ParadeView({ round, playerId, players, send, hostClockOffset = 0 }: Pla
         return () => { clearInterval(timer); };
     }, []);
     const joystick = useJoystickMotion(({ x, y }) => {
-        if (!me || me.eliminatedAt !== null || data.finished || Date.now() - hostClockOffset >= data.deadline) return;
+        if (me?.eliminatedAt !== null || data.finished || Date.now() - hostClockOffset >= data.deadline) return;
         const hostTime = Math.min(Date.now() - hostClockOffset, data.deadline);
         const distance = Math.min(1.1, Math.max(0, hostTime - me.movedAt - 25) * RUSH_SPEED);
         const target = { x: Math.max(-RUSH_EDGE, Math.min(RUSH_EDGE, me.x + x * distance)), z: Math.max(-RUSH_EDGE, Math.min(RUSH_EDGE, me.z + y * distance)) };
