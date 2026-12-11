@@ -1,0 +1,4 @@
+.present-pop-controls { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 1rem; margin-block: .75rem; }
+.present-pop-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: .5rem; }
+.present-pop-actions button { min-height: 48px; }
+.present-pop .party-arena { height: clamp(320px, 55vh, 540px); }

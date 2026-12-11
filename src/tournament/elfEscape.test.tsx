@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { elfEscape, formatMazeTime, type ElfEscapeState } from './elfEscape';
-import { caughtByElf, createElfMazes, elfPosition, ELF_STEP_MS, MAZE_STEP_MS, mazeDirections, mazeNeighbour, mazeRoute, type ElfMaze } from './elfMaze';
+import { caughtByElf, createElfMazes, elfPosition, ELF_STEP_MS, MAZE_INPUT_LEASE_MS, MAZE_STEP_MS, mazeDirections, mazeNeighbour, mazePoint, mazeRoute, moveMazePoint, type ElfMaze } from './elfMaze';
 import { startPreview, tickPreview } from './preview';
 import type { Round } from './types';
 
@@ -10,7 +10,7 @@ const tinyMaze = (): ElfMaze => ({ size: 5, walls: [0, 1, 2, 3, 4, 5, 9, 10, 14,
 function useTinyMazes(round: Round): void {
     const data = state(round);
     data.mazes = [tinyMaze(), tinyMaze(), tinyMaze()];
-    for (const runner of Object.values(data.runners)) runner.cell = 6;
+    for (const runner of Object.values(data.runners)) { runner.cell = 6; runner.position = mazePoint(data.mazes[0]!, 6); }
 }
 
 afterEach(() => { vi.useRealTimers(); });
@@ -22,6 +22,8 @@ describe('Elf Escape', () => {
             expect(mazes.map((maze) => maze.size)).toEqual([11, 17, 23]);
             expect(mazes.map((maze) => maze.patrols.length)).toEqual([0, 3, 7]);
             for (const maze of mazes) {
+                expect(maze.walls).not.toContain(maze.start);
+                expect(maze.walls).not.toContain(maze.exit);
                 const route = mazeRoute(maze, maze.start, maze.exit);
                 expect(route.length).toBeGreaterThan(10);
                 const open = Array.from({ length: maze.size ** 2 }, (_, cell) => cell).filter((cell) => !maze.walls.includes(cell));
@@ -80,7 +82,7 @@ describe('Elf Escape', () => {
         useTinyMazes(round);
         state(round).mazes[1]!.patrols = [[11, 12, 13, 18, 17, 16]];
         const runner = state(round).runners['one']!;
-        Object.assign(runner, { stage: 1, cell: 12, splits: [700], safeUntil: 3_000, checkedAt: 3_000 });
+        Object.assign(runner, { stage: 1, cell: 12, position: mazePoint(state(round).mazes[1]!, 12), splits: [700], safeUntil: 3_000, checkedAt: 3_000 });
         const other = structuredClone(state(round).runners['two']);
         vi.setSystemTime(5_200);
         round = elfEscape.tick!(round, Date.now())!.round;
@@ -124,10 +126,92 @@ describe('Elf Escape', () => {
         expect(html).toContain('Your private 3D maze');
         expect(html).toContain('0.00s');
         expect(html).toContain('WASD');
-        expect(html).toContain('aria-label="Move up"');
+        expect(html).toContain('aria-label="Maze joystick"');
         expect(html).toContain('View full maze');
         expect(html).not.toContain('2: two');
         expect(renderToStaticMarkup(<elfEscape.PlayerView round={round} playerId="spectator" send={vi.fn()} />)).toContain('join the next game');
+    });
+
+    it('sustains continuous movement, stops on release or lost input, and rejects invalid vectors', () => {
+        vi.useFakeTimers(); vi.setSystemTime(0);
+        let round = elfEscape.createRound(['one', 'two']);
+        useTinyMazes(round);
+        vi.setSystemTime(state(round).startsAt);
+        for (const input of [{ x: NaN, z: 0 }, { x: 2, z: 0 }, { x: 0, z: Infinity }]) {
+            expect(elfEscape.play(round, 'one', { input })).toBeNull();
+        }
+        round = elfEscape.play(round, 'one', { input: { x: 1, z: 0 } })!.round;
+        vi.advanceTimersByTime(100);
+        round = elfEscape.tick!(round, Date.now())!.round;
+        expect(state(round).runners['one']!.position.x).toBeCloseTo(1.4);
+        round = elfEscape.play(round, 'one', { input: { x: 1, z: 0 } })!.round;
+        vi.advanceTimersByTime(100);
+        round = elfEscape.play(round, 'one', { input: { x: 0, z: 0 } })!.round;
+        expect(state(round).runners['one']!.position.x).toBeCloseTo(1.8);
+        vi.advanceTimersByTime(500);
+        round = elfEscape.tick!(round, Date.now())!.round;
+        expect(state(round).runners['one']!.position.x).toBeCloseTo(1.8);
+        round = elfEscape.play(round, 'one', { input: { x: -1, z: 0 } })!.round;
+        vi.advanceTimersByTime(MAZE_INPUT_LEASE_MS + 1_000);
+        round = elfEscape.tick!(round, Date.now())!.round;
+        expect(state(round).runners['one']!.position.x).toBeGreaterThan(.9);
+        const stopped = state(round).runners['one']!.position.x;
+        vi.advanceTimersByTime(500);
+        round = elfEscape.tick!(round, Date.now())!.round;
+        expect(state(round).runners['one']!.position.x).toBe(stopped);
+    });
+
+    it('slides along walls without tunnelling, and spawns inside the next maze after an exit', () => {
+        const maze = tinyMaze();
+        const blocked = moveMazePoint(maze, { x: 1, z: 1 }, -10, 0);
+        expect(blocked.x).toBeGreaterThan(.9);
+        expect(moveMazePoint(maze, { x: 1, z: 1 }, -1, 1).z).toBeGreaterThan(1.5);
+        vi.useFakeTimers(); vi.setSystemTime(0);
+        let round = elfEscape.createRound(['one', 'two']);
+        useTinyMazes(round);
+        vi.setSystemTime(state(round).startsAt);
+        round = elfEscape.play(round, 'one', { input: { x: 1, z: 0 } })!.round;
+        for (let i = 0; i < 4 && state(round).runners['one']!.stage === 0; i++) {
+            vi.advanceTimersByTime(100);
+            round = elfEscape.play(round, 'one', { input: { x: 1, z: 0 } })!.round;
+        }
+        const runner = state(round).runners['one']!, nextMaze = state(round).mazes[1]!;
+        expect(runner.stage).toBe(1);
+        expect(runner.cell).toBe(nextMaze.start);
+        expect(runner.position).toEqual(mazePoint(nextMaze, nextMaze.start));
+        expect(nextMaze.walls).not.toContain(runner.cell);
+    });
+
+    it('catches a continuously moving runner and resets to the current open start', () => {
+        vi.useFakeTimers(); vi.setSystemTime(0);
+        let round = elfEscape.createRound(['one', 'two']);
+        useTinyMazes(round);
+        const data = state(round), maze = data.mazes[0]!;
+        maze.patrols = [[11, 12, 13, 18, 17, 16]];
+        const runner = data.runners['one']!;
+        Object.assign(runner, { position: { x: 1, z: 1 }, safeUntil: data.startsAt, checkedAt: data.startsAt });
+        vi.setSystemTime(data.startsAt);
+        round = elfEscape.play(round, 'one', { input: { x: 0, z: 1 } })!.round;
+        vi.advanceTimersByTime(200);
+        round = elfEscape.tick!(round, Date.now())!.round;
+        expect(state(round).runners['one']).toMatchObject({ catches: 1, cell: maze.start, position: mazePoint(maze, maze.start) });
+        expect(maze.walls).not.toContain(state(round).runners['one']!.cell);
+    });
+
+    it('can finish all three mazes using held movement alone', () => {
+        vi.useFakeTimers(); vi.setSystemTime(0);
+        let round = elfEscape.createRound(['one', 'two']);
+        useTinyMazes(round);
+        vi.setSystemTime(state(round).startsAt);
+        round = elfEscape.play(round, 'one', { input: { x: 1, z: 0 } })!.round;
+        for (let i = 0; i < 40 && state(round).runners['one']!.finishMs === null; i++) {
+            vi.advanceTimersByTime(100);
+            round = elfEscape.play(round, 'one', { input: { x: 1, z: 0 } })!.round;
+        }
+        const runner = state(round).runners['one']!;
+        expect(runner.stage).toBe(3);
+        expect(runner.finishMs).not.toBeNull();
+        expect(runner.splits).toHaveLength(3);
     });
 
     it('runs computer racers over time in the registered local preview', () => {

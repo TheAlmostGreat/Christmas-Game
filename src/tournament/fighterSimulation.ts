@@ -23,6 +23,8 @@ export interface Fighter extends LobbyBody {
 }
 export interface FighterState {
     order: string[];
+    /** Ordered rosters for a final-podium team tiebreak; order holds the active fighters. */
+    teams?: string[][];
     fighters: Record<string, Fighter>;
     queues: Record<string, FighterCommand[]>;
     startsAt: number;

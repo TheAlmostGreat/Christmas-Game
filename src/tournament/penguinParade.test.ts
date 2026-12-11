@@ -53,6 +53,48 @@ describe('Penguin Parade survival rush', () => {
         expect(state(result.round).racers['one']).toMatchObject({ x: -2, z: 1, hits: 0 });
     });
 
+    it('moves toward a pointer target using host time, even when the target comes from a stale client', () => {
+        let round = setup(penguinParade.createRound(['one', 'two']), { one: racer(0, 0), two: racer(2, 2) }, []);
+        const target = { target: { x: 6, z: 0 } };
+        expect(penguinParade.play(round, 'one', target)).toBeNull();
+        for (let i = 1; i <= 5; i++) {
+            vi.advanceTimersByTime(100);
+            round = penguinParade.play(round, 'one', target)!.round;
+            expect(state(round).racers['one']!.x).toBeCloseTo(i * .4);
+        }
+        vi.advanceTimersByTime(10_000);
+        round = penguinParade.play(round, 'one', target)!.round;
+        expect(state(round).racers['one']!.x).toBeCloseTo(3.2);
+    });
+
+    it('accepts held joystick directions with host speed and rejects invalid input', () => {
+        let round = setup(penguinParade.createRound(['one', 'two']), { one: racer(0, 0), two: racer(2, 2) }, []);
+        vi.advanceTimersByTime(100);
+        for (const action of [
+            { direction: { x: 1, z: 1 } }, { direction: { x: Infinity, z: 0 } },
+            { target: { x: 8, z: 0 } }
+        ]) expect(penguinParade.play(round, 'one', action)).toBeNull();
+        const direction = { direction: { x: 0, z: -1 } };
+        round = penguinParade.play(round, 'one', direction)!.round;
+        expect(state(round).racers['one']!.z).toBeCloseTo(-.4);
+        vi.advanceTimersByTime(100);
+        round = penguinParade.play(round, 'one', direction)!.round;
+        expect(state(round).racers['one']!.z).toBeCloseTo(-.8);
+        const stopped = penguinParade.play(round, 'one', { direction: { x: 0, z: 0 } })!.round;
+        expect(state(stopped).racers['one']).toEqual(state(round).racers['one']);
+        expect(penguinParade.play(round, 'outsider', direction)).toBeNull();
+    });
+
+    it('applies collisions before accepting a new movement intent', () => {
+        const round = setup(penguinParade.createRound(['one', 'two']), { one: racer(0, 0), two: racer(0, 5) }, [penguin()]);
+        vi.setSystemTime(12_800);
+        const hit = penguinParade.play(round, 'one', { target: { x: -6, z: 0 } })!.round;
+        expect(state(hit).racers['one']).toMatchObject({ x: 1.8, hits: 1 });
+        vi.advanceTimersByTime(100);
+        const moved = penguinParade.play(hit, 'one', { direction: { x: -1, z: 0 } })!.round;
+        expect(state(moved).racers['one']!.x).toBeCloseTo(1.8 - (12_900 - state(hit).racers['one']!.movedAt) * .004);
+    });
+
     it('synchronizes the wave from a compact seed rather than transmitting every penguin', () => {
         const round = penguinParade.createRound(Array.from({ length: 12 }, (_, i) => `player-${i}`));
         const copy = JSON.parse(JSON.stringify(round)) as Round;
@@ -118,6 +160,7 @@ describe('Penguin Parade survival rush', () => {
         const View = penguinParade.PlayerView;
         const html = renderToStaticMarkup(createElement(View, { round: preview.round!, playerId: 'local-preview-player', send: vi.fn() }));
         expect(html).toContain('Survive the penguin rush for 60 seconds');
+        expect(html).toContain('Penguin movement');
         expect(html).not.toContain('finish line');
         for (let i = 0; i < 605 && !state(preview.round!).finished; i++) {
             vi.advanceTimersByTime(100);

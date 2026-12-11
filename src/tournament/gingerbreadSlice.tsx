@@ -3,6 +3,7 @@ import { shufflePlayers } from './partyArt';
 import PartyArena, { type ArenaPoint } from './PartyArena';
 import { rankCompetitors } from './scoring';
 import type { GamePlugin, PlayerGameProps, Round } from './types';
+import VirtualJoystick from './VirtualJoystick';
 import '../styles/gingerbread-slice.css';
 
 interface Point { x: number; y: number }
@@ -17,6 +18,12 @@ export interface SliceState {
 
 export const CUT_MS = 15_000;
 export const CUT_RESULTS_MS = 4_000;
+export const ENDPOINT_LIMIT = 4.5;
+export const ENDPOINT_MIN_RADIUS = 3.8;
+export const ENDPOINT_MIN_GAP = 4;
+/** Arena units per second at full joystick deflection. */
+export const ENDPOINT_SPEED = 5;
+export const JOYSTICK_STEP_MS = 100;
 export const sliceShapes: ArenaPoint[][] = [
     [{ x: -1, z: -2.8 }, { x: 1, z: -2.8 }, { x: 1.5, z: -1.8 }, { x: 1, z: -1.3 },
         { x: 3.3, z: -1.8 }, { x: 3.5, z: -.7 }, { x: 1.7, z: .1 }, { x: 2.8, z: 3 },
@@ -47,6 +54,62 @@ const pairResults = (teams: SliceTeam[]): { players: string[]; error: number }[]
         const errors = team.errors.filter((_, stage) => stage % pairCount(team) === index);
         return { players: pair(team, index), error: errors.reduce((sum, error) => sum + error, 0) / errors.length };
     }));
+
+/** Projects any requested point onto the band where endpoints may sit, around the outside of the shape. */
+export function clampEndpoint(point: ArenaPoint, fallback: ArenaPoint = { x: -1, z: 0 }): ArenaPoint {
+    let x = Math.max(-ENDPOINT_LIMIT, Math.min(ENDPOINT_LIMIT, point.x));
+    let z = Math.max(-ENDPOINT_LIMIT, Math.min(ENDPOINT_LIMIT, point.z));
+    let radius = Math.hypot(x, z);
+    if (radius < 1e-6) { x = fallback.x; z = fallback.z; radius = Math.hypot(x, z) || 1; }
+    if (radius < ENDPOINT_MIN_RADIUS) { x *= ENDPOINT_MIN_RADIUS / radius; z *= ENDPOINT_MIN_RADIUS / radius; }
+    return { x, z };
+}
+
+const tooClose = (a: ArenaPoint, b: ArenaPoint): boolean => Math.hypot(a.x - b.x, a.z - b.z) < ENDPOINT_MIN_GAP;
+
+/** Moves an endpoint by a joystick vector (screen y negative is away from the viewer) for elapsed milliseconds. */
+export function stepEndpoint(from: ArenaPoint, input: { x: number; y: number }, elapsedMs: number, other: ArenaPoint): ArenaPoint {
+    const magnitude = Math.hypot(input.x, input.y);
+    if (!Number.isFinite(magnitude) || magnitude < .05 || elapsedMs <= 0) return from;
+    const scale = Math.min(1, magnitude) / magnitude * ENDPOINT_SPEED * Math.min(elapsedMs, 250) / 1000;
+    const next = clampEndpoint({ x: from.x + input.x * scale, z: from.z + input.y * scale }, from);
+    return tooClose(next, other) ? from : next;
+}
+
+export interface JoystickControl { active: boolean; stage: number; slot: number; ends?: [ArenaPoint, ArenaPoint]; send: (action: unknown) => void }
+
+/**
+ * Turns held joystick input into absolute `move` actions. Each action carries the full endpoint position, so a newer
+ * move can replace any pending one; releasing the stick sends one final move at the last requested position.
+ */
+export function createJoystickDriver(): {
+    setControl: (control: JoystickControl) => void; setStick: (value: { x: number; y: number }) => void; step: (elapsedMs: number) => void;
+} {
+    let control: JoystickControl = { active: false, stage: -1, slot: -1, send: () => undefined };
+    let stick = { x: 0, y: 0 };
+    let local: ArenaPoint | undefined;
+    return {
+        setControl: (next) => {
+            if (next.stage !== control.stage || next.slot !== control.slot || !next.active) local = undefined;
+            control = next;
+        },
+        setStick: (value) => {
+            stick = value;
+            if (value.x !== 0 || value.y !== 0) return;
+            if (local && control.active) control.send({ stage: control.stage, type: 'move', slot: control.slot, x: local.x, z: local.z });
+            local = undefined;
+        },
+        step: (elapsedMs) => {
+            const { active, stage, slot, ends, send } = control;
+            if (!active || !ends || (slot !== 0 && slot !== 1) || (stick.x === 0 && stick.y === 0)) return;
+            const from = local ?? ends[slot];
+            const next = stepEndpoint(from, stick, elapsedMs, ends[1 - slot]!);
+            if (next === from) return;
+            local = next;
+            send({ stage, type: 'move', slot, x: next.x, z: next.z });
+        }
+    };
+}
 
 function signedArea(points: ArenaPoint[]): number {
     return points.reduce((sum, p, i) => {
@@ -92,14 +155,32 @@ function SliceView({ round, playerId, players, send, hostClockOffset = 0 }: Play
     const data = state(round), index = data.teams.findIndex((team) => team.players.includes(playerId));
     const [soloSlot, setSoloSlot] = useState<0 | 1>(0);
     const [now, setNow] = useState(Date.now);
+    const [driver] = useState(createJoystickDriver);
     useEffect(() => {
         const timer = window.setInterval(() => { setNow(Date.now()); }, 100);
         return () => { clearInterval(timer); };
     }, []);
-    if (index < 0 && !data.finished) return <p>This contest is underway. You can play in the next game.</p>;
+    useEffect(() => {
+        let last = performance.now();
+        const timer = window.setInterval(() => {
+            const time = performance.now();
+            driver.step(time - last); last = time;
+        }, JOYSTICK_STEP_MS);
+        return () => { clearInterval(timer); };
+    }, [driver]);
     const team = data.teams[index] ?? data.teams[0]!;
     const slot = index < 0 ? -1 : team.players.length === 1 ? soloSlot : owner(team, data.stage, 0) === playerId ? 0 : owner(team, data.stage, 1) === playerId ? 1 : -1;
     const active = data.phase === 'cut' && now - hostClockOffset < data.deadline && slot >= 0 && !team.locked.includes(playerId);
+    useEffect(() => {
+        driver.setControl({ active, stage: data.stage, slot, ends: team.ends, send });
+    }, [driver, active, data.stage, slot, team.ends, send]);
+    if (index < 0 && !data.finished) return <p>This contest is underway. You can play in the next game.</p>;
+    const moveTo = (p: ArenaPoint): void => {
+        if (slot !== 0 && slot !== 1) return;
+        const next = clampEndpoint(p, team.ends[slot]);
+        if (tooClose(next, team.ends[1 - slot]!)) return;
+        send({ stage: data.stage, type: 'move', slot, x: next.x, z: next.z });
+    };
     const name = (id: string): string => players?.find((p) => p.id === id)?.name ?? 'Player';
     const cutters = pair(team, data.stage);
     const actors = cutters.map((id) => {
@@ -122,7 +203,7 @@ function SliceView({ round, playerId, players, send, hostClockOffset = 0 }: Play
                 : <PartyArena players={players} playerId={playerId} actors={actors} size={7} label="Your team's cutting table"
                     polygons={[{ id: 'shape', points: sliceShapes[data.stage % sliceShapes.length]!, color: '#6B3E26', height: .7 }]}
                     lines={[{ id: 'cut', from: team.ends[0], to: team.ends[1], y: .95 }]}
-                    {...(active ? { onMove: (p: ArenaPoint) => { send({ stage: data.stage, type: 'move', slot, x: p.x, z: p.z }); } } : {})} />}
+                    {...(active ? { onMove: moveTo } : {})} />}
             {results && <div className="slice-leaderboard" role="status" key={data.stage}>
                 <h3>{data.finished ? 'Final results' : `Cut ${data.stage + 1} results`}</h3>
                 {data.finished && <p>{winners.map(name).join(' & ')} win{data.winners.length > 1 ? ' in a tie' : ''}!</p>}
@@ -131,6 +212,8 @@ function SliceView({ round, playerId, players, send, hostClockOffset = 0 }: Play
                     {entry.last !== null && <small> · Last cut {entry.last.toFixed(2)}%</small>}</li>)}</ol>
             </div>}
         </div>
+        {data.phase === 'cut' && slot >= 0 && <VirtualJoystick label="Move your end of the cutting line" disabled={!active}
+            onChange={driver.setStick} />}
         {data.phase === 'cut' && (slot < 0 ? <p role="status">{cutters.map(name).join(' and ')} are cutting. You will rotate in for a later cut.</p>
             : <button type="button" disabled={!active} onClick={() => { send({ stage: data.stage, type: 'lock' }); }}>Lock cutting line</button>)}
         {team.players.length === 1 && data.phase === 'cut' && <button type="button" className="secondary" disabled={!active}
@@ -156,12 +239,11 @@ export const gingerbreadSlice: GamePlugin = {
         if (action.type === 'move') {
             if (!('slot' in action) || (action.slot !== 0 && action.slot !== 1) || owner(team, data.stage, action.slot) !== id
                 || !('x' in action) || !('z' in action) || typeof action.x !== 'number' || typeof action.z !== 'number'
-                || !Number.isFinite(action.x) || !Number.isFinite(action.z) || Math.abs(action.x) > 4.5 || Math.abs(action.z) > 4.5
-                || Math.hypot(action.x, action.z) < 3.8) return null;
-            const other = team.ends[1 - action.slot]!;
-            if (Math.hypot(action.x - other.x, action.z - other.z) < 4) return null;
+                || !Number.isFinite(action.x) || !Number.isFinite(action.z)) return null;
+            const point = clampEndpoint({ x: action.x, z: action.z }, team.ends[action.slot]);
+            if (tooClose(point, team.ends[1 - action.slot]!)) return null;
             const ends: [ArenaPoint, ArenaPoint] = [...team.ends];
-            ends[action.slot] = { x: action.x, z: action.z };
+            ends[action.slot] = point;
             updated = { ...team, ends };
         } else if (action.type === 'lock') updated = { ...team, locked: [...team.locked, id] };
         else return null;

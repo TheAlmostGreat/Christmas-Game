@@ -17,12 +17,6 @@
 .maze-countdown { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; font-size: 7rem; font-weight: 700; color: #ffda75; text-shadow: 0 4px 0 #132b2c; }
 .maze-controls { display: flex; align-items: center; justify-content: center; gap: 1.5rem; margin: 1rem 0; }
 .maze-controls p { font-size: .85rem; }
-.maze-dpad { display: grid; grid-template: repeat(2, 48px) / repeat(3, 48px); gap: 5px; }
-.maze-dpad button { font-size: 1.5rem; padding: 0; touch-action: manipulation; }
-.maze-up { grid-area: 1 / 2; }
-.maze-left { grid-area: 2 / 1; }
-.maze-down { grid-area: 2 / 2; }
-.maze-right { grid-area: 2 / 3; }
 .maze-results { display: flex; flex-wrap: wrap; justify-content: center; gap: 1rem; font-variant-numeric: tabular-nums; }
 @media (max-width: 600px) {
     .maze-stages { gap: .3rem; }

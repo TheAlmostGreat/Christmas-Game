@@ -1,3 +1,8 @@
+/** Keep at least one render pixel per CSS pixel, while respecting high-density displays. */
+export function penguinRushPixelRatio(deviceRatio: number, scale: number): number {
+    return Math.max(1, Math.min(2, deviceRatio || 1) * scale);
+}
+
 /** Adjust only the rush's rendering resolution, never its simulation or timing. */
 export class PenguinRushResolution {
     private previous: number | undefined;
@@ -18,10 +23,10 @@ export class PenguinRushResolution {
         if (++this.samples < 60) return undefined;
         const average = this.elapsed / this.samples;
         this.elapsed = 0; this.samples = 0;
-        if (average > 24) {
+        if (average > 36) {
             this.fastWindows = 0;
-            if (this.scale > .5) return this.scale = Math.max(.5, this.scale - .25);
-        } else if (average < 20) {
+            if (this.scale > .75) return this.scale = Math.max(.75, this.scale - .25);
+        } else if (average < 28) {
             if (++this.fastWindows >= 3 && this.scale < 1) {
                 this.fastWindows = 0;
                 return this.scale = Math.min(1, this.scale + .25);

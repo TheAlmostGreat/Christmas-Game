@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { createPenguinRushScene, createRushAvatarFigure } from './penguinRushScene';
 import { addAvatarFigure } from './avatarFigure';
-import { PenguinRushClock, PenguinRushResolution } from './penguinRushPerformance';
+import { PenguinRushClock, PenguinRushResolution, penguinRushPixelRatio } from './penguinRushPerformance';
 import type { Penguin } from './penguinRushSimulation';
 
 describe('penguin rush rendering', () => {
@@ -76,9 +76,9 @@ describe('penguin rush rendering', () => {
             time += interval;
             return budget.sample(time, true);
         });
+        expect(frames(180, 1000 / 30).every((sample) => sample === undefined)).toBe(true);
         expect(frames(60, 40).at(-1)).toBe(.75);
-        expect(frames(60, 40).at(-1)).toBe(.5);
-        expect(frames(180, 16).at(-1)).toBe(.75);
+        expect(frames(60, 40).at(-1)).toBeUndefined();
         expect(frames(180, 16).at(-1)).toBe(1);
         expect(frames(60, 16).at(-1)).toBeUndefined();
         expect(budget.sample(time + 500, false)).toBeUndefined();
@@ -86,6 +86,12 @@ describe('penguin rush rendering', () => {
         expect(budget.sample(time, true)).toBeUndefined();
         expect(frames(59, 40).at(-1)).toBeUndefined();
         expect(frames(1, 40).at(-1)).toBe(.75);
+    });
+
+    it('preserves device detail without rendering below CSS pixel resolution', () => {
+        expect(penguinRushPixelRatio(3, 1)).toBe(2);
+        expect(penguinRushPixelRatio(2, .75)).toBe(1.5);
+        expect(penguinRushPixelRatio(1, .75)).toBe(1);
     });
 
     it('smooths host clock jitter without reversing traffic and resynchronizes after a long pause', () => {

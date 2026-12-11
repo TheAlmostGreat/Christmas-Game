@@ -1,4 +1,5 @@
 import { AvatarPortrait } from './AvatarPortrait';
+import { characterSpriteRows } from './LobbyCharacter';
 import type { Standing } from './finalPodium';
 import '../styles/final-podium.css';
 
@@ -12,8 +13,16 @@ export default function FinalPodium({ standings }: { standings: readonly Standin
         <ol className="final-podium-standings">
             {standings.map((standing) => <li key={standing.id} className={`final-podium-place place-${Math.min(standing.rank, 4)}`}>
                 <span className="final-podium-rank">#{standing.rank}</span>
-                <div className="final-podium-portraits">{standing.members.map((player) =>
-                    <AvatarPortrait key={player.id} avatarId={player.avatarId} />)}</div>
+                <div className="final-podium-celebration" aria-hidden="true">
+                    {standing.members.map((player) => <div key={player.id} className="final-podium-cheer">
+                        {player.avatarId
+                            ? <div className="final-podium-sprite" style={{
+                                backgroundImage: `url("${import.meta.env.BASE_URL}sprites/lobby-characters.png")`,
+                                backgroundPositionY: -characterSpriteRows[player.avatarId] * 72
+                            }} />
+                            : <AvatarPortrait avatarId={null} className="final-podium-placeholder" />}
+                    </div>)}
+                </div>
                 <strong>{standing.members.map((player) => player.name).join(' & ')}</strong>
                 <span>{standing.score} {standing.score === 1 ? 'point' : 'points'}</span>
             </li>)}

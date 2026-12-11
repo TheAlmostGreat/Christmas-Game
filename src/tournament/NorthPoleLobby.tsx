@@ -10,8 +10,9 @@ import type { Player } from './types';
 import '../styles/north-pole-lobby.css';
 
 const idle: LobbyInput = { left: false, right: false, jump: false };
-export default function NorthPoleLobby({ players, positions, playerId, snapshotTime, send, podium, fightOffer, children }: {
+export default function NorthPoleLobby({ players, scorePlayers = players, positions, playerId, snapshotTime, send, podium, fightOffer, children }: {
     players: readonly Player[]; positions: Record<string, LobbyPosition>; playerId?: string; snapshotTime?: number | undefined; send: (commands: readonly LobbyCommand[]) => void;
+    scorePlayers?: readonly Player[];
     podium?: ReactNode; fightOffer?: { opponentName: string; accepted: boolean; onAccept: () => void }; children?: ReactNode;
 }): React.ReactNode {
     const input = useRef<LobbyInput>(idle);
@@ -42,6 +43,11 @@ export default function NorthPoleLobby({ players, positions, playerId, snapshotT
     }
     const connected = players.filter((player) => player.connected);
     const localPlayer = players.find((player) => player.id === playerId);
+    const teamScores = new Map<string, number>();
+    for (const player of scorePlayers) {
+        const id = player.teamId ?? player.id;
+        teamScores.set(id, (teamScores.get(id) ?? 0) + player.score);
+    }
     return <>
         {localPlayer && <section className="north-pole-player card" aria-label="Your selected character">
             <AvatarPortrait avatarId={localPlayer.avatarId} className="north-pole-portrait" />
@@ -55,7 +61,7 @@ export default function NorthPoleLobby({ players, positions, playerId, snapshotT
                 <div className="north-pole-world" ref={world} style={{ width: LOBBY_WIDTH,
                     backgroundImage: `url("${import.meta.env.BASE_URL}north-pole-lobby.svg")` }}>
                     <div className="north-pole-sign">NORTH POLE <span>✦</span> GAME NIGHT</div>
-                    {connected.map((player, index) => <div key={`podium-${player.id}`} className="north-pole-podium" style={{ left: podiumX(index) }}><strong>{player.name}</strong><span>{player.score} pts</span></div>)}
+                    {connected.map((player, index) => <div key={`podium-${player.id}`} className="north-pole-podium" style={{ left: podiumX(index) }}><strong>{player.name}</strong><span>{teamScores.get(player.teamId ?? player.id) ?? player.score} pts</span></div>)}
                     {connected.map((player, index) => {
                         const position = initialPositions[player.id] ?? { x: podiumX(index), y: 0 };
                         return <div key={player.id} ref={(element) => { if (element) characters.current.set(player.id, element); else characters.current.delete(player.id); }}
@@ -69,7 +75,7 @@ export default function NorthPoleLobby({ players, positions, playerId, snapshotT
             {playerId && <div className="north-pole-controls" aria-label="Movement controls">{(['left', 'jump', 'right'] as const).map((key) => <button key={key} type="button" className="secondary" aria-label={key === 'jump' ? 'Jump' : `Move ${key}`} onPointerDown={(event) => { event.preventDefault(); event.currentTarget.setPointerCapture(event.pointerId); button(key, true); }} onPointerUp={() => { button(key, false); }} onPointerCancel={() => { button(key, false); }} onLostPointerCapture={() => { button(key, false); }}>{key === 'left' ? '◀' : key === 'right' ? '▶' : 'JUMP'}</button>)}
                 {fightOffer && <button type="button" disabled={fightOffer.accepted} onClick={fightOffer.onAccept}>{fightOffer.accepted ? `Waiting for ${fightOffer.opponentName}…` : 'Fight?'}</button>}
             </div>}
-            {fightOffer && !fightOffer.accepted && <p className="north-pole-fight-hint">Tied with {fightOffer.opponentName}. Both players must agree to a tiebreak fight.</p>}
+            {fightOffer && !fightOffer.accepted && <p className="north-pole-fight-hint">Tied with {fightOffer.opponentName}. One player on each side must agree; the players who accept fight first.</p>}
             {children}
         </section>
     </>;

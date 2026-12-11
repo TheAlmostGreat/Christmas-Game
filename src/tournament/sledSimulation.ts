@@ -19,7 +19,7 @@ export const SLED_GIFTS = [
 
 export interface SledInput { x: number; z: number; sequence: number; updatedAt: number }
 export interface SledRacer {
-    x: number; z: number; y: number; vy: number; score: number;
+    x: number; z: number; y: number; vy: number; speed: number; score: number;
     spin: number; hazardCooldown: number; rampCooldown: number;
 }
 export interface SledState {
@@ -34,7 +34,7 @@ export function createSledRound(ids: string[]): Round {
     const now = Date.now();
     return { id: crypto.randomUUID(), gameId: 'solstice-sled', data: {
         order: [...ids], racers: Object.fromEntries(ids.map((id, i) => [id, {
-            x: (i % 6 - 2.5) * 3.5, z: Math.floor(i / 6) * 2, y: 0, vy: 0, score: 0, spin: 0, hazardCooldown: 0, rampCooldown: 0
+            x: (i % 6 - 2.5) * 3.5, z: Math.floor(i / 6) * 2, y: 0, vy: 0, speed: 0, score: 0, spin: 0, hazardCooldown: 0, rampCooldown: 0
         }])), inputs: Object.fromEntries(ids.map((id) => [id, { x: 0, z: 0, sequence: 0, updatedAt: now - 1000 }])),
         collected: [], time: now, endsAt: now + SLED_DURATION, finished: false
     } satisfies SledState };
@@ -50,8 +50,13 @@ export function stepSled(data: SledState): void {
         racer.rampCooldown = Math.max(0, racer.rampCooldown - dt);
         const active = data.time - input.updatedAt <= 700 && racer.spin <= 0;
         const oldZ = racer.z;
+        const throttle = active ? input.z : 0;
+        // A resting sled never starts itself. Releasing forward coasts to a stop;
+        // pulling back brakes that momentum, never drives uphill.
+        racer.speed = clamp(racer.speed + (throttle > 0 ? throttle * 24 : throttle < 0 ? throttle * 20 : -4) * dt, 0, 8);
         racer.x = clamp(racer.x + (active ? input.x : 0) * 7 * dt, -SLED_WIDTH, SLED_WIDTH);
-        racer.z = clamp(racer.z + (2 + (active ? input.z : 0) * 6) * dt, 0, SLED_LENGTH);
+        racer.z = clamp(racer.z + racer.speed * dt, 0, SLED_LENGTH);
+        if (racer.z === SLED_LENGTH) racer.speed = 0;
         if (racer.y === 0 && racer.rampCooldown === 0 && racer.z > oldZ && SLED_RAMPS.some((r) =>
             Math.abs(r.x - racer.x) < 1.5 && oldZ <= r.z && racer.z >= r.z)) {
             racer.vy = 7.5; racer.rampCooldown = 1.5;

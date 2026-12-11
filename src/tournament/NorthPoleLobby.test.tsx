@@ -30,6 +30,14 @@ describe('North Pole lobby rendering', () => {
         expect(markup.indexOf('alt="Lauren"')).toBeLessThan(markup.indexOf('North Pole waiting room'));
     });
 
+    it('shows the shared team score including a teammate outside the waiting room', () => {
+        const first = { ...player, teamId: 'team' };
+        const second = { ...player, id: 'b', name: 'Bea', score: 3, teamId: 'team' };
+        const markup = renderToStaticMarkup(<NorthPoleLobby players={[first]} scorePlayers={[first, second]} positions={{}} send={vi.fn()} />);
+        expect(markup).toContain('10 pts');
+        expect(markup).not.toContain('7 pts');
+    });
+
     it('does not show a selected character for the host or an unknown player', () => {
         for (const props of [{}, { playerId: 'unknown' }]) {
             const markup = renderToStaticMarkup(<NorthPoleLobby players={players} positions={{}} send={vi.fn()} {...props} />);

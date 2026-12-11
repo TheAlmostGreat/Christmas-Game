@@ -1,7 +1,7 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { CUT_MS, CUT_RESULTS_MS, endpointError, gingerbreadSlice, sliceError, sliceShapes, type SliceState } from './gingerbreadSlice';
+import { clampEndpoint, createJoystickDriver, CUT_MS, CUT_RESULTS_MS, ENDPOINT_SPEED, endpointError, gingerbreadSlice, sliceError, sliceShapes, type SliceState, stepEndpoint } from './gingerbreadSlice';
 import { playPreview, PREVIEW_PLAYER_ID, startPreview, tickPreview } from './preview';
 import type { Player, Round } from './types';
 
@@ -159,5 +159,60 @@ describe('3D Gingerbread Slice', () => {
             if (stage < 2) { vi.advanceTimersByTime(CUT_RESULTS_MS); preview = tickPreview(preview, Date.now()); }
         }
         expect(data(preview.round!).finished).toBe(true); expect(preview.score).toBe(6);
+    });
+    it('projects drags and taps inside or beyond the table onto the endpoint band instead of ignoring them', () => {
+        vi.useFakeTimers(); vi.setSystemTime(1000);
+        let round = gingerbreadSlice.createRound(ids, sides);
+        round = gingerbreadSlice.play(round, 'a', { stage: 0, type: 'move', slot: 0, x: 0, z: -1 })!.round;
+        expect(data(round).teams[0]!.ends[0]).toEqual({ x: 0, z: -3.8 });
+        round = gingerbreadSlice.play(round, 'b', { stage: 0, type: 'move', slot: 1, x: 9, z: 0 })!.round;
+        expect(data(round).teams[0]!.ends[1]).toEqual({ x: 4.5, z: 0 });
+        expect(gingerbreadSlice.play(round, 'b', { stage: 0, type: 'move', slot: 1, x: 1, z: -4 })).toBeNull();
+        expect(gingerbreadSlice.play(round, 'a', { stage: 0, type: 'move', slot: 0, x: Number.NaN, z: 0 })).toBeNull();
+        expect(clampEndpoint({ x: 0, z: 0 }, { x: 0, z: 1 })).toEqual({ x: 0, z: 3.8 });
+    });
+    it('moves an endpoint meaningfully with full joystick deflection through the host', () => {
+        vi.useFakeTimers(); vi.setSystemTime(1000);
+        let round = gingerbreadSlice.createRound(ids, sides);
+        const start = data(round).teams[0]!.ends[0];
+        let travelled = 0;
+        for (let step = 0; step < 20; step++) {
+            const [from, other] = data(round).teams[0]!.ends;
+            const next = stepEndpoint(from, { x: 0, y: 1 }, 50, other);
+            travelled += Math.hypot(next.x - from.x, next.z - from.z);
+            round = gingerbreadSlice.play(round, 'a', { stage: 0, type: 'move', slot: 0, x: next.x, z: next.z })!.round;
+        }
+        const end = data(round).teams[0]!.ends[0];
+        expect(travelled).toBeGreaterThan(ENDPOINT_SPEED * .8);
+        expect(end.z - start.z).toBeGreaterThan(3);
+        expect(Math.hypot(end.x, end.z)).toBeGreaterThanOrEqual(3.8 - 1e-9);
+        expect(stepEndpoint(start, { x: 0, y: 0 }, 50, data(round).teams[0]!.ends[1])).toBe(start);
+        const other = { x: 0, z: 4 }, near = { x: -3.9, z: 1 };
+        expect(stepEndpoint(near, { x: 1, y: 1 }, 1000, other)).toBe(near);
+    });
+    it('offers the shared joystick only to the current cutters', () => {
+        const round = gingerbreadSlice.createRound(ids, sides);
+        expect(markup(round, 'a')).toContain('aria-label="Move your end of the cutting line"');
+        expect(markup(round, 'e')).not.toContain('Move your end of the cutting line');
+    });
+    it('sends replaceable absolute moves while held and one final stop move on release', () => {
+        const send = vi.fn();
+        const driver = createJoystickDriver();
+        const ends: [{ x: number; z: number }, { x: number; z: number }] = [{ x: -2.5, z: -4 }, { x: -2.5, z: 4 }];
+        driver.setControl({ active: true, stage: 0, slot: 0, ends, send });
+        driver.setStick({ x: 1, y: 0 });
+        driver.step(100); driver.step(100);
+        expect(send).toHaveBeenCalledTimes(2);
+        expect(send.mock.calls[1]![0]).toEqual({ stage: 0, type: 'move', slot: 0, x: -1.5, z: -4 });
+        driver.setStick({ x: 0, y: 0 });
+        expect(send).toHaveBeenCalledTimes(3);
+        expect(send.mock.calls[2]![0]).toEqual(send.mock.calls[1]![0]);
+        driver.step(100);
+        driver.setStick({ x: 0, y: 0 });
+        expect(send).toHaveBeenCalledTimes(3);
+        driver.setStick({ x: 1, y: 0 });
+        driver.setControl({ active: false, stage: 0, slot: 0, ends, send });
+        driver.step(100); driver.setStick({ x: 0, y: 0 });
+        expect(send).toHaveBeenCalledTimes(3);
     });
 });

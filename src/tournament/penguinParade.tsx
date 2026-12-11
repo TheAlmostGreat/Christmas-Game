@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { PartyArena, type ArenaPoint } from './PartyArena';
+import { VirtualJoystick } from './VirtualJoystick';
 import { shufflePlayers } from './partyArt';
 import {
     advanceRush, finishRush, moveRush, rushDifficulty, rushPenguins,
@@ -13,26 +14,46 @@ const state = (round: Round): RushState => round.data as RushState;
 function ParadeView({ round, playerId, players, send, hostClockOffset = 0 }: PlayerGameProps): React.ReactNode {
     const data = state(round), me = data.racers[playerId];
     const [now, setNow] = useState(() => Date.now());
+    const latest = useRef({ data, playerId, send, hostClockOffset });
+    const intent = useRef<{ target: ArenaPoint } | { direction: ArenaPoint } | null>(null);
+    useLayoutEffect(() => { latest.current = { data, playerId, send, hostClockOffset }; }, [data, playerId, send, hostClockOffset]);
     useEffect(() => {
-        const timer = window.setInterval(() => { setNow(Date.now()); }, 250);
-        return () => { clearInterval(timer); };
-    }, []);
+        const clear = (): void => {
+            if (intent.current && 'direction' in intent.current) latest.current.send({ direction: { x: 0, z: 0 } });
+            intent.current = null;
+        };
+        const timer = window.setInterval(() => {
+            const time = Date.now(), current = latest.current, racer = current.data.racers[current.playerId];
+            setNow(time);
+            if (racer?.eliminatedAt !== null || current.data.finished || time - current.hostClockOffset >= current.data.deadline) {
+                clear(); return;
+            }
+            if (intent.current && 'target' in intent.current
+                && Math.hypot(intent.current.target.x - racer.x, intent.current.target.z - racer.z) < .01) clear();
+            if (intent.current && !document.hidden) current.send(intent.current);
+        }, 100);
+        window.addEventListener('blur', clear);
+        document.addEventListener('visibilitychange', clear);
+        return () => {
+            clearInterval(timer); clear();
+            window.removeEventListener('blur', clear);
+            document.removeEventListener('visibilitychange', clear);
+        };
+    }, [round.id, playerId]);
     if (!me) return <p>This contest is underway. You can play in the next game.</p>;
     const hostNow = Math.min(now - hostClockOffset, data.deadline);
     const active = !data.finished && hostNow < data.deadline && me.eliminatedAt === null;
     const name = (id: string): string => players?.find((player) => player.id === id)?.name ?? 'Player';
     const standings = [...data.order].sort((a, b) => (data.racers[b]!.eliminatedAt ?? data.deadline) - (data.racers[a]!.eliminatedAt ?? data.deadline));
     const move = (point: ArenaPoint): void => {
-        const moveTime = Date.now() - hostClockOffset;
-        if (!active || moveTime >= data.deadline) return;
-        const x = Math.max(-RUSH_EDGE, Math.min(RUSH_EDGE, point.x)), z = Math.max(-RUSH_EDGE, Math.min(RUSH_EDGE, point.z));
-        const distance = Math.hypot(x - me.x, z - me.z);
-        const step = Math.min(distance, 1.1, Math.max(0, moveTime - me.movedAt - 25) * RUSH_SPEED);
-        if (step < .01) return;
-        send({ move: { x: me.x + (x - me.x) * step / distance, z: me.z + (z - me.z) * step / distance } });
+        if (!active || Date.now() - hostClockOffset >= data.deadline) return;
+        const next = { target: { x: Math.max(-RUSH_EDGE, Math.min(RUSH_EDGE, point.x)), z: Math.max(-RUSH_EDGE, Math.min(RUSH_EDGE, point.z)) } };
+        const start = !intent.current || 'direction' in intent.current;
+        intent.current = next;
+        if (start) send(next);
     };
     return <section className="parade-game">
-        <p>Survive the penguin rush for 60 seconds! Dodge the waves and giant penguins: they push you towards the water. The rush gets harder every five seconds.</p>
+        <p>Survive the penguin rush for 60 seconds! Dodge the waves and giant penguins: they push you towards the water. The rush gets harder every five seconds. Tap or drag the arena to move, use the arrow keys, or steer with the joystick.</p>
         <p><strong>{Math.max(0, Math.ceil((data.deadline - hostNow) / 1000))}s · Rush level {rushDifficulty(hostNow - data.startsAt) + 1} · {me.hits} bumps</strong></p>
         <PartyArena players={players} label="Penguin Parade survival arena" playerId={playerId} size={6} openIce
             onMove={active ? move : undefined}
@@ -44,8 +65,19 @@ function ParadeView({ round, playerId, players, send, hostClockOffset = 0 }: Pla
             penguinWave={{ penguins: rushPenguins(data), hostClockOffset, stopAt: data.finished ? data.simulatedAt : data.deadline }} />
         {data.finished ? <p role="status">{data.winners.includes(playerId) ? data.winners.length === 1 ? 'You win!' : 'You tie for first!' : `${data.winners.map(name).join(', ')} wins.`}</p>
             : me.eliminatedAt !== null ? <p role="status">You were pushed into the water. Watch the remaining players!</p>
-                : <div className="parade-controls" aria-label="Movement controls">{([['Up', 0, -.7], ['Left', -.7, 0], ['Right', .7, 0], ['Down', 0, .7]] as const).map(([label, x, z]) =>
-                    <button key={label} type="button" disabled={!active} onClick={() => { move({ x: me.x + x, z: me.z + z }); }}>{label}</button>)}</div>}
+                : <VirtualJoystick label="Penguin movement" disabled={!active} onChange={(value) => {
+                if (!value.x && !value.y) {
+                    if (intent.current && 'direction' in intent.current) {
+                        intent.current = null;
+                        send({ direction: { x: 0, z: 0 } });
+                    }
+                    return;
+                }
+                    const next = { direction: { x: value.x, z: value.y } };
+                const start = !intent.current || 'target' in intent.current;
+                    intent.current = next;
+                if (start && active && Date.now() - hostClockOffset < data.deadline) send(next);
+                }} />}
         <h4>Standings</h4>
         <ol>{standings.map((id) => {
             const eliminatedAt = data.racers[id]!.eliminatedAt;
@@ -74,10 +106,13 @@ export const penguinParade: GamePlugin = {
     play: (round, playerId, action) => {
         const initial = state(round), now = Date.now();
         if (initial.finished || now >= initial.deadline || !Object.hasOwn(initial.racers, playerId)
-            || typeof action !== 'object' || action === null || !('move' in action)) return null;
-        const point = action.move;
+            || typeof action !== 'object' || action === null) return null;
+        const mode = 'direction' in action ? 'direction' : 'target' in action ? 'target' : 'move' in action ? 'move' : null;
+        if (!mode) return null;
+        const point: unknown = (action as Record<string, unknown>)[mode];
         if (!point || typeof point !== 'object' || !('x' in point) || !('z' in point) || typeof point.x !== 'number' || typeof point.z !== 'number'
-            || !Number.isFinite(point.x) || !Number.isFinite(point.z) || Math.abs(point.x) > RUSH_EDGE || Math.abs(point.z) > RUSH_EDGE) return null;
+            || !Number.isFinite(point.x) || !Number.isFinite(point.z)
+            || (mode === 'direction' ? Math.hypot(point.x, point.z) > 1.001 : Math.abs(point.x) > RUSH_EDGE || Math.abs(point.z) > RUSH_EDGE)) return null;
         const data = advanceRush(initial, now), racer = data.racers[playerId]!;
         if (data.order.every((id) => data.racers[id]!.eliminatedAt !== null)) {
             const result = finishRush(data);
@@ -85,9 +120,18 @@ export const penguinParade: GamePlugin = {
         }
         if (racer.hits !== initial.racers[playerId]!.hits) return { round: { ...round, data }, points: 0 };
         if (racer.eliminatedAt !== null) return null;
-        const distance = Math.hypot(point.x - racer.x, point.z - racer.z);
-        if (distance < .01 || distance > Math.min(1.2, Math.max(0, now - racer.movedAt) * RUSH_SPEED)) return null;
-        const next = moveRush(data, playerId, { x: point.x, z: point.z }, now);
+        if (mode === 'direction' && point.x === 0 && point.z === 0) return { round: { ...round, data }, points: 0 };
+        const dx = mode === 'direction' ? point.x : point.x - racer.x;
+        const dz = mode === 'direction' ? point.z : point.z - racer.z;
+        const distance = Math.hypot(dx, dz), allowance = Math.min(1.2, Math.max(0, now - racer.movedAt) * RUSH_SPEED);
+        if (distance < .01 || allowance < .01 || (mode === 'move' && distance > allowance)) return null;
+        const step = mode === 'direction' ? allowance * Math.min(distance, 1) : Math.min(distance, allowance);
+        const target = {
+            x: Math.max(-RUSH_EDGE, Math.min(RUSH_EDGE, racer.x + dx / distance * step)),
+            z: Math.max(-RUSH_EDGE, Math.min(RUSH_EDGE, racer.z + dz / distance * step))
+        };
+        if (Math.hypot(target.x - racer.x, target.z - racer.z) < .01) return null;
+        const next = moveRush(data, playerId, target, now);
         if (next.order.every((id) => next.racers[id]!.eliminatedAt !== null)) {
             const result = finishRush(next);
             return { round: { ...round, data: result.data }, points: 0, awards: result.awards, placements: result.placements };

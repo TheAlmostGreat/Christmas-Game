@@ -1,6 +1,9 @@
 export type MazeDirection = 'up' | 'right' | 'down' | 'left';
 export interface ElfMaze { size: number; walls: number[]; start: number; exit: number; patrols: number[][] }
 export interface MazePoint { x: number; z: number }
+export const MAZE_RUNNER_RADIUS = .41;
+export const MAZE_SPEED = 4;
+export const MAZE_INPUT_LEASE_MS = 350;
 export const MAZE_STEP_MS = 180;
 export const ELF_STEP_MS = 1_100;
 export const MAZE_COUNTDOWN_MS = 3_000;
@@ -16,6 +19,28 @@ export function mazeNeighbour(maze: ElfMaze, cell: number, direction: MazeDirect
     const nx = x + (direction === 'right' ? 1 : direction === 'left' ? -1 : 0);
     const nz = z + (direction === 'down' ? 1 : direction === 'up' ? -1 : 0);
     return nx < 0 || nz < 0 || nx >= maze.size || nz >= maze.size ? null : nz * maze.size + nx;
+}
+
+/** Move in small increments so a long update cannot tunnel through a wall. */
+export function moveMazePoint(maze: ElfMaze, point: MazePoint, dx: number, dz: number): MazePoint {
+    const walls = new Set(maze.walls);
+    const blocked = (x: number, z: number): boolean => {
+        const r = MAZE_RUNNER_RADIUS;
+        if (x - r < -.5 || z - r < -.5 || x + r > maze.size - .5 || z + r > maze.size - .5) return true;
+        for (let row = Math.floor(z - r + .5); row <= Math.floor(z + r + .5); row++) {
+            for (let col = Math.floor(x - r + .5); col <= Math.floor(x + r + .5); col++) {
+                if (walls.has(row * maze.size + col)) return true;
+            }
+        }
+        return false;
+    };
+    const steps = Math.max(1, Math.ceil(Math.max(Math.abs(dx), Math.abs(dz)) / .08));
+    let { x, z } = point;
+    for (let i = 0; i < steps; i++) {
+        if (!blocked(x + dx / steps, z)) x += dx / steps;
+        if (!blocked(x, z + dz / steps)) z += dz / steps;
+    }
+    return { x, z };
 }
 
 export function mazeRoute(maze: ElfMaze, start: number, exit: number): number[] {
@@ -105,7 +130,10 @@ function distanceToSegment(point: MazePoint, from: MazePoint, to: MazePoint): nu
 }
 
 export function caughtByElf(maze: ElfMaze, cell: number, fromElapsed: number, toElapsed: number, nextCell = cell): boolean {
-    const point = mazePoint(maze, cell), next = mazePoint(maze, nextCell);
+    return caughtByElfPoints(maze, mazePoint(maze, cell), mazePoint(maze, nextCell), fromElapsed, toElapsed);
+}
+
+export function caughtByElfPoints(maze: ElfMaze, point: MazePoint, next: MazePoint, fromElapsed: number, toElapsed: number): boolean {
     return maze.patrols.some((patrol) => {
         const end = Math.max(0, toElapsed), start = Math.max(0, fromElapsed, end - patrol.length * ELF_STEP_MS);
         let time = start;

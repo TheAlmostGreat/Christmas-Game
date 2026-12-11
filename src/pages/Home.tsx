@@ -20,6 +20,8 @@ import FighterMatchSetup from '@/tournament/FighterMatchSetup';
 import { createFighterMatches, FighterMatchesSummary, isRoundParticipant, waitingRoomPlayers, type FighterMatchSelection } from '@/tournament/fighterMatches';
 import { acceptTiebreak, concludeTournament, finalStandings, tiebreakOpponent, tournamentStandings } from '@/tournament/finalPodium';
 import FinalPodium from '@/tournament/FinalPodium';
+import { assignTournamentTeam } from '@/tournament/teamSetup';
+import { gameActionCoalesceKey } from '@/tournament/actionCoalescing';
 
 function message(error: unknown): string {
     return error instanceof Error ? error.message : 'Something went wrong.';
@@ -229,7 +231,7 @@ export default function Home(): React.ReactNode {
                     const current = tournament.current, playerId = peers.current.get(peerId);
                     if (!current || !playerId) return;
                     try {
-                        const next = acceptTiebreak(current, playerId, data.podiumId, (ids) => getGame('festive-fighters').createRound(ids));
+                        const next = acceptTiebreak(current, playerId, data.podiumId, (ids, teams) => getGame('festive-fighters').createRound(ids, teams));
                         if (next !== current) commit(next);
                     } catch (error) { dispatch(setError(`Could not start tiebreak: ${message(error)}`)); }
                 } else if (role === 'host' && data.type === 'action' && 'roundId' in data && 'action' in data) {
@@ -372,18 +374,19 @@ export default function Home(): React.ReactNode {
 
     function assignTeam(id: string, teamId: string): void {
         const current = tournament.current;
-        const player = current?.players.find((item) => item.id === id);
-        if (!current || current.round || current.finalPodium || player?.score !== 0
-            || (teamId !== id && !current.players.some((item) => (item.teamId ?? item.id) === teamId))) return;
+        if (!current || current.round || current.finalPodium) return;
         try {
-            commit({ ...current, players: current.players.map((item) => item.id === id ? { ...item, teamId } : item) });
+            const players = assignTournamentTeam(current.players, id, teamId);
+            if (players !== current.players) commit({ ...current, players });
+            dispatch(setError(''));
         } catch (error) { dispatch(setError(`Could not save teams: ${message(error)}`)); }
     }
 
     function sendAction(action: unknown): void {
         try {
             if (!lobby.tournament?.round || !session.current) return;
-            session.current.send('host', { type: 'action', roundId: lobby.tournament.round.id, action });
+            const round = lobby.tournament.round;
+            session.current.send('host', { type: 'action', roundId: round.id, action }, gameActionCoalesceKey(round, action));
         } catch (error) { dispatch(setError(message(error))); }
     }
 
@@ -424,6 +427,10 @@ export default function Home(): React.ReactNode {
     }
     const standings = tournamentStandings(state?.players ?? []);
     const opponent = state && identity ? tiebreakOpponent(state, identity.id) : undefined;
+    const ownStanding = state && identity && state.finalPodium
+        ? finalStandings(state).find((standing) => standing.members.some((player) => player.id === identity.id)) : undefined;
+    const opposingStanding = state && opponent && state.finalPodium
+        ? finalStandings(state).find((standing) => standing.members.some((player) => player.id === opponent.id)) : undefined;
     return (
         <main className="app">
             <header className="header">
@@ -485,10 +492,14 @@ export default function Home(): React.ReactNode {
                         <div><span className="eyebrow">LOBBY CODE</span><strong className="code">{lobby.code}</strong><p aria-live="polite">{lobby.status}</p></div>
                         <button className="secondary" disabled={busy} onClick={() => void leave()}>{lobby.role === 'host' ? 'Close lobby' : 'Leave lobby'}</button>
                     </section>
-                    {state && (!state.round || Boolean(state.finalPodium) || (state.round.participantIds && (lobby.role === 'host' || !inRound))) && <NorthPoleLobby players={waitingPlayers} positions={state.lobbyPositions ?? {}} snapshotTime={state.lobbyTime}
+                    {state && (!state.round || Boolean(state.finalPodium) || (state.round.participantIds && (lobby.role === 'host' || !inRound))) && <NorthPoleLobby players={waitingPlayers} scorePlayers={state.players} positions={state.lobbyPositions ?? {}} snapshotTime={state.lobbyTime}
                         {...(lobby.role === 'player' && localPlayer?.connected && identity && !inRound ? { playerId: identity.id } : {})} send={sendLobbyInput}
                         {...(state.finalPodium ? { podium: <FinalPodium standings={finalStandings(state)} /> } : {})}
-                        {...(opponent && identity && state.finalPodium ? { fightOffer: { opponentName: opponent.name, accepted: state.finalPodium.accepted.includes(identity.id), onAccept: requestFight } } : {})}>
+                        {...(opponent && identity && state.finalPodium ? { fightOffer: {
+                            opponentName: opposingStanding?.members.map((player) => player.name).join(' & ') ?? opponent.name,
+                            accepted: ownStanding?.members.some((player) => state.finalPodium!.accepted.includes(player.id)) ?? false,
+                            onAccept: requestFight
+                        } } : {})}>
                         {state.finalPodium && state.round && PlayerView && <>
                             <h2>Tiebreak fight</h2>
                             <PlayerView key={state.round.id} round={state.round} playerId={lobby.role === 'player' ? identity?.id ?? '' : ''} players={state.players}
@@ -531,17 +542,19 @@ export default function Home(): React.ReactNode {
                         <section className="card">
                             <span className="badge green">THE LEADERBOARD</span><h2>Scores</h2>
                             <p className="hint">Placements award 6, 5, 4, 3, 2, 1 points; ties share a rank. Festive Fighters winners earn 1 point, losers 0. Individual points add to your tournament team; team-game points count once per team.</p>
-                            {lobby.role === 'host' && <p className="hint">Assign teams and edit contributions between games. Players with points keep their team.</p>}
+                            {lobby.role === 'host' && <p className="hint">Pair players into teams before either team earns points. Each team can have two players; unpaired players compete solo. Edit score contributions between games.</p>}
                             {!state?.players.length ? <p>Players will appear here when they connect.</p> :
                                 <ol className="leaderboard">{standings.map((team) =>
                                     <li key={team.id}><div><strong>{team.members.map((player) => player.name).join(' & ')}</strong>
                                         {team.members.map((player) => <div key={player.id}><span className="hint">{player.name}: {player.score} · {avatarName(player.avatarId)} · {player.connected ? 'Connected' : 'Offline'}</span>
                                             {lobby.role === 'host' && !state.round && <>
-                                                <label htmlFor={`team-${player.id}`}> Tournament team </label>
-                                                <select id={`team-${player.id}`} value={player.teamId ?? player.id} disabled={player.score !== 0}
+                                                <label htmlFor={`team-${player.id}`}> Team for {player.name} </label>
+                                                <select id={`team-${player.id}`} value={player.teamId ?? player.id} disabled={team.members.some((member) => member.score !== 0)}
                                                     onChange={(event) => { assignTeam(player.id, event.target.value); }}>
-                                                    {[...teamGroups].map(([id, members]) => <option key={id} value={id}>{members.map((member) => member.name).join(' & ')}</option>)}
-                                                    {!teamGroups.has(player.id) && <option value={player.id}>Play solo</option>}
+                                                    {[...teamGroups].filter(([id, members]) => id === team.id
+                                                        || (members.length === 1 && members.every((member) => member.score === 0)))
+                                                        .map(([id, members]) => <option key={id} value={id}>{members.map((member) => member.name).join(' & ')}</option>)}
+                                                    {team.members.length > 1 && <option value="">Play solo</option>}
                                                 </select>
                                                 <ScoreEditor key={`${player.id}:${player.score}`} player={player} onSave={overrideScore} />
                                             </>}
