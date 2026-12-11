@@ -69,8 +69,9 @@ export function playPreview(state: PreviewState, action: unknown): PreviewState 
 }
 export function tickPreview(state: PreviewState, now: number): PreviewState {
     if (!state.round) return state;
-    const result = getGame(state.round.gameId).tick?.(state.round, now);
-    if (!result) return state;
+    const game = getGame(state.round.gameId);
+    const result = game.tick?.(state.round, now);
+    if (!result) return game.previewBotsActOnTick ? advanceBots(state) : state;
     const score = state.score + previewPoints(result.placements, result.round.gameId);
     if (!Number.isSafeInteger(score)) throw new Error('The game produced an invalid score.');
     return advanceBots({ round: result.round, score });

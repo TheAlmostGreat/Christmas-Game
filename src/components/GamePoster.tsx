@@ -79,6 +79,18 @@ function PosterScene({ gameId }: { gameId: string }): React.ReactNode {
                 <path d="M150 113 L140 102 M144 122 L128 121 M159 124 L162 140" fill="none" stroke="var(--gold)" strokeWidth="4" />
                 <path d="M118 120 L126 112 L130 124 Z M106 136 L112 128 L117 139 Z M136 140 L144 134 L145 146 Z" fill="var(--ice)" />
             </>;
+        case 'penguin-whack':
+            return <>
+                <path d="M10 120 Q120 100 230 120 V207 H10 Z" fill="var(--ice)" />
+                <ellipse cx="62" cy="150" rx="30" ry="10" fill="var(--ink)" /><ellipse cx="178" cy="150" rx="30" ry="10" fill="var(--ink)" />
+                <ellipse cx="120" cy="186" rx="34" ry="11" fill="var(--ink)" />
+                <Penguin x={120} y={118} color="var(--ink)" />
+                <path d="M120 112 Q130 96 150 104" fill="var(--candy)" />
+                <path d="M164 60 L200 30" fill="none" stroke="var(--cocoa)" strokeWidth="9" />
+                <rect x="180" y="12" width="40" height="26" rx="6" fill="var(--candy)" transform="rotate(40 200 25)" />
+                <path d="M96 100 L86 90 M144 100 L154 88 M120 92 V80" fill="none" stroke="var(--gold)" strokeWidth="5" />
+                <Snowflake x={36} y={40} size={12} />
+            </>;
         case 'penguin-parade':
             return <>
                 <path d="M14 174 Q120 146 226 174 V207 H14 Z" fill="var(--snow)" />

@@ -59,6 +59,8 @@ export interface GamePlugin {
     play: (round: Round, playerId: string, action: unknown) => { round: Round; points: number; awards?: Record<string, number>; placements?: Placements | undefined } | null;
     tick?: (round: Round, now: number) => { round: Round; awards?: Record<string, number>; placements?: Placements | undefined } | null;
     previewBotAction?: (round: Round, playerId: string) => unknown;
+    /** Let local test bots act on clock ticks even when the round itself does not change. */
+    previewBotsActOnTick?: boolean;
     PlayerView: ComponentType<PlayerGameProps>;
 }
 

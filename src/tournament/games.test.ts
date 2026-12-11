@@ -12,7 +12,7 @@ describe('game plugins', () => {
         expect(games.map((game) => game.id).sort()).toEqual([
             'ice-bump', 'holiday-rooms', 'chameleon', 'present-pop',
             'gingerbread-slice', 'solstice-sled',
-            'garland-gauntlet', 'penguin-parade', 'ice-chipper', 'elf-escape', 'festive-fighters'
+            'garland-gauntlet', 'penguin-parade', 'ice-chipper', 'penguin-whack', 'elf-escape', 'festive-fighters'
         ].sort());
     });
     it('scores one answer per player', () => {
