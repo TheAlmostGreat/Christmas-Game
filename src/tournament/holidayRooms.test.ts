@@ -10,14 +10,28 @@ const data = (round: Round): TestData => round.data as TestData;
 const view = (round: Round, id: string) => holidayRooms.playerRound!(round, id).data as { self: TestPlayer | null; results: TestPlayer[] | null };
 
 describe('Holiday Rooms', () => {
-    it('deals balanced teams, roughly half unique roles, and hides other cards', () => {
+    it('deals balanced teams and more unique roles without exhausting either team’s pool', () => {
         expect(() => holidayRooms.createRound(ids.slice(0, 5))).toThrow('6 to 24');
-        for (const count of [6, 7, 24]) {
+        expect(() => holidayRooms.createRound(Array.from({ length: 25 }, (_, i) => String(i)))).toThrow('6 to 24');
+        for (let count = 6; count <= 24; count++) {
             const round = holidayRooms.createRound(Array.from({ length: count }, (_, i) => String(i)));
             const players = data(round).players;
             expect(players.filter((player) => player.card.team === 'festive')).toHaveLength(Math.ceil(count / 2));
             expect(players.filter((player) => player.card.team === 'mischief')).toHaveLength(Math.floor(count / 2));
-            expect(players.filter((player) => !['Festive Friend', 'Mischief Maker'].includes(player.card.name))).toHaveLength(Math.floor(count / 2));
+            const unique = players.filter((player) => !['Festive Friend', 'Mischief Maker'].includes(player.card.name));
+            const uniqueCount = Math.min(12, Math.floor(count * 3 / 4));
+            expect(unique).toHaveLength(uniqueCount);
+            expect(new Set(unique.map((player) => player.card.name)).size).toBe(uniqueCount);
+            expect(unique.filter((player) => player.card.team === 'festive')).toHaveLength(Math.ceil(uniqueCount / 2));
+            expect(unique.filter((player) => player.card.team === 'mischief')).toHaveLength(Math.floor(uniqueCount / 2));
+            expect(unique.filter((player) => player.card.name === 'Santa' && player.card.team === 'festive')).toHaveLength(1);
+            expect(unique.filter((player) => player.card.name === 'Holiday Spoiler' && player.card.team === 'mischief')).toHaveLength(1);
+        }
+    });
+
+    it('hides other players’ cards', () => {
+        for (const count of [6, 7, 24]) {
+            const round = holidayRooms.createRound(Array.from({ length: count }, (_, i) => String(i)));
             expect(view(round, '0').self).toBeNull();
             const started = holidayRoomsAdmin(round, { type: 'start', settings }).round;
             const ownView = view(started, '0');

@@ -1,6 +1,8 @@
 .solstice-sled { color: var(--ink); min-width: 0; }
+.sled-course { position: relative; }
 .sled-scene { width: 100%; height: clamp(280px, 55vw, 520px); overflow: hidden; border: 3px solid var(--ink); border-radius: 16px; background: #9bd5ed; }
 .sled-scene canvas { display: block; width: 100%; height: 100%; }
+.sled-countdown { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; color: white; font-size: clamp(6rem, 22vw, 14rem); font-weight: 900; line-height: 1; text-shadow: 0 4px 8px #173851, 2px 2px #173851; }
 .sled-controls { display: flex; justify-content: center; margin: .75rem 0; }
 .sled-standings { padding-left: 1.5rem; }
 .sled-standings li { margin: .35rem 0; overflow-wrap: anywhere; }

@@ -98,7 +98,7 @@ function createRound(ids: string[]): Round {
     }
     const shuffledIds = shuffle(ids);
     const teams: Team[] = shuffle(Array.from({ length: ids.length }, (_, i) => i < Math.ceil(ids.length / 2) ? 'festive' : 'mischief'));
-    const uniqueCount = Math.max(2, Math.floor(ids.length / 2));
+    const uniqueCount = Math.min(2 + specials.festive.length + specials.mischief.length, Math.floor(ids.length * 3 / 4));
     const cards: Record<Team, Card[]> = {
         festive: [{ name: 'Santa', team: 'festive' }],
         mischief: [{ name: 'Holiday Spoiler', team: 'mischief' }]

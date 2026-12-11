@@ -1,20 +1,28 @@
 import { rankCompetitors } from './scoring';
 import type { Round } from './types';
 
-export const SLED_DURATION = 90_000;
+export const SLED_COUNTDOWN = 10_000;
+export const SLED_DURATION = 120_000;
 export const SLED_STEP = 50;
 export const SLED_WIDTH = 12;
-export const SLED_LENGTH = 90;
-export const SLED_RAMPS = [{ x: -6, z: 16 }, { x: 5, z: 36 }, { x: -4, z: 57 }, { x: 6, z: 75 }] as const;
-export const SLED_TREES = [{ x: 0, z: 12 }, { x: 8, z: 25 }, { x: -8, z: 32 }, { x: 1, z: 47 }, { x: 8, z: 63 }, { x: -8, z: 72 }] as const;
-export const SLED_ICE = [{ x: -2, z: 23 }, { x: 6, z: 49 }, { x: -5, z: 80 }] as const;
+export const SLED_LENGTH = 180;
+export const SLED_RAMPS = [{ x: -6, z: 16 }, { x: 5, z: 36 }, { x: -4, z: 57 }, { x: 6, z: 75 },
+    { x: -6, z: 101 }, { x: 5, z: 124 }, { x: -4, z: 148 }, { x: 6, z: 166 }] as const;
+export const SLED_TREES = [{ x: 0, z: 12 }, { x: 8, z: 25 }, { x: -8, z: 32 }, { x: 1, z: 47 }, { x: 8, z: 63 }, { x: -8, z: 72 },
+    { x: 0, z: 96 }, { x: 8, z: 114 }, { x: -8, z: 138 }, { x: 1, z: 157 }, { x: -8, z: 173 }] as const;
+export const SLED_ICE = [{ x: -2, z: 23 }, { x: 6, z: 49 }, { x: -5, z: 80 },
+    { x: -2, z: 109 }, { x: 6, z: 140 }, { x: -5, z: 170 }] as const;
 export const SLED_GIFTS = [
     { x: -8, z: 8, y: .5 }, { x: 4, z: 9, y: .5 }, { x: -6, z: 19, y: 2.7 },
     { x: 3, z: 20, y: .5 }, { x: 10, z: 30, y: .5 }, { x: -3, z: 30, y: .5 },
     { x: 5, z: 39, y: 2.7 }, { x: -9, z: 43, y: .5 }, { x: 0, z: 42, y: .5 },
     { x: 9, z: 54, y: .5 }, { x: -4, z: 60, y: 2.7 }, { x: 3, z: 65, y: .5 },
     { x: -10, z: 67, y: .5 }, { x: 6, z: 78, y: 2.7 }, { x: 0, z: 84, y: .5 },
-    { x: -9, z: 87, y: .5 }, { x: 10, z: 87, y: .5 }
+    { x: -9, z: 87, y: .5 }, { x: 10, z: 87, y: .5 },
+    { x: -6, z: 104, y: 2.7 }, { x: 3, z: 106, y: .5 }, { x: 10, z: 116, y: .5 },
+    { x: 5, z: 127, y: 2.7 }, { x: -9, z: 131, y: .5 }, { x: 0, z: 133, y: .5 },
+    { x: -4, z: 151, y: 2.7 }, { x: 9, z: 153, y: .5 }, { x: -10, z: 160, y: .5 },
+    { x: 6, z: 169, y: 2.7 }, { x: 0, z: 175, y: .5 }, { x: -9, z: 177, y: .5 }
 ] as const;
 
 export interface SledInput { x: number; z: number; sequence: number; updatedAt: number }
@@ -24,7 +32,7 @@ export interface SledRacer {
 }
 export interface SledState {
     order: string[]; racers: Record<string, SledRacer>; inputs: Record<string, SledInput>;
-    collected: number[]; time: number; endsAt: number; finished: boolean;
+    collected: number[]; time: number; startsAt: number; endsAt: number; finished: boolean;
 }
 export const sledState = (round: Round): SledState => round.data as SledState;
 const clamp = (n: number, min: number, max: number): number => Math.max(min, Math.min(max, n));
@@ -36,7 +44,7 @@ export function createSledRound(ids: string[]): Round {
         order: [...ids], racers: Object.fromEntries(ids.map((id, i) => [id, {
             x: (i % 6 - 2.5) * 3.5, z: Math.floor(i / 6) * 2, y: 0, vy: 0, speed: 0, score: 0, spin: 0, hazardCooldown: 0, rampCooldown: 0
         }])), inputs: Object.fromEntries(ids.map((id) => [id, { x: 0, z: 0, sequence: 0, updatedAt: now - 1000 }])),
-        collected: [], time: now, endsAt: now + SLED_DURATION, finished: false
+        collected: [], time: now, startsAt: now + SLED_COUNTDOWN, endsAt: now + SLED_COUNTDOWN + SLED_DURATION, finished: false
     } satisfies SledState };
 }
 
@@ -49,7 +57,7 @@ export function stepSledRacer(racer: SledRacer, input: SledInput, time: number):
     const active = time - input.updatedAt <= 700 && racer.spin <= 0;
     const oldZ = racer.z;
     const throttle = active ? input.z : 0;
-    racer.speed = clamp(racer.speed + (throttle > 0 ? throttle * 24 : throttle < 0 ? throttle * 20 : -4) * dt, 0, 8);
+    racer.speed = clamp(racer.speed + (throttle > 0 ? throttle * 24 : throttle < 0 ? throttle * 20 : -4) * dt, 2, 8);
     racer.x = clamp(racer.x + (active ? input.x : 0) * 7 * dt, -SLED_WIDTH, SLED_WIDTH);
     racer.z = clamp(racer.z + racer.speed * dt, 0, SLED_LENGTH);
     if (racer.z === SLED_LENGTH) racer.speed = 0;
@@ -71,6 +79,10 @@ export function stepSledRacer(racer: SledRacer, input: SledInput, time: number):
 
 /** Advance one fixed host step; positions and scores are never supplied by clients. */
 export function stepSled(data: SledState): void {
+    if (data.time < data.startsAt) {
+        data.time += SLED_STEP;
+        return;
+    }
     for (const id of data.order) {
         stepSledRacer(data.racers[id]!, data.inputs[id]!, data.time);
     }
@@ -91,8 +103,11 @@ export function tickSled(round: Round, now: number): ReturnType<NonNullable<impo
     if (previous.finished || now < previous.time + SLED_STEP) return null;
     const data = structuredClone(previous);
     const steps = Math.floor((Math.min(now, data.endsAt) - data.time) / SLED_STEP);
-    for (let i = 0; i < steps; i++) stepSled(data);
-    if (now >= data.endsAt) {
+    for (let i = 0; i < steps; i++) {
+        stepSled(data);
+        if (data.order.some((id) => data.racers[id]!.z >= SLED_LENGTH)) break;
+    }
+    if (now >= data.endsAt || data.order.some((id) => data.racers[id]!.z >= SLED_LENGTH)) {
         data.finished = true;
         return { round: { ...round, data }, placements: rankCompetitors(data.order.map((id) => ({ players: [id], value: data.racers[id]!.score }))) };
     }
@@ -138,7 +153,7 @@ export function createSledPlayback(initial: SledState, playerId: string): {
                 // Bound catch-up after a suspended tab or a prolonged disconnect.
                 let time = Math.max(state.time, targetTime - 2000);
                 for (; time + SLED_STEP <= targetTime && !state.finished; time += SLED_STEP) {
-                    stepSledRacer(next, inputAt(time, state), time);
+                    if (time >= state.startsAt && time < state.endsAt) stepSledRacer(next, inputAt(time, state), time);
                 }
                 const alpha = accumulator / SLED_STEP;
                 correction.x += previous.x + (predicted.x - previous.x) * alpha - next.x;
@@ -159,7 +174,7 @@ export function createSledPlayback(initial: SledState, playerId: string): {
                 if (predicted && previous && !latest.finished) {
                     simulationTime = Math.max(latest.time, hostNow - 2000);
                     while (simulationTime + SLED_STEP <= hostNow) {
-                        stepSledRacer(predicted, inputAt(simulationTime, latest), simulationTime);
+                        if (simulationTime >= latest.startsAt && simulationTime < latest.endsAt) stepSledRacer(predicted, inputAt(simulationTime, latest), simulationTime);
                         simulationTime += SLED_STEP;
                     }
                     previous = { ...predicted };
@@ -169,7 +184,7 @@ export function createSledPlayback(initial: SledState, playerId: string): {
                 accumulator += dt;
                 while (accumulator >= SLED_STEP) {
                     previous = { ...predicted };
-                    stepSledRacer(predicted, inputAt(simulationTime, latest), simulationTime);
+                    if (simulationTime >= latest.startsAt && simulationTime < latest.endsAt) stepSledRacer(predicted, inputAt(simulationTime, latest), simulationTime);
                     simulationTime += SLED_STEP;
                     accumulator -= SLED_STEP;
                 }
