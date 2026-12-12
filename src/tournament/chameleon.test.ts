@@ -89,7 +89,6 @@ describe('Chameleon', () => {
         expect(data(caught.round)).toMatchObject({ phase: 'between', winner: 'chameleon', roundWins: { [spy]: 1 } });
 
         round = clues(chameleon.createRound(players));
-        const spy2 = data(round).chameleon;
         for (const [index, id] of players.entries()) {
             const result = chameleon.play(round, id, { type: 'vote', target: players[index ^ 1] })!;
             round = result.round;
@@ -121,17 +120,18 @@ describe('Chameleon', () => {
             chameleons.push(data(round).chameleon);
             const result = finishWithGroupWin(round);
             round = result.round;
-            expect(result.placements).toBeUndefined();
             if (roundNumber < 3) {
+                expect(result.placements).toBeUndefined();
                 expect(data(round)).toMatchObject({ phase: 'between', roundNumber });
                 round = chameleon.play(round, players[0]!, { type: 'ready' })!.round;
+                expect(data(round)).toMatchObject({ phase: 'between', ready: [players[0]] });
                 expect(chameleon.play(round, players[0]!, { type: 'ready' })).toBeNull();
                 for (const id of players.slice(1)) round = chameleon.play(round, id, { type: 'ready' })!.round;
                 expect(data(round)).toMatchObject({ phase: 'clues', roundNumber: roundNumber + 1 });
             } else {
                 const wins = Object.fromEntries(players.map((id) => [id, 3 - chameleons.filter((spy) => spy === id).length]));
                 expect(data(round)).toMatchObject({ phase: 'finished', roundNumber, roundWins: wins });
-                expect(result.placements).toEqual(rankCompetitors(players.map((id) => ({ players: [id], value: wins[id]! }))));
+                expect(result.placements).toEqual(rankCompetitors(data(round).players.map((id) => ({ players: [id], value: wins[id]! }))));
             }
         }
     });

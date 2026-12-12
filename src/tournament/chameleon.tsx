@@ -7,7 +7,7 @@ import type { GamePlugin, Placements, PlayerGameProps, Round } from './types';
 export const CHAMELEON_CATEGORIES = [
     { name: 'Holiday treats', words: ['Gingerbread', 'Candy cane', 'Fruitcake', 'Hot chocolate', 'Eggnog', 'Cookies', 'Peppermint', 'Pudding', 'Yule log', 'Marshmallow', 'Gumdrop', 'Sugarplum', 'Fruit tart', 'Toffee', 'Fudge', 'Shortbread'] },
     { name: 'Winter things', words: ['Snowman', 'Icicle', 'Sled', 'Scarf', 'Snowflake', 'Fireplace', 'Mittens', 'Skates', 'Aurora', 'Snow boots', 'Thermos', 'Hot water bottle', 'Wool hat', 'Snow shovel', 'Snow globe', 'North wind'] },
-    { name: 'Animals', words: ['Penguin', 'Reindeer', 'Fox', 'Polar bear', 'Owl', 'Seal', 'Rabbit', 'Wolf', 'Arctic hare', 'Moose', 'Caribou', 'Lynx', 'Musk ox', 'Ermine', 'Ptarmigan', 'Hare'] },
+    { name: 'Animals', words: ['Penguin', 'Reindeer', 'Fox', 'Polar bear', 'Owl', 'Seal', 'Rabbit', 'Wolf', 'Arctic hare', 'Moose', 'Caribou', 'Lynx', 'Musk ox', 'Ermine', 'Ptarmigan', 'Wolverine'] },
     { name: 'Celebrations', words: ['Birthday', 'Wedding', 'Parade', 'Fireworks', 'Carnival', 'Picnic', 'Concert', 'Festival', 'New Year', 'Graduation', 'Baby shower', 'Holiday party', 'Bonfire', 'Masquerade', 'Street fair', 'Reunion'] }
 ];
 
@@ -95,8 +95,7 @@ function ChameleonView({ round, playerId, players, send }: PlayerGameProps): Rea
             <ChameleonArt />
         </div>
         <div className="chameleon-board">
-            <span className="eyebrow">ROUND {data.roundNumber} OF 3</span>
-            <span className="eyebrow">CATEGORY</span>
+            <span className="eyebrow">ROUND {data.roundNumber} OF 3 · CATEGORY</span>
             <h3>{data.category}</h3>
             <div className="chameleon-words">{data.words.map((word) => <span key={word}>{word}</span>)}</div>
         </div>
