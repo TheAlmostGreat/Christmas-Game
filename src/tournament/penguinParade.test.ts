@@ -7,7 +7,7 @@ import { startPreview, tickPreview } from './preview';
 import type { Round } from './types';
 
 const state = (round: Round): RushState => round.data as RushState;
-const racer = (x: number, z: number): RushPlayer => ({ x, z, hits: 0, movedAt: 10_000, safeUntil: 10_000, eliminatedAt: null, hitPenguins: [] });
+const racer = (x: number, z: number): RushPlayer => ({ x, z, hits: 0, movedAt: 10_000, eliminatedAt: null });
 const penguin = (giant = false, z = 0): Penguin => ({ id: 1, spawnAt: 10_000, z, speed: 3, giant });
 const setup = (round: Round, racers: Record<string, RushPlayer>, penguins: Penguin[]): Round =>
     ({ ...round, data: { ...state(round), racers, penguins } });
@@ -32,6 +32,12 @@ describe('Penguin Parade survival rush', () => {
         const late = wave.filter((item) => item.spawnAt >= 65_000);
         expect(late.length).toBeGreaterThan(early.length);
         expect(Math.min(...late.map((item) => item.speed))).toBeGreaterThan(Math.max(...early.map((item) => item.speed)));
+        for (let level = 0; level < 12; level++) {
+            const slice = wave.filter((item) => rushDifficulty(item.spawnAt - 10_000) === level);
+            expect(slice.some((item) => item.z < -6.5)).toBe(true);
+            expect(slice.some((item) => item.z > 6.5)).toBe(true);
+        }
+        expect(late.length).toBeGreaterThan(early.length * 2);
         expect(wave.filter((item) => penguinPosition(item, 20_000)).length).toBeGreaterThan(15);
         const first = wave[0]!;
         expect(penguinPosition(first, first.spawnAt - 1)).toBeNull();
@@ -110,7 +116,7 @@ describe('Penguin Parade survival rush', () => {
         let frequent = round;
         for (let time = 10_100; time <= 14_000; time += 100) frequent = penguinParade.tick!(frequent, time)!.round;
         expect(state(delayed).racers).toEqual(state(frequent).racers);
-        expect(state(delayed).racers['one']).toMatchObject({ x: 1.8, z: 0, hits: 1, eliminatedAt: null });
+        expect(state(delayed).racers['one']).toMatchObject({ x: 5.4, z: 0, hits: 3, eliminatedAt: null });
         expect(state(delayed).racers['two']!.hits).toBe(0);
         expect(state(delayed).penguins).toEqual(state(round).penguins);
         expect(penguinPosition(state(delayed).penguins![0]!, 14_000)).toEqual({ x: 3, z: 0 });
@@ -130,9 +136,43 @@ describe('Penguin Parade survival rush', () => {
         const round = setup(penguinParade.createRound(['one', 'two']), { one: racer(0, .9), two: racer(0, 5) }, [penguin()]);
         const data = state(round), now = 13_000;
         const result = moveRush(data, 'one', { x: 0, z: .1 }, now);
-        expect(result.racers['one']).toMatchObject({ x: 1.8, z: .1, hits: 1, safeUntil: 13_550 });
+        expect(result.racers['one']!.x).toBeCloseTo(1.8);
+        expect(result.racers['one']!.z).toBeCloseTo(.65);
+        expect(result.racers['one']!.hits).toBe(1);
         expect(result.penguins).toEqual(data.penguins);
         expect(advanceRush(result, now).racers['one']!.hits).toBe(1);
+    });
+
+    it('does not let a player move through the same penguin after repeated bumps', () => {
+        const round = setup(penguinParade.createRound(['one', 'two']), { one: racer(1, 0), two: racer(0, 5) }, [penguin()]);
+        let data = state(round);
+        for (let i = 1; i <= 3; i++) {
+            data = moveRush(data, 'one', { x: -1, z: 0 }, 13_000);
+            expect(data.racers['one']!.hits).toBe(i);
+            expect(data.racers['one']!.x).toBeGreaterThan(.65);
+        }
+        const behind = moveRush({ ...data, racers: { ...data.racers, one: racer(-1, 0) } }, 'one', { x: 1, z: 0 }, 13_000);
+        expect(behind.racers['one']!.x).toBeLessThan(-.65);
+    });
+
+    it('does not grant immunity to another penguin immediately after a hit', () => {
+        const round = setup(penguinParade.createRound(['one', 'two']), { one: racer(0, 0), two: racer(0, 5) }, [
+            penguin(), { ...penguin(), id: 2, spawnAt: 10_100 }
+        ]);
+        const result = advanceRush(state(round), 13_500);
+        expect(result.racers['one']!.hits).toBeGreaterThanOrEqual(2);
+    });
+
+    it('reaches campers at both side edges throughout seeded rounds', () => {
+        const initial = state(penguinParade.createRound(['one', 'two']));
+        for (const waveSeed of [1, 42, 100, 999]) {
+            const result = advanceRush({
+                ...initial, waveSeed,
+                racers: { one: racer(-6.9, -7), two: racer(-6.9, 7) }
+            }, initial.deadline);
+            expect(result.racers['one']!.eliminatedAt).not.toBeNull();
+            expect(result.racers['two']!.eliminatedAt).not.toBeNull();
+        }
     });
 
     it('continues for sixty seconds with survivors tied and eliminated players ranked by survival', () => {
