@@ -10,8 +10,21 @@ export const GRID = 6;
 export const CELLS = GRID * GRID;
 export const READY_MS = 3_000;
 export const ROUND_MS = 45_000;
-/** How long a penguin or portrait stays up and can be hit. */
-export const VISIBLE_MS = 550;
+
+/** How long each target type stays up and can be hit, in milliseconds. */
+export const PENGUIN_VISIBLE_MS = 500;
+
+export const PORTRAIT_VISIBLE_MS = 750;
+
+/**
+ * Return the display duration for a target type.
+ * @param kind - The target type.
+ * @returns The duration in milliseconds.
+ */
+export function visibleMs(kind: Spawn['kind']): number {
+    return kind === 'penguin' ? PENGUIN_VISIBLE_MS : PORTRAIT_VISIBLE_MS;
+}
+
 /** Small allowance for a swing that lands while the target is sinking. */
 export const HIT_GRACE_MS = 60;
 export const SWING_COOLDOWN_MS = 250;
@@ -75,10 +88,10 @@ function seededRandom(seed: string): () => number {
     };
 }
 
-function spawnTimes(random: () => number, perSecond: number): number[] {
+function spawnTimes(random: () => number, perSecond: number, visible: number): number[] {
     const meanGap = Math.round(1000 / perSecond), times: number[] = [];
     let at = 300 + Math.floor(random() * meanGap);
-    while (at <= ROUND_MS - VISIBLE_MS) {
+    while (at <= ROUND_MS - visible) {
         times.push(at);
         // Gaps shrink as the round goes on, so the action builds towards the end.
         const ramp = 1.3 - 0.5 * at / ROUND_MS;
@@ -94,15 +107,15 @@ export function whackSchedule(seed: string, players: number): Spawn[] {
     if (cached) return cached;
     const random = seededRandom(seed);
     const events = [
-        ...spawnTimes(random, penguinRate(players)).map((at) => ({ at, kind: 'penguin' as const })),
-        ...spawnTimes(random, portraitRate(players)).map((at) => ({ at, kind: 'portrait' as const }))
+        ...spawnTimes(random, penguinRate(players), PENGUIN_VISIBLE_MS).map((at) => ({ at, kind: 'penguin' as const })),
+        ...spawnTimes(random, portraitRate(players), PORTRAIT_VISIBLE_MS).map((at) => ({ at, kind: 'portrait' as const }))
     ].sort((a, b) => a.at - b.at || (a.kind < b.kind ? -1 : 1));
     const freeAt = Array<number>(CELLS).fill(0), spawns: Spawn[] = [];
     for (const event of events) {
         const free = freeAt.flatMap((time, cell) => time <= event.at ? [cell] : []);
         if (free.length === 0) continue;
         const cell = free[Math.floor(random() * free.length)]!;
-        freeAt[cell] = event.at + VISIBLE_MS + CELL_REST_MS;
+        freeAt[cell] = event.at + visibleMs(event.kind) + CELL_REST_MS;
         spawns.push({ ...event, cell, target: event.kind === 'portrait' ? Math.floor(random() * players) : -1 });
     }
     if (scheduleCache.size > 8) scheduleCache.clear();
@@ -112,7 +125,7 @@ export function whackSchedule(seed: string, players: number): Spawn[] {
 
 /** Index of the spawn that can be hit in this cell at the given round time, or -1. */
 export function spawnAt(spawns: readonly Spawn[], cell: number, elapsed: number): number {
-    return spawns.findIndex((spawn) => spawn.cell === cell && elapsed >= spawn.at && elapsed < spawn.at + VISIBLE_MS + HIT_GRACE_MS);
+    return spawns.findIndex((spawn) => spawn.cell === cell && elapsed >= spawn.at && elapsed < spawn.at + visibleMs(spawn.kind) + HIT_GRACE_MS);
 }
 
 function finish(round: Round, data: WhackState): { round: Round; placements: Placements } {
@@ -127,33 +140,33 @@ const unitHash = (text: string): number => hashSeed(text) / 4294967296;
 
 // Scene geometry in SVG units. Row 0 is furthest away.
 const VIEW_W = 1000, VIEW_H = 680;
-const ROW_SCALE = Array.from({ length: GRID }, (_, row) => .6 + .08 * row);
-const ROW_Y = ROW_SCALE.reduce<number[]>((ys, scale, row) => [...ys, row === 0 ? 330 : ys[row - 1]! + 68 * (ROW_SCALE[row - 1]! + scale) / 2], []);
+const ROW_SCALE = Array.from({ length: GRID }, (_, row) => .72 + .055 * row);
+const ROW_Y = ROW_SCALE.reduce<number[]>((ys, scale, row) => [...ys, row === 0 ? 330 : ys[row - 1]! + 60 * (ROW_SCALE[row - 1]! + scale) / 2], []);
 export const holePosition = (cell: number): { x: number; y: number; s: number } => {
     const row = Math.floor(cell / GRID), column = cell % GRID, s = ROW_SCALE[row]!;
     return { x: VIEW_W / 2 + (column - (GRID - 1) / 2) * 148 * s, y: ROW_Y[row]!, s };
 };
 const HIDDEN_DROP = 118;
 
-function riseOffset(age: number): number {
-    if (age < 0 || age >= VISIBLE_MS) return HIDDEN_DROP;
+function riseOffset(age: number, visible: number): number {
+    if (age < 0 || age >= visible) return HIDDEN_DROP;
     const up = 90, down = 100;
     if (age < up) { const t = age / up; return HIDDEN_DROP * (1 - t) * (1 - t) - 10 * Math.sin(Math.PI * t); }
-    if (age > VISIBLE_MS - down) { const t = (age - (VISIBLE_MS - down)) / down; return HIDDEN_DROP * t * t; }
+    if (age > visible - down) { const t = (age - (visible - down)) / down; return HIDDEN_DROP * t * t; }
     return 0;
 }
 
 function Hole(): React.ReactNode {
     return <>
-        <ellipse cx="0" cy="4" rx="60" ry="24" fill="#BFE6F4" />
-        <ellipse cx="0" cy="0" rx="52" ry="19" fill="#0B3550" />
-        <ellipse cx="0" cy="3" rx="44" ry="13" fill="#124B6E" />
+        <ellipse cx="0" cy="4" rx="60" ry="32" fill="#BFE6F4" />
+        <ellipse cx="0" cy="0" rx="52" ry="26" fill="#0B3550" />
+        <ellipse cx="0" cy="3" rx="44" ry="18" fill="#124B6E" />
         <path d="M-40 -6 Q-18 -14 8 -12" fill="none" stroke="#5FB4D6" strokeWidth="3" strokeLinecap="round" opacity=".7" />
     </>;
 }
 
 function HoleLip(): React.ReactNode {
-    return <path d="M-53 1 Q-50 22 0 23 Q50 22 53 1 Q46 15 0 16 Q-46 15 -53 1 Z" fill="#F4FBFF" />;
+    return <path d="M-53 1 Q-50 29 0 30 Q50 29 53 1 Q46 21 0 22 Q-46 21 -53 1 Z" fill="#F4FBFF" />;
 }
 
 function Penguin({ dizzy }: { dizzy: boolean }): React.ReactNode {
@@ -239,7 +252,7 @@ function Backdrop(): React.ReactNode {
         <rect y="232" width={VIEW_W} height={VIEW_H - 232} fill="url(#whack-water)" />
         <path d="M0 250 Q60 244 120 250 T240 250 T360 250 T480 250 T600 250 T720 250 T840 250 T960 250 T1080 250" fill="none" stroke="#7CC4E2" strokeWidth="3" opacity=".6" />
         <ChristmasTreeFloe />
-        <path d="M260 286 Q330 270 420 280 Q500 268 590 280 Q680 270 750 286 L880 420 Q960 540 1000 600 V680 H0 V600 Q40 540 120 420 Z" fill="url(#whack-ice)" stroke="#9CCFE1" strokeWidth="4" />
+        <path d="M180 286 Q330 270 420 280 Q500 268 590 280 Q680 270 820 286 L910 420 Q975 540 1000 600 V680 H0 V600 Q25 540 90 420 Z" fill="url(#whack-ice)" stroke="#9CCFE1" strokeWidth="4" />
         <path d="M200 380 Q260 372 300 384 M720 360 Q780 366 800 380 M80 600 Q140 590 200 604 M820 620 Q880 610 940 624" fill="none" stroke="#BFE0EE" strokeWidth="4" strokeLinecap="round" />
     </>;
 }
@@ -276,14 +289,15 @@ function WhackView({ round, playerId, players, player, send, hostClockOffset = 0
         for (let index = 0; index < spawns.length; index++) {
             const spawn = spawns[index]!;
             if (spawn.at > elapsed) break;
-            if (spawn.at + VISIBLE_MS + BONK_MS < elapsed) continue;
+            const visible = visibleMs(spawn.kind);
+            if (spawn.at + visible + BONK_MS < elapsed) continue;
             const claim = data.claims[index];
             if (claim) {
                 const since = hostNow - claim.at;
                 if (since >= BONK_MS || since < 0) continue;
                 const squash = since < 90 ? 1 - .3 * since / 90 : .7;
                 shown.push({ index, spawn, claim, squash, offset: since < 90 ? 0 : HIDDEN_DROP * Math.min(1, (since - 90) / (BONK_MS - 90)) });
-            } else if (elapsed < spawn.at + VISIBLE_MS) shown.push({ index, spawn, squash: 1, offset: riseOffset(elapsed - spawn.at) });
+            } else if (elapsed < spawn.at + visible) shown.push({ index, spawn, squash: 1, offset: riseOffset(elapsed - spawn.at, visible) });
         }
     }
 
@@ -365,7 +379,7 @@ function WhackView({ round, playerId, players, player, send, hostClockOffset = 0
                 onContextMenu={(event) => { event.preventDefault(); }}>
                 <defs>
                     <clipPath id={`${clipId}-hole`} clipPathUnits="userSpaceOnUse">
-                        <rect x="-80" y="-240" width="160" height="240" /><ellipse cx="0" cy="0" rx="52" ry="19" />
+                        <rect x="-80" y="-240" width="160" height="240" /><ellipse cx="0" cy="0" rx="52" ry="26" />
                     </clipPath>
                     <clipPath id={clipId} clipPathUnits="userSpaceOnUse"><circle cx="0" cy="-66" r="37" /></clipPath>
                 </defs>
@@ -453,7 +467,7 @@ export const penguinWhack: GamePlugin = {
         if (last !== undefined && at - last < SWING_COOLDOWN_MS) return null;
         const spawns = whackSchedule(data.seed, data.order.length);
         const claims = Object.fromEntries(Object.entries(data.claims)
-            .filter(([index]) => data.startsAt + spawns[Number(index)]!.at + VISIBLE_MS + CLAIM_KEEP_MS > now));
+            .filter(([index]) => data.startsAt + spawns[Number(index)]!.at + visibleMs(spawns[Number(index)]!.kind) + CLAIM_KEEP_MS > now));
         const index = spawnAt(spawns, cell, at - data.startsAt);
         let result: SwingResult = 'miss';
         if (index >= 0) {
@@ -484,7 +498,7 @@ export const penguinWhack: GamePlugin = {
         for (let spawnIndex = 0; spawnIndex < spawns.length; spawnIndex++) {
             const spawn = spawns[spawnIndex]!;
             if (spawn.at > elapsed) break;
-            if (elapsed >= spawn.at + VISIBLE_MS || data.claims[spawnIndex]) continue;
+            if (elapsed >= spawn.at + visibleMs(spawn.kind) || data.claims[spawnIndex]) continue;
             const roll = unitHash(`${data.seed}:${spawnIndex}:${id}`);
             // Bots occasionally whack a portrait by mistake and sometimes miss a penguin entirely.
             if (spawn.kind === 'portrait' ? roll > .12 : roll > .8) continue;
