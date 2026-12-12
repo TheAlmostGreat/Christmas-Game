@@ -163,6 +163,18 @@ describe('Penguin Parade survival rush', () => {
         expect(result.racers['one']!.hits).toBeGreaterThanOrEqual(2);
     });
 
+    it('reaches campers at both side edges throughout seeded rounds', () => {
+        const initial = state(penguinParade.createRound(['one', 'two']));
+        for (const waveSeed of [1, 42, 100, 999]) {
+            const result = advanceRush({
+                ...initial, waveSeed,
+                racers: { one: racer(-6.9, -7), two: racer(-6.9, 7) }
+            }, initial.deadline);
+            expect(result.racers['one']!.eliminatedAt).not.toBeNull();
+            expect(result.racers['two']!.eliminatedAt).not.toBeNull();
+        }
+    });
+
     it('continues for sixty seconds with survivors tied and eliminated players ranked by survival', () => {
         const initial = penguinParade.createRound(['one', 'two', 'three', 'four']);
         const round = setup(initial, {

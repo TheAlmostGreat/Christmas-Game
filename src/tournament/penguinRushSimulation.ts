@@ -54,7 +54,7 @@ export function createPenguins(seed: number, startsAt: number): Penguin[] {
             speed: 2.8 + difficulty * .25 + random() * .8,
             giant: random() < .12 + difficulty * .035
         });
-        elapsed += 400 * Math.pow(.90, difficulty) * (.75 + random() * .5);
+        elapsed += 360 * Math.pow(.90, difficulty) * (.75 + random() * .5);
     }
     return penguins;
 }
