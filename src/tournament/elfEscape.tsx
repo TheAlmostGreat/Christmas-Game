@@ -3,7 +3,7 @@ import type { GamePlugin, PlayerGameProps, Round } from './types';
 import { rankCompetitors } from './scoring';
 import PartyArena from './PartyArena';
 import { VirtualJoystick } from './VirtualJoystick';
-import { caughtByElf, caughtByElfPoints, createElfMazes, elfPosition, MAZE_COUNTDOWN_MS, MAZE_INPUT_LEASE_MS, MAZE_SAFE_MS, MAZE_SPEED, MAZE_STEP_MS,
+import { createElfMazes, elfCanSee, elfPose, MAZE_COUNTDOWN_MS, MAZE_INPUT_LEASE_MS, MAZE_SAFE_MS, MAZE_SPEED, MAZE_STEP_MS,
     mazeDirections, mazeNeighbour, mazePoint, mazeRoute, moveMazePoint, type ElfMaze, type MazeDirection, type MazePoint } from './elfMaze';
 import '../styles/elf-escape.css';
 
@@ -11,6 +11,7 @@ export interface MazeRunner {
     stage: number; cell: number; revision: number; lastMove: number; checkedAt: number;
     safeUntil: number; catches: number; splits: number[]; finishMs: number | null;
     position: MazePoint; input: MazePoint; inputUntil: number;
+    disguised: boolean; guards: ({ position: MazePoint; facing: number } | null)[];
 }
 export interface ElfEscapeState {
     order: string[]; mazes: ElfMaze[]; runners: Record<string, MazeRunner>;
@@ -26,59 +27,84 @@ function create(ids: string[], preview: boolean): Round {
         order: [...ids], mazes, startsAt, finished: false, previewBots: preview ? ids.slice(1) : [], nextBotMove: startsAt + 650,
         runners: Object.fromEntries(ids.map((id) => [id, { stage: 0, cell: mazes[0]!.start, revision: 0,
             position: mazePoint(mazes[0]!, mazes[0]!.start), input: { x: 0, z: 0 }, inputUntil: startsAt,
+            disguised: preview && id !== ids[0], guards: [],
             lastMove: startsAt - MAZE_STEP_MS, checkedAt: startsAt, safeUntil: startsAt + MAZE_SAFE_MS, catches: 0, splits: [], finishMs: null }]))
     } satisfies ElfEscapeState };
 }
 
-function checkRunner(data: ElfEscapeState, runner: MazeRunner, now: number): MazeRunner {
-    if (runner.finishMs !== null || now < data.startsAt) return runner;
-    const maze = data.mazes[runner.stage]!;
-    const caught = now >= runner.safeUntil && caughtByElfPoints(maze, runner.position, runner.position,
-        Math.max(runner.checkedAt, runner.safeUntil) - data.startsAt, now - data.startsAt);
-    return caught ? { ...runner, cell: maze.start, catches: runner.catches + 1, revision: runner.revision + 1,
-        position: mazePoint(maze, maze.start), input: { x: 0, z: 0 }, inputUntil: now,
-        checkedAt: now, lastMove: now, safeUntil: now + MAZE_SAFE_MS } : { ...runner, checkedAt: now };
+function guardStep(maze: ElfMaze, runner: MazeRunner, next: MazePoint, from: number, until: number, startsAt: number): { guards: MazeRunner['guards']; caught: boolean } {
+    let caught = false;
+    const guards = maze.patrols.map((patrol, i) => {
+        const previous = runner.guards[i], pose = previous ?? elfPose(maze, patrol, from - startsAt);
+        const endPose = previous ?? elfPose(maze, patrol, until - startsAt);
+        const sees = !runner.disguised && (elfCanSee(maze, pose.position, pose.facing, runner.position)
+            || elfCanSee(maze, endPose.position, endPose.facing, next));
+        if (!previous && !sees) return null;
+        const position = { ...pose.position };
+        let facing = pose.facing, remaining = MAZE_SPEED * 1.25 * (until - from) / 1000;
+        while (remaining > .00001) {
+            const cell = Math.round(position.z) * maze.size + Math.round(position.x);
+            const target = Math.round(next.z) * maze.size + Math.round(next.x);
+            const route = mazeRoute(maze, cell, target), center = mazePoint(maze, cell);
+            let waypoint = route.length > 1 ? mazePoint(maze, route[1]!) : next;
+            if (route.length > 1 && ((waypoint.x !== center.x && Math.abs(position.z - center.z) > .01)
+                || (waypoint.z !== center.z && Math.abs(position.x - center.x) > .01))) waypoint = center;
+            const dx = waypoint.x - position.x, dz = waypoint.z - position.z, distance = Math.hypot(dx, dz);
+            if (distance < .00001) break;
+            const step = Math.min(remaining, distance);
+            position.x += dx / distance * step; position.z += dz / distance * step;
+            facing = Math.atan2(dx, dz); remaining -= step;
+        }
+        const ax = pose.position.x - runner.position.x, az = pose.position.z - runner.position.z;
+        const bx = position.x - next.x, bz = position.z - next.z, vx = bx - ax, vz = bz - az;
+        const length = vx * vx + vz * vz, t = length ? Math.max(0, Math.min(1, -(ax * vx + az * vz) / length)) : 0;
+        if (Math.hypot(ax + vx * t, az + vz * t) < .55) caught = true;
+        return { position, facing };
+    });
+    return { guards, caught };
 }
 
 function moveRunner(data: ElfEscapeState, runner: MazeRunner, direction: MazeDirection, now: number): MazeRunner | null {
     const maze = data.mazes[runner.stage]!, next = mazeNeighbour(maze, runner.cell, direction);
     if (next === null || maze.walls.includes(next)) return null;
-    if (now >= runner.safeUntil && caughtByElf(maze, runner.cell, now - data.startsAt, now - data.startsAt, next)) {
+    const guard = now >= runner.safeUntil ? guardStep(maze, runner, mazePoint(maze, next), now, now, data.startsAt) : { guards: runner.guards, caught: false };
+    if (guard.caught) {
         return { ...runner, cell: maze.start, catches: runner.catches + 1, revision: runner.revision + 1,
             position: mazePoint(maze, maze.start), input: { x: 0, z: 0 }, inputUntil: now,
-            checkedAt: now, lastMove: now, safeUntil: now + MAZE_SAFE_MS };
+            checkedAt: now, lastMove: now, safeUntil: now + MAZE_SAFE_MS, guards: [], disguised: false };
     }
-    const moved = { ...runner, cell: next, position: mazePoint(maze, next), revision: runner.revision + 1, lastMove: now, checkedAt: now };
+    const moved = { ...runner, guards: guard.guards, cell: next, position: mazePoint(maze, next), revision: runner.revision + 1, lastMove: now, checkedAt: now };
     if (next !== maze.exit) return moved;
     const elapsed = now - data.startsAt, stage = runner.stage + 1;
     return { ...moved, stage, cell: data.mazes[stage]?.start ?? next,
         position: data.mazes[stage] ? mazePoint(data.mazes[stage], data.mazes[stage].start) : moved.position,
         splits: [...runner.splits, elapsed - runner.splits.reduce((sum, time) => sum + time, 0)],
-        safeUntil: now + MAZE_SAFE_MS, finishMs: stage === 3 ? elapsed : null };
+        safeUntil: now + MAZE_SAFE_MS, guards: [], finishMs: stage === 3 ? elapsed : null };
 }
 
 function advanceRunner(data: ElfEscapeState, runner: MazeRunner, now: number): MazeRunner {
     if (runner.finishMs !== null || now < data.startsAt || now <= runner.checkedAt) return runner;
     let current = runner;
     while (current.checkedAt < now) {
-        if (current.inputUntil <= current.checkedAt) return checkRunner(data, current, now);
+        if (current.inputUntil <= current.checkedAt && !data.mazes[current.stage]!.patrols.length) return { ...current, checkedAt: now };
         const from = current.checkedAt, until = Math.min(now, from + 40);
         const maze = data.mazes[current.stage]!;
         const movingMs = Math.max(0, Math.min(until, current.inputUntil) - from);
         const next = moveMazePoint(maze, current.position, current.input.x * MAZE_SPEED * movingMs / 1000, current.input.z * MAZE_SPEED * movingMs / 1000);
-        if (until >= current.safeUntil && caughtByElfPoints(maze, current.position, next,
-            Math.max(from, current.safeUntil) - data.startsAt, until - data.startsAt)) {
+        const guard = until >= current.safeUntil ? guardStep(maze, current, next, Math.max(from, current.safeUntil), until, data.startsAt)
+            : { guards: current.guards, caught: false };
+        if (guard.caught) {
             current = { ...current, cell: maze.start, position: mazePoint(maze, maze.start), catches: current.catches + 1,
                 revision: current.revision + 1, checkedAt: until, lastMove: until, safeUntil: until + MAZE_SAFE_MS,
-                input: { x: 0, z: 0 }, inputUntil: until };
+                input: { x: 0, z: 0 }, inputUntil: until, guards: [], disguised: false };
             continue;
         }
         const cell = Math.round(next.z) * maze.size + Math.round(next.x);
-        current = { ...current, position: next, cell, checkedAt: until };
+        current = { ...current, guards: guard.guards, position: next, cell, checkedAt: until };
         if (cell === maze.exit) {
             const elapsed = until - data.startsAt, stage = current.stage + 1, nextMaze = data.mazes[stage];
             current = { ...current, stage, cell: nextMaze?.start ?? cell, position: nextMaze ? mazePoint(nextMaze, nextMaze.start) : next,
-                revision: current.revision + 1, input: { x: 0, z: 0 }, inputUntil: until, safeUntil: until + MAZE_SAFE_MS,
+                revision: current.revision + 1, input: { x: 0, z: 0 }, inputUntil: until, safeUntil: until + MAZE_SAFE_MS, guards: [],
                 splits: [...current.splits, elapsed - current.splits.reduce((sum, time) => sum + time, 0)],
                 finishMs: nextMaze ? null : elapsed };
             if (!nextMaze) break;
@@ -195,20 +221,20 @@ function ElfEscapeView({ round, playerId, players, send, hostClockOffset = 0 }: 
             <li key={title} className={me.stage === i ? 'current' : me.stage > i ? 'complete' : ''}>
                 <strong>{i + 1}</strong><span>{title}<small>{data.mazes[i]!.size} × {data.mazes[i]!.size} · {data.mazes[i]!.patrols.length} guards</small></span>
             </li>)}</ol>
-        <p>Find the glowing gold exit on each floor. Avoid the slowly patrolling elves: getting caught restarts only this stage, not your clock. Fastest total time wins.</p>
+        <p>Find the gold exit. Guards see three tiles ahead and chase anyone they spot. Hide as a present before they see you; a disguise cannot stop a chase. Getting caught restarts this stage, not your clock.</p>
         <div className="maze-status" role="status">{countdown ? `Get ready… ${countdown}` : me.finishMs !== null
             ? `Escaped in ${formatMazeTime(me.finishMs)}! ${data.finished ? 'Race complete.' : 'Waiting for the other runners.'}`
-            : `${me.catches ? `Caught ${me.catches} ${me.catches === 1 ? 'time' : 'times'} · ` : ''}Stage ${me.stage + 1} / 3${hostNow < me.safeUntil ? ' · Safe at spawn' : ' · Keep moving!'}`}</div>
+            : `${me.catches ? `Caught ${me.catches} ${me.catches === 1 ? 'time' : 'times'} · ` : ''}Stage ${me.stage + 1} / 3${hostNow < me.safeUntil ? ' · Safe at spawn' : me.guards.some(Boolean) ? ' · Spotted!' : me.disguised ? ' · Disguised' : ' · Keep moving!'}`}</div>
         <div className="maze-scene">
             <PartyArena playerId={scenePlayerId} players={players?.map((player) => player.id === playerId ? { ...player, id: scenePlayerId } : player)} size={maze.size * .8} followCamera={!overview} followCameraZoom={1.4}
                 label="Your private 3D maze. Use arrow keys, WASD, or the joystick to reach the gold exit."
                 actors={[
-                    { id: scenePlayerId, ...position, label: name(playerId), color: '#d94b49' },
+                    { id: scenePlayerId, ...position, label: name(playerId), color: '#d94b49', ...(me.disguised ? { kind: 'gift' as const } : {}) },
                     ...(me.finishMs === null ? maze.patrols.map((patrol, i) => {
-                        const guard = elfPosition(maze, patrol, elapsed), ahead = elfPosition(maze, patrol, elapsed + 50);
-                        return { id: `elf-${me.stage}-${i}`, x: (guard.x - (maze.size - 1) / 2) * 1.6,
-                            z: (guard.z - (maze.size - 1) / 2) * 1.6, kind: 'elf' as const,
-                            facing: Math.atan2(ahead.x - guard.x, ahead.z - guard.z), label: `Elf patrol ${i + 1}`, color: '#4bba83' };
+                        const guard = me.guards[i] ?? elfPose(maze, patrol, elapsed);
+                        return { id: `elf-${me.stage}-${i}`, x: (guard.position.x - (maze.size - 1) / 2) * 1.6,
+                            z: (guard.position.z - (maze.size - 1) / 2) * 1.6, kind: 'elf' as const,
+                            facing: guard.facing, label: `Elf guard ${i + 1}`, color: '#4bba83' };
                     }) : [])
                 ]}
                 props={[
@@ -225,6 +251,8 @@ function ElfEscapeView({ round, playerId, players, send, hostClockOffset = 0 }: 
                 if (!value.x && !value.y) flushInput.current?.();
             }} /></div>
             <div><p>Hold the joystick or arrow keys / WASD to run<br />Gold tile = exit · Green tile = start</p>
+                <button type="button" className="secondary" disabled={!active} aria-pressed={me.disguised}
+                    onClick={() => { send({ disguise: !me.disguised }); }}>{me.disguised ? 'Become an elf' : 'Hide as a present'}</button>{' '}
                 <button type="button" className="secondary" onClick={() => { setOverview(!overview); }}>{overview ? 'Follow my runner' : 'View full maze'}</button></div>
         </div>
         <div className="maze-results">
@@ -236,13 +264,19 @@ function ElfEscapeView({ round, playerId, players, send, hostClockOffset = 0 }: 
 }
 
 export const elfEscape: GamePlugin = {
-    instructions: 'Hold the joystick or arrow keys / WASD to run through each maze. Reach the gold exit and avoid patrolling elves. Getting caught restarts the current stage.',
+    instructions: 'Reach the gold exit. Hide as a present before guards see you; once spotted, they chase until you escape or are caught. Getting caught restarts the current stage.',
     id: 'elf-escape', name: 'Elf Escape', previewPlayerCount: 4,
     createRound: (ids) => create(ids, false), createPreviewRound: (ids) => create(ids, true), addPlayer: (round) => round,
     PlayerView: ElfEscapeView, previewBotAction: () => null,
     play: (round, playerId, action) => {
         const data = state(round), runner = Object.hasOwn(data.runners, playerId) ? data.runners[playerId] : undefined, now = Date.now();
         if (!runner || data.finished || runner.finishMs !== null || now < data.startsAt || typeof action !== 'object' || action === null) return null;
+        if ('disguise' in action) {
+            if (typeof action.disguise !== 'boolean') return null;
+            const checked = advanceRunner(data, runner, now);
+            const next = checked.finishMs === null ? { ...checked, disguised: action.disguise } : checked;
+            return { ...result(round, { ...data, runners: { ...data.runners, [playerId]: next } }), points: 0 };
+        }
         if ('input' in action) {
             const input = action.input;
             if (typeof input !== 'object' || input === null || !('x' in input) || !('z' in input)
@@ -257,7 +291,7 @@ export const elfEscape: GamePlugin = {
         if (now - runner.lastMove < MAZE_STEP_MS
             || !('revision' in action) || action.revision !== runner.revision
             || !('direction' in action) || !mazeDirections.some((direction) => direction === action.direction)) return null;
-        const checked = checkRunner(data, runner, now);
+        const checked = advanceRunner(data, runner, now);
         const next = checked.catches !== runner.catches ? checked : moveRunner(data, checked, action.direction as MazeDirection, now);
         if (!next) return null;
         return { ...result(round, { ...data, runners: { ...data.runners, [playerId]: next } }), points: 0 };
@@ -276,8 +310,6 @@ export const elfEscape: GamePlugin = {
                 const maze = data.mazes[runner.stage]!, route = mazeRoute(maze, runner.cell, maze.exit);
                 const direction = mazeDirections.find((item) => mazeNeighbour(maze, runner.cell, item) === route[1]);
                 if (!direction) throw new Error('An Elf Escape preview runner cannot find the exit.');
-                // Wait for an elf to pass instead of walking into its patrol.
-                if (now >= runner.safeUntil && caughtByElf(maze, runner.cell, now - data.startsAt, now - data.startsAt, route[1])) continue;
                 runners[id] = moveRunner(data, runner, direction, now)!;
             }
         }
