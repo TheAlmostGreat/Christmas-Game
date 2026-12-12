@@ -88,13 +88,13 @@ function shuffle<T>(values: readonly T[]): T[] {
 
 function hostData(round: Round): RoomsData {
     const data = round.data;
-    if (typeof data !== 'object' || data === null || !('kind' in data) || data.kind !== 'host') throw new Error('Invalid Holiday Rooms host state.');
+    if (typeof data !== 'object' || data === null || !('kind' in data) || data.kind !== 'host') throw new Error('Invalid Christmas Kaboom host state.');
     return data as RoomsData;
 }
 
 function createRound(ids: string[]): Round {
     if (ids.length < 6 || ids.length > 24 || new Set(ids).size !== ids.length) {
-        throw new Error('Holiday Rooms needs 6 to 24 different connected players.');
+        throw new Error('Christmas Kaboom needs 6 to 24 different connected players.');
     }
     const shuffledIds = shuffle(ids);
     const teams: Team[] = shuffle(Array.from({ length: ids.length }, (_, i) => i < Math.ceil(ids.length / 2) ? 'festive' : 'mischief'));
@@ -260,7 +260,7 @@ export function HolidayRoomsCard({ card, colorOnly = false }: { card: Card; colo
     const festive = card.team === 'festive';
     return <article className={`holiday-role-card holiday-role-card--${card.team}`} aria-label={colorOnly ? 'Shared team color' : 'Role card'}>
         <div className="holiday-role-card__frame">
-            <p className="holiday-role-card__eyebrow">Holiday Rooms · {colorOnly ? 'Team color' : 'Role card'}</p>
+            <p className="holiday-role-card__eyebrow">Christmas Kaboom · {colorOnly ? 'Team color' : 'Role card'}</p>
             <svg className="holiday-role-card__emblem" viewBox="0 0 100 100" aria-hidden="true" focusable="false">
                 <circle cx="50" cy="50" r="44" fill="var(--cream)" stroke="var(--ink)" strokeWidth="4" />
                 {festive
@@ -282,7 +282,7 @@ export function HolidayRoomsCard({ card, colorOnly = false }: { card: Card; colo
 function RoomsPlayer({ round, playerId, players, send, hostClockOffset }: PlayerGameProps): React.ReactNode {
     const raw = round.data;
     const [show, setShow] = useState<'role' | 'color' | null>(null);
-    if (typeof raw !== 'object' || raw === null || !('kind' in raw) || raw.kind !== 'player') throw new Error('Invalid Holiday Rooms player state.');
+    if (typeof raw !== 'object' || raw === null || !('kind' in raw) || raw.kind !== 'player') throw new Error('Invalid Christmas Kaboom player state.');
     const data = raw as PlayerData;
     if (data.phase === 'setup') return <p>The host is setting up the game. Your secret card will appear when it starts.</p>;
     if (!data.self) return <p>You joined after this game started. Please wait for the next game.</p>;
@@ -360,7 +360,7 @@ export function HolidayRoomsHost({ round, players, send }: { round: Round; playe
 export const holidayRooms: GamePlugin = {
     instructions: 'Discuss and bluff in your assigned room. Choose a leader and exchange travelers; Santa’s team wants Santa and the Spoiler apart, while the Spoiler’s team wants them together.',
     id: 'holiday-rooms',
-    name: 'Holiday Rooms',
+    name: 'Christmas Kaboom',
     manualOnly: true,
     createRound,
     addPlayer: (round) => round,

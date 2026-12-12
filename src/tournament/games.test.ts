@@ -10,7 +10,7 @@ describe('game plugins', () => {
     });
     it('offers only the retained and newly added games', () => {
         expect(games.map((game) => game.id).sort()).toEqual([
-            'ice-bump', 'holiday-rooms', 'chameleon', 'present-pop',
+            'ice-bump', 'holiday-rooms', 'secret-santa', 'chameleon', 'present-pop',
             'gingerbread-slice', 'solstice-sled',
             'garland-gauntlet', 'penguin-parade', 'ice-chipper', 'penguin-whack', 'elf-escape', 'festive-fighters'
         ].sort());

@@ -11,6 +11,10 @@ describe('continuous game action coalescing', () => {
         const parade = round('penguin-parade');
         expect(gameActionCoalesceKey(parade, { target: { x: 1, z: 2 } })).toBe(gameActionCoalesceKey(parade, { direction: { x: 0, z: 0 } }));
         expect(gameActionCoalesceKey(round('solstice-sled'), { sequence: 2, x: 0, z: 0 })).toBeDefined();
+        const santa = round('secret-santa');
+        expect(gameActionCoalesceKey(santa, { type: 'drawing', drawing: [] })).toBe(gameActionCoalesceKey(santa, { type: 'drawing', drawing: [[[1, 2]]] }));
+        expect(gameActionCoalesceKey(santa, { type: 'guesses', guesses: {} })).toBeUndefined();
+        expect(gameActionCoalesceKey(santa, { type: 'drawing' })).not.toBe(gameActionCoalesceKey(round('secret-santa', 'next'), { type: 'drawing' }));
         expect(gameActionCoalesceKey(elf, { input: {} })).not.toBe(gameActionCoalesceKey(round('elf-escape', 'next'), { input: {} }));
     });
 
