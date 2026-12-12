@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { CELLS, LATENCY_ALLOWANCE_MS, penguinWhack, ROUND_MS, SWING_COOLDOWN_MS, VISIBLE_MS, whackSchedule, type WhackState } from './penguinWhack';
+import { CELLS, LATENCY_ALLOWANCE_MS, penguinWhack, PENGUIN_VISIBLE_MS, PORTRAIT_VISIBLE_MS, ROUND_MS, SWING_COOLDOWN_MS, visibleMs, whackSchedule, type WhackState } from './penguinWhack';
 import { PREVIEW_PLAYER_ID, startPreview, tickPreview } from './preview';
 import type { Round } from './types';
 
@@ -20,11 +20,18 @@ describe('Penguin Whack', () => {
             expect(penguins).toBeGreaterThan(schedule.length - penguins);
             for (const [index, spawn] of schedule.entries()) {
                 expect(spawn.cell).toBeGreaterThanOrEqual(0); expect(spawn.cell).toBeLessThan(CELLS);
-                expect(spawn.at + VISIBLE_MS).toBeLessThanOrEqual(ROUND_MS);
-                const overlap = schedule.slice(index + 1).find((other) => other.cell === spawn.cell && other.at < spawn.at + VISIBLE_MS);
+                expect(spawn.at + visibleMs(spawn.kind)).toBeLessThanOrEqual(ROUND_MS);
+                const overlap = schedule.slice(index + 1).find((other) => other.cell === spawn.cell && other.at < spawn.at + visibleMs(spawn.kind));
                 expect(overlap).toBeUndefined();
             }
         }
+    });
+
+    it('keeps penguins up for half a second and portraits up for three quarters of a second', () => {
+        expect(PENGUIN_VISIBLE_MS).toBe(500);
+        expect(PORTRAIT_VISIBLE_MS).toBe(750);
+        expect(visibleMs('penguin')).toBe(500);
+        expect(visibleMs('portrait')).toBe(750);
     });
 
     it('awards +1 for a penguin and -1 for a portrait to the first valid swing only', () => {
