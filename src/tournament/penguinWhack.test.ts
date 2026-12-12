@@ -57,7 +57,7 @@ describe('Penguin Whack', () => {
         let next = penguinWhack.play(round, 'one', { cell: spawn.cell, at: Date.now() })!.round;
         next = penguinWhack.play(next, 'two', { cell: spawn.cell, at: Date.now() })!.round;
         expect(data(next).scores).toEqual({ one: 3, two: 0 });
-        expect(data(next).penguins.one).toBe(1);
+        expect(data(next).penguins['one']).toBe(1);
         expect(data(next).swings.map((swing) => swing.r)).toEqual(['golden', 'taken']);
     });
 
