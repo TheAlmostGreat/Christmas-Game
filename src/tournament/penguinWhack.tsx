@@ -12,9 +12,9 @@ export const READY_MS = 3_000;
 export const ROUND_MS = 45_000;
 
 /** How long each target type stays up and can be hit, in milliseconds. */
-export const PENGUIN_VISIBLE_MS = 500;
+export const PENGUIN_VISIBLE_MS = 750;
 
-export const PORTRAIT_VISIBLE_MS = 750;
+export const PORTRAIT_VISIBLE_MS = 1_000;
 
 /**
  * Return the display duration for a target type.
