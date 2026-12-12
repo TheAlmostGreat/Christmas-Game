@@ -26,14 +26,14 @@ export function GameInstructions({ name, instructions }: Pick<GamePlugin, 'name'
     const [visible, setVisible] = useState(true);
     useEffect(() => scheduleInstructionDismiss(() => { setVisible(false); }), []);
     if (!instructions) return null;
-    return <div className={`game-instructions${visible ? '' : ' game-instructions--hidden'}`}>
-        <button type="button" className="game-instructions__panel" onClick={() => { setVisible(false); }}
-            tabIndex={visible ? 0 : -1} aria-hidden={!visible}>
+    return <button type="button" className={`game-instructions${visible ? '' : ' game-instructions--hidden'}`}
+        onClick={() => { setVisible(false); }} tabIndex={visible ? 0 : -1} aria-hidden={!visible}>
+        <span className="game-instructions__panel">
             <strong>{name}</strong>
             {(Array.isArray(instructions) ? instructions : [instructions]).map((line, index) => <span key={index}>{line}</span>)}
             <small>Tap to dismiss</small>
-        </button>
-    </div>;
+        </span>
+    </button>;
 }
 
 export function withGameEnvironment(View: React.ComponentType<PlayerGameProps>, game?: Pick<GamePlugin, 'name' | 'instructions'>): React.ComponentType<PlayerGameProps> {
