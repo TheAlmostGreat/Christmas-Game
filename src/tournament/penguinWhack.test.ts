@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { CELLS, LATENCY_ALLOWANCE_MS, penguinWhack, PENGUIN_VISIBLE_MS, PORTRAIT_VISIBLE_MS, ROUND_MS, SWING_COOLDOWN_MS, visibleMs, whackSchedule, type WhackState } from './penguinWhack';
+import { CELLS, LATENCY_ALLOWANCE_MS, PENGUIN_VISIBLE_MS, PORTRAIT_VISIBLE_MS, ROUND_MS, SWING_COOLDOWN_MS, type WhackState, penguinWhack, visibleMs, whackSchedule } from './penguinWhack';
 import { PREVIEW_PLAYER_ID, startPreview, tickPreview } from './preview';
 import type { Round } from './types';
 

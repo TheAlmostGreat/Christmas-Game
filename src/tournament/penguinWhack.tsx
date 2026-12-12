@@ -10,10 +10,21 @@ export const GRID = 6;
 export const CELLS = GRID * GRID;
 export const READY_MS = 3_000;
 export const ROUND_MS = 45_000;
-/** How long a penguin or portrait stays up and can be hit. */
+
+/** How long each target type stays up and can be hit, in milliseconds. */
 export const PENGUIN_VISIBLE_MS = 500;
+
 export const PORTRAIT_VISIBLE_MS = 750;
-export const visibleMs = (kind: Spawn['kind']): number => kind === 'penguin' ? PENGUIN_VISIBLE_MS : PORTRAIT_VISIBLE_MS;
+
+/**
+ * Return the display duration for a target type.
+ * @param kind - The target type.
+ * @returns The duration in milliseconds.
+ */
+export function visibleMs(kind: Spawn['kind']): number {
+    return kind === 'penguin' ? PENGUIN_VISIBLE_MS : PORTRAIT_VISIBLE_MS;
+}
+
 /** Small allowance for a swing that lands while the target is sinking. */
 export const HIT_GRACE_MS = 60;
 export const SWING_COOLDOWN_MS = 250;
