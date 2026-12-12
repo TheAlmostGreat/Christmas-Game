@@ -15,7 +15,7 @@ import { HolidayRoomsHost, holidayRoomsAdmin } from '@/tournament/holidayRooms';
 import NorthPoleLobby from '@/tournament/NorthPoleLobby';
 import { lobbyPositions } from '@/tournament/lobbyPhysics';
 import { decodeLobbyCommands, encodeLobbyCommands, LobbySimulation, type LobbyCommand } from '@/tournament/lobbyMovement';
-import { applyRoundResult, returnToLobby } from '@/tournament/lobbyLifecycle';
+import { applyRoundResult, endRoundToLobby, returnToLobby, setGameOrder } from '@/tournament/lobbyLifecycle';
 import FighterMatchSetup from '@/tournament/FighterMatchSetup';
 import { createFighterMatches, FighterMatchesSummary, isRoundParticipant, waitingRoomPlayers, type FighterMatchSelection } from '@/tournament/fighterMatches';
 import { acceptTiebreak, concludeTournament, finalStandings, tiebreakOpponent, tournamentStandings } from '@/tournament/finalPodium';
@@ -53,6 +53,7 @@ export default function Home(): React.ReactNode {
     const [restore, setRestore] = useState(true);
     const [busy, setBusy] = useState(false);
     const [previewOpen, setPreviewOpen] = useState(false);
+    const [plannedGame, setPlannedGame] = useState(games[0]?.id ?? '');
     const [hostClockOffset, setHostClockOffset] = useState(0);
     const session = useRef<LobbyConnection | null>(null);
     const tournament = useRef<Tournament | null>(null);
@@ -326,7 +327,7 @@ export default function Home(): React.ReactNode {
             const game = getGame(current.gameId);
             const connected = current.players.filter((player) => player.connected);
             const playerIds = connected.map((player) => player.id);
-            if (game.playerCount !== undefined && playerIds.length !== game.playerCount) throw new Error(`${game.name} needs exactly ${game.playerCount} connected players. Shuffle to choose another game.`);
+            if (game.playerCount !== undefined && playerIds.length !== game.playerCount) throw new Error(`${game.name} needs exactly ${game.playerCount} connected players. Choose another game if needed.`);
             commit({ ...current, round: game.createRound(playerIds, game.mode === 'Teams' ? gameSides(connected) : undefined) });
         } catch (error) { dispatch(setError(message(error))); }
     }
@@ -344,26 +345,33 @@ export default function Home(): React.ReactNode {
         const current = tournament.current;
         if (!current?.round) return;
         try {
-            const next = { ...current, round: null, gameId: current.finalPodium ? current.gameId : randomGame().id };
-            delete next.results;
-            commit(next);
+            commit(endRoundToLobby(current, randomGame().id));
         }
         catch (error) { dispatch(setError(message(error))); }
     }
 
     function shuffleGame(): void {
         const current = tournament.current;
-        if (!current || current.round || current.finalPodium) return;
+        if (!current || current.round || current.finalPodium || current.gameOrder?.length) return;
         try { commit({ ...current, gameId: randomGame(current.gameId).id }); }
         catch (error) { dispatch(setError(message(error))); }
     }
 
     function selectGame(gameId: string): void {
         const current = tournament.current;
-        if (!current || current.round || current.finalPodium) return;
+        if (!current || current.round || current.finalPodium || current.gameOrder?.length) return;
         try {
             getGame(gameId);
             commit({ ...current, gameId });
+        } catch (error) { dispatch(setError(message(error))); }
+    }
+
+    function updateGameOrder(order: string[]): void {
+        const current = tournament.current;
+        if (!current || current.round || current.finalPodium) return;
+        try {
+            order.forEach((id) => { getGame(id); });
+            commit(setGameOrder(current, order));
         } catch (error) { dispatch(setError(message(error))); }
     }
 
@@ -445,10 +453,11 @@ export default function Home(): React.ReactNode {
         ? finalStandings(state).find((standing) => standing.members.some((player) => player.id === opponent.id)) : undefined;
     return (
         <main className="app">
+            <div className="home-backdrop" aria-hidden="true" style={{ backgroundImage: `radial-gradient(ellipse at 87% 14%, rgba(255, 222, 164, .3), transparent 28%), url("${import.meta.env.BASE_URL}art/backdrops.png")` }} />
             <header className="header">
                 <div className="header-copy">
                     <p className="eyebrow">A LITTLE FRIENDLY COMPETITION</p>
-                    <h1>Christmas<br />{' '}Game Night</h1>
+                    <h1>Crazy Mini<br />{' '}Christmas</h1>
                     <p>Bring your favorite people together, one game at a time.</p>
                 </div>
                 <HomeArtwork />
@@ -530,16 +539,35 @@ export default function Home(): React.ReactNode {
                                         {game?.id === 'festive-fighters' && <FighterMatchesSummary round={state.round} players={state.players} />}</>}
                                     {!state.results && <button onClick={endRound}>End game</button>}</>}
                             </> : lobby.role === 'host' ? <>
-                                <p>A game is chosen at random from the registered games. Start when everyone is ready.</p>
+                                <p>{state?.gameOrder?.length ? 'Start the next planned game when everyone is ready.' : 'A game is chosen at random from the registered games. Start when everyone is ready.'}</p>
                                 {game?.id === 'festive-fighters' ? <FighterMatchSetup players={state?.players ?? []} start={startFighterMatches} />
-                                    : game?.playerCount && <p>{game.name} requires exactly {game.playerCount} connected players. Shuffle if your group is a different size.</p>}
+                                    : game?.playerCount && <p>{game.name} requires exactly {game.playerCount} connected players. Choose another game if your group is a different size.</p>}
                                 <div className="game-actions">{game?.id !== 'festive-fighters' && <button onClick={startRound}>Start game</button>}
-                                    {games.length > 1 && <button className="secondary" onClick={shuffleGame}>Shuffle game</button>}</div>
+                                    {games.length > 1 && <button className="secondary" disabled={Boolean(state?.gameOrder?.length)} onClick={shuffleGame}>Shuffle game</button>}</div>
                                 <button className="secondary" disabled={!state?.players.length} onClick={conclude}>Conclude tournament</button>
                                 <label htmlFor="game-select">Or choose a game</label>{' '}
-                                <select id="game-select" value={state?.gameId ?? ''} onChange={(event) => { selectGame(event.target.value); }}>
+                                <select id="game-select" disabled={Boolean(state?.gameOrder?.length)} value={state?.gameId ?? ''} onChange={(event) => { selectGame(event.target.value); }}>
                                     {games.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
                                 </select>
+                                <fieldset>
+                                    <legend>Planned game order</legend>
+                                    <p>Add games in order, including repeats. Once the list is finished, games are chosen at random again.</p>
+                                    <label htmlFor="planned-game">Game to add</label>{' '}
+                                    <select id="planned-game" value={plannedGame} onChange={(event) => { setPlannedGame(event.target.value); }}>
+                                        {games.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+                                    </select>{' '}
+                                    <button type="button" className="secondary" onClick={() => { updateGameOrder([...(state?.gameOrder ?? []), plannedGame]); }}>Add to order</button>
+                                    <ol>{state?.gameOrder?.map((id, index, order) => <li key={`${index}-${id}`}>
+                                        {getGame(id).name}{' '}
+                                        <button type="button" className="secondary" disabled={index === 0} aria-label={`Move ${getGame(id).name} at position ${index + 1} up`} onClick={() => {
+                                            const next = [...order]; [next[index - 1], next[index]] = [next[index]!, next[index - 1]!]; updateGameOrder(next);
+                                        }}>Up</button>{' '}
+                                        <button type="button" className="secondary" disabled={index === order.length - 1} aria-label={`Move ${getGame(id).name} at position ${index + 1} down`} onClick={() => {
+                                            const next = [...order]; [next[index], next[index + 1]] = [next[index + 1]!, next[index]!]; updateGameOrder(next);
+                                        }}>Down</button>{' '}
+                                        <button type="button" className="secondary" aria-label={`Remove ${getGame(id).name} at position ${index + 1}`} onClick={() => { updateGameOrder(order.filter((_, position) => position !== index)); }}>Remove</button>
+                                    </li>)}</ol>
+                                </fieldset>
                             </> : <p>The host will start the next game when everyone is ready.</p>}
                         </section>
                         <section className="card">

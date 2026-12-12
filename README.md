@@ -1,8 +1,10 @@
-# Christmas Game Night
+# Crazy Mini Christmas
 
 A browser-only tournament app with host-owned scores. The host opens a lobby and shares its code. Players join using a display name and character avatar; their browser remembers both and creates a persistent random UUID. The host chooses or randomly picks a registered game and can edit scores between games.
 
 Between games, players gather in the North Pole waiting room behind score podiums. Each player's selected portrait appears above the room on their own screen; the room uses the supplied pixel character sprites with standing, running, and jumping poses. Move with the arrow keys or A/D, jump with Up, W, or Space, or use the on-screen controls. Players can jump onto one another. Each player follows their own character; the host watches the room. When a game finishes, results and updated scores appear for 10 seconds before everyone returns to the lobby automatically. The host can still end an unfinished game without awarding points.
+
+The host can build a **Planned game order** in the lobby, including repeated games, and reorder or remove entries between rounds. The first entry is up next; starting and finishing or ending it advances the list. The host still starts each game and sets up any fighter matches. When the list is empty, random selection and manual game selection resume. The order lives in the current host session and is not restored with saved scores.
 
 Lobby movement renders on animation frames, independently of network snapshots. Your own character predicts fixed 60 Hz input ticks immediately, then replays only unacknowledged ticks against the host's authoritative state. Other players use a 100 ms snapshot buffer and at most 100 ms of extrapolation to absorb network jitter. The camera and characters use the same rendered positions, rather than combining camera jumps with CSS position transitions. Compact input batches repeat unacknowledged ticks every 50 ms and on input changes, so a quick tap survives packet coalescing. Prediction history is bounded to three seconds during a connection outage; the host limits simulation by elapsed time and settles idle airborne players.
 
@@ -28,7 +30,7 @@ Every game has a Christmas environment: snowy forests for Chameleon; textured ic
 
 The party-game inspirations include **Present Pop** (Bowser's Big Blast), **Gingerbread Slice** (Prime Cut), and **Garland Gauntlet** (Burnstile). **Penguin Parade** uses continuous survival waves, while **Solstice Sled** is competitive downhill present collecting. These are original Christmas-themed interpretations.
 
-The multiplayer party games require 2–12 connected players; Chameleon requires exactly four, and Festive Fighters uses host-selected pairs. Roles and turn order may be assigned randomly. Players joining after one of these games starts wait for the next game. If the selected game needs a different player count, use **Shuffle game**. If a participant disconnects, they can rejoin with their original browser identity; otherwise the host can end the round.
+The multiplayer party games require 2–12 connected players; Chameleon requires exactly four, and Festive Fighters uses host-selected pairs. Roles and turn order may be assigned randomly. Players joining after one of these games starts wait for the next game. If the selected game needs a different player count, choose another game or edit the planned order. If a participant disconnects, they can rejoin with their original browser identity; otherwise the host can end the round.
 
 ### Christmas Kaboom
 
@@ -119,7 +121,7 @@ Registered games appear in local test mode unless marked `manualOnly`. The test 
 
 Follow the [shared art style guide](docs/art/style-guide.md) for future home page and game visuals.
 
-The host randomly selects a game when creating a lobby and after each game; **Shuffle game** picks another registered game before play starts. Each game defines performance ranking and completion; tournament scoring is shared.
+Without a planned order, the host randomly selects a game when creating a lobby and after each game; **Shuffle game** picks another registered game before play starts. Each game defines performance ranking and completion; tournament scoring is shared.
 
 ## Checks
 
