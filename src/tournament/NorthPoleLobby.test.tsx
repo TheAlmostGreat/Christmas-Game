@@ -22,7 +22,7 @@ describe('North Pole lobby rendering', () => {
         expect(markup).toContain('/Christmas-Game/sprites/lobby-characters.png');
         expect(markup).not.toContain('lobby-rig');
         expect(markup).toContain('translate3d(200px, -100px, 0)');
-        expect(markup).toContain('7 pts');
+        expect(markup).toContain('14 pts');
     });
 
     it('shows the local player portrait above the waiting room, not another player portrait', () => {

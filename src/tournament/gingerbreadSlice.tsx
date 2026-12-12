@@ -73,27 +73,28 @@ function computerEndpoint(shape: ArenaPoint[], humanEnd: ArenaPoint, otherEnd: A
 function runComputerPartners(round: Round): Round {
     const data = state(round);
     if (data.phase !== 'cut') return round;
-    let changed = false;
     const teams = data.teams.map((team) => {
         const bots = computerPlayers(team);
         if (!bots.size) return team;
         const bot = [...bots][0]!;
+        if (team.locked.includes(bot)) return team;
         const botSlot = team.players.indexOf(bot) % 2;
         const human = owner(team, data.stage, 1 - botSlot);
         const humanSlot = botSlot === 0 ? 1 : 0;
         const ends: [ArenaPoint, ArenaPoint] = [...team.ends];
         const currentBotEnd = ends[botSlot]!;
-        const nextEnd = computerEndpoint(sliceShapes[data.stage % sliceShapes.length]!, ends[humanSlot]!, currentBotEnd);
+        const nextEnd = computerEndpoint(sliceShapes[data.stage % sliceShapes.length]!, ends[humanSlot], currentBotEnd);
+        let teamChanged = false;
         if (nextEnd.x !== currentBotEnd.x || nextEnd.z !== currentBotEnd.z) {
             ends[botSlot] = nextEnd;
-            changed = true;
+            teamChanged = true;
         }
         const locked = team.locked.includes(human) && !team.locked.includes(bot)
             ? [...team.locked, bot] : team.locked;
-        if (locked !== team.locked) changed = true;
-        return changed ? { ...team, ends, locked } : team;
+        if (locked !== team.locked) teamChanged = true;
+        return teamChanged ? { ...team, ends, locked } : team;
     });
-    return changed ? { ...round, data: { ...data, teams } } : round;
+    return teams.some((team, index) => team !== data.teams[index]) ? { ...round, data: { ...data, teams } } : round;
 }
 
 /** Projects any requested point onto the band where endpoints may sit, around the outside of the shape. */
@@ -226,11 +227,11 @@ function SliceView({ round, playerId, players, send, hostClockOffset = 0 }: Play
         if (tooClose(next, team.ends[1 - slot]!)) return;
         send({ stage: data.stage, type: 'move', slot, x: next.x, z: next.z });
     };
-    const name = (id: string): string => players?.find((p) => p.id === id)?.name ?? 'Player';
+    const name = (id: string): string => computerPlayers(team).has(id) ? 'Computer player' : players?.find((p) => p.id === id)?.name ?? 'Player';
     const cutters = pair(team, data.stage);
     const actors = cutters.map((id) => {
         const endpoint = team.ends[owner(team, data.stage, 0) === id ? 0 : 1];
-        return { id, ...endpoint, label: computerPlayers(team).has(id) ? 'Computer player' : name(id) };
+        return { id, ...endpoint, label: name(id) };
     });
     const winners = data.winners.flat();
     const winningActors = winners.map((id, i) => ({ id, x: (i - (winners.length - 1) / 2) * 2, z: 0, label: name(id), jumping: true }));
@@ -274,7 +275,7 @@ export const gingerbreadSlice: GamePlugin = {
         const teams = [0, 1].map((i): SliceTeam => {
             const players = sides?.[i] ?? order.filter((_, j) => j % 2 === i);
             if (players.length !== 1) return { players, ends: initialEnds(), locked: [], error: 0, errors: [] };
-            const bot = `${COMPUTER_ID_PREFIX}${players[0]}`;
+            const bot = `${COMPUTER_ID_PREFIX}${crypto.randomUUID()}`;
             return { players: [players[0]!, bot], computerPlayers: [bot], ends: initialEnds(), locked: [], error: 0, errors: [] };
         });
         return { id: crypto.randomUUID(), gameId: 'gingerbread-slice', participantIds: [...ids],

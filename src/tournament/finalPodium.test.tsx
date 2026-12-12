@@ -31,7 +31,8 @@ describe('final tournament podium', () => {
         const solo = standings.find(({ id }) => id === 'c')!;
         expect(solo.standIn).toMatchObject({ name: 'Stand-in', score: 4, teamId: 'c', connected: false });
         expect(solo.score).toBe(12);
-        expect(tournamentStandings(roster.slice(0, 2)).every(({ standIn }) => !standIn)).toBe(true);
+        const evenSingles = players.slice(0, 2).map((player) => ({ ...player }));
+        expect(tournamentStandings(evenSingles).every(({ standIn }) => !standIn)).toBe(true);
     });
 
     it('concludes only between games, freezes the roster and displays shared ranked standings in the waiting room', () => {
