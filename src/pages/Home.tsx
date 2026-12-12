@@ -6,9 +6,10 @@ import { LobbyConnection } from '@/tournament/network';
 import { clearLobby, setError, setLobby, setStatus, setTournament } from '@/tournament/slice';
 import { getIdentity, loadScores, saveAvatar, saveName, saveScores, saveScoresIfChanged } from '@/tournament/storage';
 import type { Player, Tournament } from '@/tournament/types';
+import AvatarSelector from '@/components/AvatarSelector';
 import GamePreview from '@/components/GamePreview';
 import HomeArtwork from '@/components/HomeArtwork';
-import { avatarName, avatars, isAvatarId, type AvatarId } from '@/tournament/avatars';
+import { avatarName, isAvatarId, type AvatarId } from '@/tournament/avatars';
 import { gameSides } from '@/tournament/scoring';
 import { HolidayRoomsHost, holidayRoomsAdmin } from '@/tournament/holidayRooms';
 import NorthPoleLobby from '@/tournament/NorthPoleLobby';
@@ -490,11 +491,7 @@ export default function Home(): React.ReactNode {
                         <form onSubmit={(event) => void join(event)} className="join-form">
                             <label htmlFor="name">Your display name</label>
                             <input id="name" autoComplete="nickname" maxLength={40} value={name} onChange={(event) => { setName(event.target.value); }} required />
-                            <label htmlFor="avatar">Choose your character</label>
-                            <select id="avatar" value={avatarId ?? ''} required onChange={(event) => { setAvatarId(isAvatarId(event.target.value) ? event.target.value : null); }}>
-                                <option value="">Select a character</option>
-                                {avatars.map((avatar) => <option key={avatar.id} value={avatar.id}>{avatar.name}</option>)}
-                            </select>
+                            <AvatarSelector avatarId={avatarId} onChange={setAvatarId} />
                             <label htmlFor="code">Lobby code</label>
                             <input id="code" autoCapitalize="characters" autoComplete="off" maxLength={8} value={code} onChange={(event) => { setCode(event.target.value.toUpperCase()); }} required />
                             <button disabled={busy || !identity}>Join lobby</button>
