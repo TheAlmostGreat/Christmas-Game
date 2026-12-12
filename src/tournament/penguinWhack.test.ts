@@ -16,7 +16,7 @@ describe('Penguin Whack', () => {
         expect(large.length).toBeGreaterThan(small.length * 2);
         for (const schedule of [small, large]) {
             expect(schedule.some((spawn) => spawn.kind === 'portrait')).toBe(true);
-            const penguins = schedule.filter((spawn) => spawn.kind === 'penguin').length;
+            const penguins = schedule.filter((spawn) => spawn.kind !== 'portrait').length;
             expect(penguins).toBeGreaterThan(schedule.length - penguins);
             for (const [index, spawn] of schedule.entries()) {
                 expect(spawn.cell).toBeGreaterThanOrEqual(0); expect(spawn.cell).toBeLessThan(CELLS);
@@ -31,7 +31,34 @@ describe('Penguin Whack', () => {
         expect(PENGUIN_VISIBLE_MS).toBe(500);
         expect(PORTRAIT_VISIBLE_MS).toBe(750);
         expect(visibleMs('penguin')).toBe(500);
+        expect(visibleMs('golden')).toBe(500);
         expect(visibleMs('portrait')).toBe(750);
+    });
+
+    it('deterministically makes roughly one percent of penguins golden', () => {
+        let golden = 0, penguins = 0;
+        for (let seed = 0; seed < 300; seed++) {
+            const schedule = whackSchedule(`golden-${seed}`, 6);
+            for (const spawn of schedule) {
+                if (spawn.kind !== 'portrait') penguins++;
+                if (spawn.kind === 'golden') golden++;
+            }
+        }
+        expect(golden / penguins).toBeGreaterThan(.008);
+        expect(golden / penguins).toBeLessThan(.012);
+    });
+
+    it('awards three points for a golden penguin only to the first player', () => {
+        const seed = Array.from({ length: 100 }, (_, i) => `golden-${i}`)
+            .find((candidate) => whackSchedule(candidate, 2).some((spawn) => spawn.kind === 'golden'))!;
+        const round = withSeed(penguinWhack.createRound(['one', 'two']), seed);
+        const spawn = whackSchedule(seed, 2).find((item) => item.kind === 'golden')!;
+        vi.setSystemTime(data(round).startsAt + spawn.at + 200);
+        let next = penguinWhack.play(round, 'one', { cell: spawn.cell, at: Date.now() })!.round;
+        next = penguinWhack.play(next, 'two', { cell: spawn.cell, at: Date.now() })!.round;
+        expect(data(next).scores).toEqual({ one: 3, two: 0 });
+        expect(data(next).penguins.one).toBe(1);
+        expect(data(next).swings.map((swing) => swing.r)).toEqual(['golden', 'taken']);
     });
 
     it('awards +1 for a penguin and -1 for a portrait to the first valid swing only', () => {
@@ -89,7 +116,7 @@ describe('Penguin Whack', () => {
         const bots = final.order.filter((id) => id !== PREVIEW_PLAYER_ID);
         expect(bots.every((id) => final.penguins[id]! > 0)).toBe(true);
         const hit = bots.reduce((sum, id) => sum + final.penguins[id]!, 0);
-        const total = whackSchedule(final.seed, final.order.length).filter((spawn) => spawn.kind === 'penguin').length;
+        const total = whackSchedule(final.seed, final.order.length).filter((spawn) => spawn.kind !== 'portrait').length;
         expect(hit).toBeLessThan(total);
         expect(bots.some((id) => final.portraits[id]! > 0)).toBe(true);
     });

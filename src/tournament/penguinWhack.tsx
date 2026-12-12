@@ -22,7 +22,7 @@ export const PORTRAIT_VISIBLE_MS = 750;
  * @returns The duration in milliseconds.
  */
 export function visibleMs(kind: Spawn['kind']): number {
-    return kind === 'penguin' ? PENGUIN_VISIBLE_MS : PORTRAIT_VISIBLE_MS;
+    return kind === 'portrait' ? PORTRAIT_VISIBLE_MS : PENGUIN_VISIBLE_MS;
 }
 
 /** Small allowance for a swing that lands while the target is sinking. */
@@ -38,13 +38,13 @@ const BONK_MS = 380;
 
 export const PLAYER_COLORS = ['#D7263D', '#1F7A4D', '#F2B134', '#3A86FF', '#8338EC', '#FF6B35', '#06A77D', '#FF4FA3', '#6B3E26', '#00B4D8', '#9B5DE5', '#4A4E69'];
 
-export type SwingResult = 'penguin' | 'portrait' | 'miss' | 'taken';
+export type SwingResult = 'penguin' | 'golden' | 'portrait' | 'miss' | 'taken';
 export interface Swing { n: number; p: string; cell: number; at: number; r: SwingResult }
 export interface Spawn {
     /** Milliseconds after the round starts. */
     at: number;
     cell: number;
-    kind: 'penguin' | 'portrait';
+    kind: 'penguin' | 'golden' | 'portrait';
     /** Index into the player order for portraits; -1 for penguins. */
     target: number;
 }
@@ -105,7 +105,7 @@ export function whackSchedule(seed: string, players: number): Spawn[] {
     const key = `${seed}:${players}`;
     const cached = scheduleCache.get(key);
     if (cached) return cached;
-    const random = seededRandom(seed);
+    const random = seededRandom(seed), goldenRandom = seededRandom(`${seed}:golden`);
     const events = [
         ...spawnTimes(random, penguinRate(players), PENGUIN_VISIBLE_MS).map((at) => ({ at, kind: 'penguin' as const })),
         ...spawnTimes(random, portraitRate(players), PORTRAIT_VISIBLE_MS).map((at) => ({ at, kind: 'portrait' as const }))
@@ -116,7 +116,8 @@ export function whackSchedule(seed: string, players: number): Spawn[] {
         if (free.length === 0) continue;
         const cell = free[Math.floor(random() * free.length)]!;
         freeAt[cell] = event.at + visibleMs(event.kind) + CELL_REST_MS;
-        spawns.push({ ...event, cell, target: event.kind === 'portrait' ? Math.floor(random() * players) : -1 });
+        const kind = event.kind === 'penguin' && goldenRandom() < .01 ? 'golden' : event.kind;
+        spawns.push({ ...event, kind, cell, target: event.kind === 'portrait' ? Math.floor(random() * players) : -1 });
     }
     if (scheduleCache.size > 8) scheduleCache.clear();
     scheduleCache.set(key, spawns);
@@ -140,8 +141,8 @@ const unitHash = (text: string): number => hashSeed(text) / 4294967296;
 
 // Scene geometry in SVG units. Row 0 is furthest away.
 const VIEW_W = 1000, VIEW_H = 680;
-const ROW_SCALE = Array.from({ length: GRID }, (_, row) => .72 + .055 * row);
-const ROW_Y = ROW_SCALE.reduce<number[]>((ys, scale, row) => [...ys, row === 0 ? 330 : ys[row - 1]! + 60 * (ROW_SCALE[row - 1]! + scale) / 2], []);
+const ROW_SCALE = Array.from({ length: GRID }, (_, row) => .88 + .025 * row);
+const ROW_Y = Array.from({ length: GRID }, (_, row) => 195 + 84 * row);
 export const holePosition = (cell: number): { x: number; y: number; s: number } => {
     const row = Math.floor(cell / GRID), column = cell % GRID, s = ROW_SCALE[row]!;
     return { x: VIEW_W / 2 + (column - (GRID - 1) / 2) * 148 * s, y: ROW_Y[row]!, s };
@@ -158,22 +159,22 @@ function riseOffset(age: number, visible: number): number {
 
 function Hole(): React.ReactNode {
     return <>
-        <ellipse cx="0" cy="4" rx="60" ry="32" fill="#BFE6F4" />
-        <ellipse cx="0" cy="0" rx="52" ry="26" fill="#0B3550" />
-        <ellipse cx="0" cy="3" rx="44" ry="18" fill="#124B6E" />
+        <ellipse cx="0" cy="4" rx="60" ry="48" fill="#BFE6F4" />
+        <ellipse cx="0" cy="0" rx="52" ry="43" fill="#0B3550" />
+        <ellipse cx="0" cy="3" rx="44" ry="34" fill="#124B6E" />
         <path d="M-40 -6 Q-18 -14 8 -12" fill="none" stroke="#5FB4D6" strokeWidth="3" strokeLinecap="round" opacity=".7" />
     </>;
 }
 
 function HoleLip(): React.ReactNode {
-    return <path d="M-53 1 Q-50 29 0 30 Q50 29 53 1 Q46 21 0 22 Q-46 21 -53 1 Z" fill="#F4FBFF" />;
+    return <path d="M-53 1 Q-50 47 0 47 Q50 47 53 1 Q46 39 0 39 Q-46 39 -53 1 Z" fill="#F4FBFF" />;
 }
 
-function Penguin({ dizzy }: { dizzy: boolean }): React.ReactNode {
+function Penguin({ dizzy, golden }: { dizzy: boolean; golden: boolean }): React.ReactNode {
     return <g>
-        <ellipse cx="0" cy="-38" rx="35" ry="50" fill="#1D2633" />
-        <ellipse cx="0" cy="-30" rx="24" ry="37" fill="#F7FBFF" />
-        <path d="M-33 -48 Q-50 -26 -40 -4 Q-30 -22 -28 -38 Z M33 -48 Q50 -26 40 -4 Q30 -22 28 -38 Z" fill="#1D2633" />
+        <ellipse cx="0" cy="-38" rx="35" ry="50" fill={golden ? '#D99A16' : '#1D2633'} />
+        <ellipse cx="0" cy="-30" rx="24" ry="37" fill={golden ? '#FFF0A6' : '#F7FBFF'} />
+        <path d="M-33 -48 Q-50 -26 -40 -4 Q-30 -22 -28 -38 Z M33 -48 Q50 -26 40 -4 Q30 -22 28 -38 Z" fill={golden ? '#D99A16' : '#1D2633'} />
         {dizzy ? <g stroke="#1A1423" strokeWidth="3" strokeLinecap="round">
             <path d="M-15 -66 L-5 -56 M-5 -66 L-15 -56 M5 -66 L15 -56 M15 -66 L5 -56" />
         </g> : <>
@@ -208,37 +209,10 @@ function Portrait({ avatarId, name, clipId, hit }: { avatarId: AvatarId | null; 
     </g>;
 }
 
-function Iceberg({ x, y, scale, flip = false }: { x: number; y: number; scale: number; flip?: boolean }): React.ReactNode {
-    return <g transform={`translate(${x} ${y}) scale(${flip ? -scale : scale} ${scale})`}>
-        <path d="M-120 0 L-92 -58 L-60 -74 L-38 -132 L-6 -96 L22 -150 L58 -84 L88 -70 L124 0 Z" fill="#F4FBFF" />
-        <path d="M-38 -132 L-6 -96 L-20 -40 L-60 -74 Z M22 -150 L58 -84 L40 -20 L14 -90 Z M88 -70 L124 0 L70 0 Z" fill="#BFE0EE" />
-        <path d="M-120 0 H124 L110 14 H-104 Z" fill="#8FC9DE" opacity=".6" />
-    </g>;
-}
-
-function ChristmasTreeFloe(): React.ReactNode {
-    return <g transform="translate(150 262)">
-        <g className="whack-bob">
-            <ellipse cx="0" cy="8" rx="62" ry="13" fill="#E8F7FC" stroke="#9CCFE1" strokeWidth="3" />
-            <rect x="-6" y="-14" width="12" height="20" fill="#6B3E26" />
-            <path d="M0 -112 L-42 -12 H42 Z" fill="#1F7A4D" />
-            <path d="M0 -112 L-30 -48 H30 Z M-34 -30 L0 -66 L34 -30 Z" fill="#2E9A63" />
-            <path d="M-30 -36 Q0 -22 30 -40 M-20 -70 Q2 -58 20 -74" fill="none" stroke="#F2B134" strokeWidth="3" />
-            <circle cx="-18" cy="-26" r="4" fill="#D7263D" /><circle cx="16" cy="-44" r="4" fill="#3A86FF" />
-            <circle cx="-8" cy="-60" r="4" fill="#FF4FA3" /><circle cx="22" cy="-20" r="4" fill="#F2B134" />
-            <path d="M0 -126 l5 9 10 1 -8 7 3 10 -10 -6 -10 6 3 -10 -8 -7 10 -1 Z" fill="#F2B134" />
-            <rect x="18" y="-6" width="18" height="14" rx="2" fill="#D7263D" /><path d="M27 -6 V8" stroke="#F2B134" strokeWidth="3" />
-        </g>
-    </g>;
-}
-
-/** The static backdrop: sky, icebergs, open water, a floating tree, and the holed ice floe. */
+/** The static backdrop viewed from above the ice floe. */
 function Backdrop(): React.ReactNode {
     return <>
         <defs>
-            <linearGradient id="whack-sky" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0" stopColor="#5D8FC9" /><stop offset=".65" stopColor="#A9D7EE" /><stop offset="1" stopColor="#E6F6FB" />
-            </linearGradient>
             <linearGradient id="whack-water" x1="0" y1="0" x2="0" y2="1">
                 <stop offset="0" stopColor="#2C7DA8" /><stop offset="1" stopColor="#14557D" />
             </linearGradient>
@@ -246,14 +220,9 @@ function Backdrop(): React.ReactNode {
                 <stop offset="0" stopColor="#D9F0F8" /><stop offset="1" stopColor="#F7FCFF" />
             </linearGradient>
         </defs>
-        <rect width={VIEW_W} height="240" fill="url(#whack-sky)" />
-        <path d="M0 80 Q250 20 520 70 T1000 50" fill="none" stroke="#9BF2C4" strokeWidth="26" opacity=".25" />
-        <Iceberg x={330} y={236} scale={.75} /><Iceberg x={640} y={238} scale={1.1} flip /><Iceberg x={900} y={236} scale={.6} />
-        <rect y="232" width={VIEW_W} height={VIEW_H - 232} fill="url(#whack-water)" />
-        <path d="M0 250 Q60 244 120 250 T240 250 T360 250 T480 250 T600 250 T720 250 T840 250 T960 250 T1080 250" fill="none" stroke="#7CC4E2" strokeWidth="3" opacity=".6" />
-        <ChristmasTreeFloe />
-        <path d="M180 286 Q330 270 420 280 Q500 268 590 280 Q680 270 820 286 L910 420 Q975 540 1000 600 V680 H0 V600 Q25 540 90 420 Z" fill="url(#whack-ice)" stroke="#9CCFE1" strokeWidth="4" />
-        <path d="M200 380 Q260 372 300 384 M720 360 Q780 366 800 380 M80 600 Q140 590 200 604 M820 620 Q880 610 940 624" fill="none" stroke="#BFE0EE" strokeWidth="4" strokeLinecap="round" />
+        <rect width={VIEW_W} height={VIEW_H} fill="url(#whack-water)" />
+        <path d="M65 140 Q95 70 220 65 Q500 20 780 65 Q905 70 935 140 L990 500 Q1000 610 950 680 H50 Q0 610 10 500 Z" fill="url(#whack-ice)" stroke="#9CCFE1" strokeWidth="4" />
+        <path d="M110 245 Q145 235 180 245 M815 315 Q850 305 885 315 M80 570 Q120 560 155 570 M845 600 Q880 590 920 600" fill="none" stroke="#BFE0EE" strokeWidth="4" strokeLinecap="round" />
     </>;
 }
 
@@ -324,7 +293,7 @@ function WhackView({ round, playerId, players, player, send, hostClockOffset = 0
         let best: number | null = null, bestDistance = 2.2;
         for (let cell = 0; cell < CELLS; cell++) {
             const hole = holePosition(cell);
-            const distance = ((point.x - hole.x) / (74 * hole.s)) ** 2 + ((point.y - hole.y) / (40 * hole.s)) ** 2;
+            const distance = ((point.x - hole.x) / (74 * hole.s)) ** 2 + ((point.y - hole.y) / (52 * hole.s)) ** 2;
             if (distance < bestDistance) { bestDistance = distance; best = cell; }
         }
         return best;
@@ -361,7 +330,7 @@ function WhackView({ round, playerId, players, player, send, hostClockOffset = 0
         ...data.swings.filter((item) => item.p !== playerId).map((item) => ({ key: `s${item.n}`, cell: item.cell, at: item.at, color: playerColor(data.order, item.p), mine: false })),
         ...localSwings.map((item) => ({ key: `l${item.at}`, cell: item.cell, at: item.at, color: playerColor(data.order, playerId), mine: true }))
     ].filter((item) => hostNow - item.at >= 0 && hostNow - item.at < RING_MS);
-    const popups = data.swings.filter((item) => (item.r === 'penguin' || item.r === 'portrait') && hostNow - item.at < 800 && hostNow >= item.at);
+    const popups = data.swings.filter((item) => (item.r === 'penguin' || item.r === 'golden' || item.r === 'portrait') && hostNow - item.at < 800 && hostNow >= item.at);
     const myScore = data.scores[playerId] ?? 0;
     const countdown = Math.ceil((data.startsAt - hostNow) / 1000);
     const secondsLeft = Math.max(0, Math.ceil((data.endsAt - Math.max(data.startsAt, hostNow)) / 1000));
@@ -374,12 +343,12 @@ function WhackView({ round, playerId, players, player, send, hostClockOffset = 0
     return <section className="whack-game">
         <div className="whack-stage">
             <svg ref={svg} className="whack-scene" viewBox={`0 0 ${VIEW_W} ${VIEW_H}`} tabIndex={0} role="application"
-                aria-label="Ice floe with a six by six grid of holes. Tap a penguin to whack it; avoid the character portraits. Arrow keys move the target and Space or Enter swings."
+                aria-label="Ice floe with a six by six grid of holes. Tap penguins to whack them; golden penguins are worth three points. Avoid character portraits. Arrow keys move the target and Space or Enter swings."
                 onPointerDown={onPointerDown} onKeyDown={onKeyDown} onFocus={() => { setFocused(true); }} onBlur={() => { setFocused(false); }}
                 onContextMenu={(event) => { event.preventDefault(); }}>
                 <defs>
                     <clipPath id={`${clipId}-hole`} clipPathUnits="userSpaceOnUse">
-                        <rect x="-80" y="-240" width="160" height="240" /><ellipse cx="0" cy="0" rx="52" ry="26" />
+                        <rect x="-80" y="-240" width="160" height="240" /><ellipse cx="0" cy="0" rx="52" ry="43" />
                     </clipPath>
                     <clipPath id={clipId} clipPathUnits="userSpaceOnUse"><circle cx="0" cy="-66" r="37" /></clipPath>
                 </defs>
@@ -391,20 +360,20 @@ function WhackView({ round, playerId, players, player, send, hostClockOffset = 0
                         <Hole />
                         {item && item.offset < HIDDEN_DROP && <g clipPath={`url(#${clipId}-hole)`}>
                             <g key={item.index} transform={`translate(0 ${item.offset}) scale(${2 - item.squash} ${item.squash})`}>
-                                {item.spawn.kind === 'penguin'
-                                    ? <Penguin dizzy={Boolean(item.claim)} />
+                                {item.spawn.kind !== 'portrait'
+                                    ? <Penguin dizzy={Boolean(item.claim)} golden={item.spawn.kind === 'golden'} />
                                     : target !== undefined && <Portrait avatarId={avatar(target)} name={name(target)} clipId={clipId} hit={Boolean(item.claim)} />}
                             </g>
                         </g>}
                         <HoleLip />
-                        {focused && cell === cursor && <ellipse className="whack-cursor" cx="0" cy="2" rx="64" ry="27" fill="none" stroke="#1A1423" strokeWidth="4" strokeDasharray="10 8" />}
+                        {focused && cell === cursor && <ellipse className="whack-cursor" cx="0" cy="2" rx="64" ry="49" fill="none" stroke="#1A1423" strokeWidth="4" strokeDasharray="10 8" />}
                     </g>;
                 })}
                 {rings.map((ring) => {
                     const hole = holePosition(ring.cell), t = (hostNow - ring.at) / RING_MS;
                     return <g key={ring.key} transform={`translate(${hole.x} ${hole.y}) scale(${hole.s})`} opacity={1 - t * t} pointerEvents="none">
-                        <ellipse cx="0" cy="2" rx={56 + 22 * t} ry={22 + 9 * t} fill="none" stroke="#1A1423" strokeWidth={ring.mine ? 11 : 8} />
-                        <ellipse cx="0" cy="2" rx={56 + 22 * t} ry={22 + 9 * t} fill="none" stroke={ring.color} strokeWidth={ring.mine ? 7 : 5} />
+                        <ellipse cx="0" cy="2" rx={56 + 22 * t} ry={45 + 17 * t} fill="none" stroke="#1A1423" strokeWidth={ring.mine ? 11 : 8} />
+                        <ellipse cx="0" cy="2" rx={56 + 22 * t} ry={45 + 17 * t} fill="none" stroke={ring.color} strokeWidth={ring.mine ? 7 : 5} />
                         {ring.mine && t < .35 && <g transform={`translate(34 -40) rotate(${-55 + 160 * t / .35})`}>
                             <rect x="-5" y="-70" width="10" height="70" rx="4" fill="#8A5A3B" />
                             <rect x="-26" y="-92" width="52" height="28" rx="8" fill="#D7263D" stroke="#FFF4E0" strokeWidth="5" />
@@ -414,8 +383,8 @@ function WhackView({ round, playerId, players, player, send, hostClockOffset = 0
                 {popups.map((item) => {
                     const hole = holePosition(item.cell), t = (hostNow - item.at) / 800;
                     return <text key={`p${item.n}`} x={hole.x} y={hole.y - 120 * hole.s - 50 * t} textAnchor="middle" pointerEvents="none"
-                        className="whack-popup" opacity={1 - t * t} fill={item.r === 'penguin' ? '#1F7A4D' : '#D7263D'} fontSize={44 * hole.s}>
-                        {item.r === 'penguin' ? '+1' : '−1'}
+                        className="whack-popup" opacity={1 - t * t} fill={item.r === 'golden' ? '#B87900' : item.r === 'penguin' ? '#1F7A4D' : '#D7263D'} fontSize={44 * hole.s}>
+                        {item.r === 'golden' ? '+3' : item.r === 'penguin' ? '+1' : '−1'}
                         {item.p !== playerId && <tspan fontSize={22 * hole.s} fill={playerColor(data.order, item.p)} dx="6">{name(item.p).slice(0, 10)}</tspan>}
                     </text>;
                 })}
@@ -440,12 +409,12 @@ function WhackView({ round, playerId, players, player, send, hostClockOffset = 0
                 <strong>{data.scores[id]}</strong>
             </li>)}
         </ol>
-        {!data.finished && <p className="hint">Whack penguins for +1 as they pop out of the ice. Character portraits pop up too: hitting one costs a point. Each target goes to the first player who hits it. Rings show where everyone is swinging, in their colour.</p>}
+        {!data.finished && <p className="hint">Whack penguins for +1 as they pop out of the ice, or rare golden penguins for +3. Character portraits pop up too: hitting one costs a point. Each target goes to the first player who hits it. Rings show where everyone is swinging, in their colour.</p>}
     </section>;
 }
 
 export const penguinWhack: GamePlugin = {
-    instructions: ['Tap penguins as they pop out of the ice: +1 each.', 'Avoid character portraits: −1 each.', 'First hit claims a target. Most points wins!'],
+    instructions: ['Tap penguins for +1, or rare golden penguins for +3.', 'Avoid character portraits: −1 each.', 'First hit claims a target. Most points wins!'],
     id: 'penguin-whack', name: 'Penguin Whack', previewPlayerCount: 6, previewBotsActOnTick: true,
     createRound: (ids) => {
         if (ids.length < 2 || ids.length > 12 || new Set(ids).size !== ids.length) throw new Error('Penguin Whack needs 2 to 12 different players.');
@@ -478,8 +447,8 @@ export const penguinWhack: GamePlugin = {
         const swingSeq = data.swingSeq + 1;
         const next: WhackState = {
             ...data, claims, swingSeq,
-            scores: bump(data.scores, result === 'penguin' || result === 'portrait', result === 'penguin' ? 1 : -1),
-            penguins: bump(data.penguins, result === 'penguin'), portraits: bump(data.portraits, result === 'portrait'),
+            scores: bump(data.scores, result === 'penguin' || result === 'golden' || result === 'portrait', result === 'golden' ? 3 : result === 'penguin' ? 1 : -1),
+            penguins: bump(data.penguins, result === 'penguin' || result === 'golden'), portraits: bump(data.portraits, result === 'portrait'),
             lastSwing: { ...data.lastSwing, [playerId]: at },
             swings: [...data.swings.filter((item) => item.at > now - SWING_KEEP_MS), { n: swingSeq, p: playerId, cell, at, r: result }].slice(-48)
         };
