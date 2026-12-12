@@ -1,3 +1,5 @@
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CELLS, LATENCY_ALLOWANCE_MS, PENGUIN_VISIBLE_MS, PORTRAIT_VISIBLE_MS, ROUND_MS, SWING_COOLDOWN_MS, type WhackState, penguinWhack, visibleMs, whackSchedule } from './penguinWhack';
 import { PREVIEW_PLAYER_ID, startPreview, tickPreview } from './preview';
@@ -59,6 +61,28 @@ describe('Penguin Whack', () => {
         expect(data(next).scores).toEqual({ one: 3, two: 0 });
         expect(data(next).penguins['one']).toBe(1);
         expect(data(next).swings.map((swing) => swing.r)).toEqual(['golden', 'taken']);
+    });
+
+    it('shows a brief sparkle only when an unclaimed golden penguin emerges', () => {
+        const seed = Array.from({ length: 100 }, (_, i) => `sparkle-${i}`).find((candidate) => {
+            const spawns = whackSchedule(candidate, 2);
+            const goldens = spawns.filter((spawn) => spawn.kind === 'golden');
+            return goldens.length === 1 && spawns.some((spawn) => spawn.kind === 'penguin' && Math.abs(spawn.at - goldens[0]!.at) > 500);
+        })!;
+        const round = withSeed(penguinWhack.createRound(['one', 'two']), seed);
+        const spawns = whackSchedule(seed, 2);
+        const golden = spawns.find((spawn) => spawn.kind === 'golden')!;
+        const normal = spawns.find((spawn) => spawn.kind === 'penguin' && Math.abs(spawn.at - golden.at) > 500)!;
+        const render = (current: Round) => renderToStaticMarkup(createElement(penguinWhack.PlayerView, { round: current, playerId: 'one', send: vi.fn() }));
+
+        vi.setSystemTime(data(round).startsAt + normal.at + 100);
+        expect(render(round)).not.toContain('whack-golden-sparkle');
+        vi.setSystemTime(data(round).startsAt + golden.at + 100);
+        expect(render(round)).toContain('whack-golden-sparkle');
+        const claimed = penguinWhack.play(round, 'one', { cell: golden.cell, at: Date.now() })!.round;
+        expect(render(claimed)).not.toContain('whack-golden-sparkle');
+        vi.setSystemTime(data(round).startsAt + golden.at + 450);
+        expect(render(round)).not.toContain('whack-golden-sparkle');
     });
 
     it('awards +1 for a penguin and -1 for a portrait to the first valid swing only', () => {

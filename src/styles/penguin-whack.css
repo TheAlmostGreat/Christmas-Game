@@ -8,6 +8,7 @@
 .whack-scene text { font-family: Fredoka, sans-serif; }
 .whack-popup { font-family: 'Luckiest Guy', Fredoka, sans-serif; stroke: #FFF4E0; stroke-width: 4px; paint-order: stroke fill; }
 .whack-stars { animation: whack-spin .4s linear infinite; }
+.whack-golden-sparkle { transform-origin: 0 -35px; animation: whack-sparkle .4s ease-out both; }
 
 .whack-hud { position: absolute; inset: 3px; pointer-events: none; font-family: Fredoka, sans-serif; color: var(--ink); }
 .whack-topbar {
@@ -43,6 +44,11 @@
 @keyframes whack-pop { from { transform: translate(-50%, -50%) scale(.4); opacity: 0; } to { transform: translate(-50%, -50%) scale(1); opacity: 1; } }
 @keyframes whack-pulse { to { transform: scale(1.12); } }
 @keyframes whack-spin { to { transform: translateY(-4px); } }
+@keyframes whack-sparkle {
+    0% { opacity: 0; transform: scale(.35); }
+    35% { opacity: 1; }
+    100% { opacity: 0; transform: scale(1.15); }
+}
 @media (prefers-reduced-motion: reduce) {
-    .whack-banner, .whack-timer.urgent, .whack-stars { animation: none; }
+    .whack-banner, .whack-timer.urgent, .whack-stars, .whack-golden-sparkle { animation: none; }
 }

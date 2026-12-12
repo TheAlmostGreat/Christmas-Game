@@ -148,6 +148,7 @@ export const holePosition = (cell: number): { x: number; y: number; s: number } 
     return { x: VIEW_W / 2 + (column - (GRID - 1) / 2) * 148 * s, y: ROW_Y[row]!, s };
 };
 const HIDDEN_DROP = 118;
+const GOLDEN_SPARKLE_MS = 400;
 
 function riseOffset(age: number, visible: number): number {
     if (age < 0 || age >= visible) return HIDDEN_DROP;
@@ -366,6 +367,14 @@ function WhackView({ round, playerId, players, player, send, hostClockOffset = 0
                             </g>
                         </g>}
                         <HoleLip />
+                        {item?.spawn.kind === 'golden' && !item.claim && elapsed - item.spawn.at < GOLDEN_SPARKLE_MS && <g
+                            key={`sparkle-${item.index}`} className="whack-golden-sparkle" fill="#FFE275" stroke="#FFF9D2" strokeWidth="2"
+                            pointerEvents="none" aria-hidden="true">
+                            <path d="M-50 -86 l3 7 7 3 -7 3 -3 7 -3 -7 -7 -3 7 -3 Z" />
+                            <path d="M51 -72 l3 7 7 3 -7 3 -3 7 -3 -7 -7 -3 7 -3 Z" />
+                            <path d="M0 -123 l3 7 7 3 -7 3 -3 7 -3 -7 -7 -3 7 -3 Z" />
+                            <circle cx="-57" cy="-35" r="3" /><circle cx="58" cy="-27" r="3" />
+                        </g>}
                         {focused && cell === cursor && <ellipse className="whack-cursor" cx="0" cy="2" rx="64" ry="49" fill="none" stroke="#1A1423" strokeWidth="4" strokeDasharray="10 8" />}
                     </g>;
                 })}
