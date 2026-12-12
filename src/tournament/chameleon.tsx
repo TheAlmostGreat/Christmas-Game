@@ -2,13 +2,13 @@ import { useState } from 'react';
 import { fourPlayers } from './partyArt';
 import ChameleonArt from './chameleonArt';
 import { rankCompetitors } from './scoring';
-import type { GamePlugin, PlayerGameProps, Round } from './types';
+import type { GamePlugin, Placements, PlayerGameProps, Round } from './types';
 
-const categories = [
-    { name: 'Holiday treats', words: ['Gingerbread', 'Candy cane', 'Fruitcake', 'Hot chocolate', 'Eggnog', 'Cookies', 'Peppermint', 'Pudding'] },
-    { name: 'Winter things', words: ['Snowman', 'Icicle', 'Sled', 'Scarf', 'Snowflake', 'Fireplace', 'Mittens', 'Skates'] },
-    { name: 'Animals', words: ['Penguin', 'Reindeer', 'Fox', 'Polar bear', 'Owl', 'Seal', 'Rabbit', 'Wolf'] },
-    { name: 'Celebrations', words: ['Birthday', 'Wedding', 'Parade', 'Fireworks', 'Carnival', 'Picnic', 'Concert', 'Festival'] }
+export const CHAMELEON_CATEGORIES = [
+    { name: 'Holiday treats', words: ['Gingerbread', 'Candy cane', 'Fruitcake', 'Hot chocolate', 'Eggnog', 'Cookies', 'Peppermint', 'Pudding', 'Yule log', 'Marshmallow', 'Gumdrop', 'Sugarplum', 'Fruit tart', 'Toffee', 'Fudge', 'Shortbread'] },
+    { name: 'Winter things', words: ['Snowman', 'Icicle', 'Sled', 'Scarf', 'Snowflake', 'Fireplace', 'Mittens', 'Skates', 'Aurora', 'Snow boots', 'Thermos', 'Hot water bottle', 'Wool hat', 'Snow shovel', 'Snow globe', 'North wind'] },
+    { name: 'Animals', words: ['Penguin', 'Reindeer', 'Fox', 'Polar bear', 'Owl', 'Seal', 'Rabbit', 'Wolf', 'Arctic hare', 'Moose', 'Caribou', 'Lynx', 'Musk ox', 'Ermine', 'Ptarmigan', 'Wolverine'] },
+    { name: 'Celebrations', words: ['Birthday', 'Wedding', 'Parade', 'Fireworks', 'Carnival', 'Picnic', 'Concert', 'Festival', 'New Year', 'Graduation', 'Baby shower', 'Holiday party', 'Bonfire', 'Masquerade', 'Street fair', 'Reunion'] }
 ];
 
 function randomItem<T>(items: readonly T[]): T {
@@ -20,15 +20,18 @@ function randomItem<T>(items: readonly T[]): T {
     return items[random[0]! % items.length]!;
 }
 
-type Phase = 'clues' | 'vote' | 'guess' | 'finished';
+type Phase = 'clues' | 'vote' | 'guess' | 'between' | 'finished';
 interface State {
     players: string[];
+    roundNumber: number;
+    roundWins: Record<string, number>;
     category: string;
     words: string[];
     secret: string;
     chameleon: string;
     clues: Record<string, string>;
     votes: Record<string, string>;
+    ready: string[];
     phase: Phase;
     accused: string | null;
     guess: string | null;
@@ -36,6 +39,8 @@ interface State {
 }
 interface ViewState {
     players: string[];
+    roundNumber: number;
+    roundWins: Record<string, number>;
     category: string;
     words: string[];
     clues: Record<string, string>;
@@ -44,6 +49,7 @@ interface ViewState {
     guess: string | null;
     winner: State['winner'];
     voted: string[];
+    ready: string[];
     role: 'chameleon' | 'group' | 'spectator';
     secret: string | null;
     chameleon: string | null;
@@ -53,15 +59,25 @@ function state(round: Round): State {
     return round.data as State;
 }
 
+function createRoundState(players: string[], roundNumber: number, roundWins: Record<string, number>): State {
+    const category = randomItem(CHAMELEON_CATEGORIES);
+    return {
+        players, roundNumber, roundWins, category: category.name, words: category.words,
+        secret: randomItem(category.words), chameleon: randomItem(players), clues: {}, votes: {}, ready: [],
+        phase: 'clues', accused: null, guess: null, winner: null
+    };
+}
+
 function viewRound(round: Round, playerId: string): Round {
     const data = state(round);
     const participant = data.players.includes(playerId);
-    const finished = data.phase === 'finished';
+    const finished = data.phase === 'finished' || data.phase === 'between';
     const role = !participant ? 'spectator' : playerId === data.chameleon ? 'chameleon' : 'group';
     const view: ViewState = {
-        players: data.players, category: data.category, words: data.words, clues: data.clues,
+        players: data.players, roundNumber: data.roundNumber, roundWins: data.roundWins,
+        category: data.category, words: data.words, clues: data.clues,
         phase: data.phase, accused: data.accused, guess: data.guess, winner: data.winner,
-        voted: Object.keys(data.votes), role,
+        voted: Object.keys(data.votes), ready: data.ready, role,
         secret: finished || role === 'group' ? data.secret : null,
         chameleon: finished ? data.chameleon : null
     };
@@ -79,7 +95,7 @@ function ChameleonView({ round, playerId, players, send }: PlayerGameProps): Rea
             <ChameleonArt />
         </div>
         <div className="chameleon-board">
-            <span className="eyebrow">CATEGORY</span>
+            <span className="eyebrow">ROUND {data.roundNumber} OF 3 · CATEGORY</span>
             <h3>{data.category}</h3>
             <div className="chameleon-words">{data.words.map((word) => <span key={word}>{word}</span>)}</div>
         </div>
@@ -110,11 +126,34 @@ function ChameleonView({ round, playerId, players, send }: PlayerGameProps): Rea
             {data.role === 'chameleon' && <div className="game-actions">{data.words.map((word) =>
                 <button key={word} onClick={() => { send({ type: 'guess', word }); }}>{word}</button>)}</div>}
         </>}
-        {data.phase === 'finished' && <p role="status"><strong>{data.winner === 'group' ? 'The group wins!' : 'The Chameleon wins!'}</strong>
+        {(data.phase === 'between' || data.phase === 'finished') && <p role="status"><strong>{data.winner === 'group' ? 'The group wins!' : 'The Chameleon wins!'}</strong>
             {' '}{data.accused === null ? 'The vote was tied. ' : data.accused !== data.chameleon ? `${display(data.accused)} was accused. ` : ''}
             The Chameleon was {display(data.chameleon!)}. The secret word was {data.secret}.
             {data.guess && ` The guess was ${data.guess}.`}</p>}
+        {data.phase === 'between' && <>
+            <p>Round wins: {data.players.map((id) => `${display(id)} ${data.roundWins[id]}`).join(' · ')}</p>
+            {data.ready.includes(playerId) ? <p role="status">Ready for round {data.roundNumber + 1} ({data.ready.length}/{data.players.length}).</p> :
+                <button onClick={() => { send({ type: 'ready' }); }}>Ready for round {data.roundNumber + 1}</button>}
+        </>}
     </>;
+}
+
+function finishRound(round: Round, data: State, roundData: Partial<State>, winners: string[]) {
+    const roundWins = { ...data.roundWins };
+    for (const id of winners) roundWins[id] = (roundWins[id] ?? 0) + 1;
+    const finished = data.roundNumber === 3;
+    const nextData: State = {
+        ...data, ...roundData, roundWins, ready: [],
+        phase: finished ? 'finished' : 'between'
+    };
+    const result: { round: Round; points: number; placements?: Placements; awards?: Record<string, number> } = {
+        round: { ...round, data: nextData }, points: 0
+    };
+    if (finished) {
+        result.placements = rankCompetitors(data.players.map((id) => ({ players: [id], value: roundWins[id] ?? 0 })));
+        result.awards = Object.fromEntries(winners.map((id) => [id, 5]));
+    }
+    return result;
 }
 
 export const chameleon: GamePlugin = {
@@ -124,9 +163,7 @@ export const chameleon: GamePlugin = {
     playerCount: 4,
     createRound: (ids) => {
         const players = fourPlayers(ids);
-        const category = randomItem(categories);
-        const secret = randomItem(category.words);
-        const data: State = { players, category: category.name, words: category.words, secret, chameleon: randomItem(players), clues: {}, votes: {}, phase: 'clues', accused: null, guess: null, winner: null };
+        const data = createRoundState(players, 1, Object.fromEntries(players.map((id) => [id, 0])));
         return { id: crypto.randomUUID(), gameId: 'chameleon', data };
     },
     addPlayer: (round) => round,
@@ -148,15 +185,19 @@ export const chameleon: GamePlugin = {
             const leaders = counts.filter((item) => item.count === max);
             const accused = leaders.length === 1 ? leaders[0]!.id : null;
             if (accused === data.chameleon) return { round: { ...round, data: { ...data, votes, accused, phase: 'guess' } }, points: 0 };
-            const placements = rankCompetitors(data.players.map((id) => ({ players: [id], value: Number(id === data.chameleon) })));
-            return { round: { ...round, data: { ...data, votes, accused, phase: 'finished', winner: 'chameleon' } }, points: 0, awards: { [data.chameleon]: 5 }, placements };
+            return finishRound(round, data, { votes, accused, winner: 'chameleon' }, [data.chameleon]);
         }
         if (data.phase === 'guess' && playerId === data.chameleon && action.type === 'guess' && 'word' in action
             && typeof action.word === 'string' && data.words.includes(action.word)) {
             const winner = action.word === data.secret ? 'chameleon' : 'group';
             const winners = winner === 'chameleon' ? [data.chameleon] : data.players.filter((id) => id !== data.chameleon);
-            const placements = rankCompetitors(data.players.map((id) => ({ players: [id], value: Number(winners.includes(id)) })));
-            return { round: { ...round, data: { ...data, guess: action.word, phase: 'finished', winner } }, points: 0, awards: Object.fromEntries(winners.map((id) => [id, 5])), placements };
+            return finishRound(round, data, { guess: action.word, winner }, winners);
+        }
+        if (data.phase === 'between' && action.type === 'ready' && !data.ready.includes(playerId)) {
+            const ready = [...data.ready, playerId];
+            if (ready.length < data.players.length) return { round: { ...round, data: { ...data, ready } }, points: 0 };
+            const nextData = createRoundState(data.players, data.roundNumber + 1, data.roundWins);
+            return { round: { ...round, data: nextData }, points: 0 };
         }
         return null;
     },
@@ -169,6 +210,7 @@ export const chameleon: GamePlugin = {
             return { type: 'vote', target: choices[Math.floor(Math.random() * choices.length)] };
         }
         if (data.phase === 'guess' && playerId === data.chameleon) return { type: 'guess', word: data.words[Math.floor(Math.random() * data.words.length)] };
+        if (data.phase === 'between' && !data.ready.includes(playerId)) return { type: 'ready' };
         return null;
     },
     PlayerView: ChameleonView
