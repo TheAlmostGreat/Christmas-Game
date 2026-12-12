@@ -26,6 +26,8 @@ export interface Tournament {
     players: Player[];
     gameId: string;
     round: Round | null;
+    /** Upcoming games, including the selected or currently running game. */
+    gameOrder?: string[];
     lobbyPositions?: Record<string, LobbyPosition>;
     lobbyTime?: number;
     results?: { placements: Placements; endsAt: number };

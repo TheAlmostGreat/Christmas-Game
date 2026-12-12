@@ -13,7 +13,7 @@ export default function Root(): React.ReactNode {
                 <meta charSet="utf-8" />
                 <meta name="viewport" content="width=device-width, initial-scale=1" />
                 <meta name="description" content="A Christmas party game tournament." />
-                <title>Christmas Game Night</title>
+                <title>Crazy Mini Christmas</title>
                 <Meta />
                 <Links />
             </head>
