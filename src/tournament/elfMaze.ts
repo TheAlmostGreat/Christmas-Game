@@ -5,7 +5,9 @@ export const MAZE_RUNNER_RADIUS = .41;
 export const MAZE_SPEED = 4;
 export const MAZE_INPUT_LEASE_MS = 350;
 export const MAZE_STEP_MS = 180;
-export const ELF_STEP_MS = 1_100;
+export const ELF_STEP_MS = 500;
+export const ELF_PAUSE_MS = 700;
+export const ELF_SIGHT_RADIUS = 3;
 export const MAZE_COUNTDOWN_MS = 3_000;
 export const MAZE_SAFE_MS = 1_800;
 export const mazeDirections: MazeDirection[] = ['up', 'right', 'down', 'left'];
@@ -99,9 +101,12 @@ export function createElfMazes(seed: number): ElfMaze[] {
             if (!bridge) throw new Error('The maze cannot provide enough safe elf patrol loops.');
             // A loop gives runners a way around a patrol, rather than trapping them in a dead end.
             const route = mazeRoute(maze, bridge.neighbours[0]!, bridge.neighbours[1]!);
-            maze.patrols.push([...route, bridge.cell]);
+            maze.patrols.push(guard % 3 === 1 ? [bridge.cell] : [...route, bridge.cell]);
             open.add(bridge.cell);
             maze.walls = maze.walls.filter((cell) => cell !== bridge.cell);
+            for (let i = bridges.length - 1; i >= 0; i--) {
+                if (mazeDirections.some((direction) => mazeNeighbour(maze, bridge.cell, direction) === bridges[i]!.cell)) bridges.splice(i, 1);
+            }
         }
         distances.clear(); distances.set(start, 0); queue.length = 0; queue.push(start);
         for (const cell of queue) for (const direction of mazeDirections) {
@@ -110,39 +115,62 @@ export function createElfMazes(seed: number): ElfMaze[] {
             distances.set(next, distances.get(cell)! + 1); queue.push(next);
         }
         const patrolled = new Set(maze.patrols.flat());
-        maze.exit = queue.findLast((cell) => !patrolled.has(cell))!;
+        const stationary = new Set(maze.patrols.filter((patrol) => patrol.length === 1).flat());
+        const accessible = new Set([start]), safeQueue = [start];
+        for (const cell of safeQueue) for (const direction of mazeDirections) {
+            const next = mazeNeighbour(maze, cell, direction);
+            if (next === null || !open.has(next) || stationary.has(next) || accessible.has(next)) continue;
+            accessible.add(next); safeQueue.push(next);
+        }
+        const reachableWithout = new Map<number, Set<number>>();
+        for (const cell of patrolled) {
+            const reachable = new Set([start]), pending = [start];
+            for (const current of pending) for (const direction of mazeDirections) {
+                const next = mazeNeighbour(maze, current, direction);
+                if (next === null || next === cell || !open.has(next) || reachable.has(next)) continue;
+                reachable.add(next); pending.push(next);
+            }
+            reachableWithout.set(cell, reachable);
+        }
+        const safePatrol = (patrol: number[], cell: number): boolean =>
+            patrol.length > 1 && patrol.every((guardCell) => reachableWithout.get(guardCell)!.has(cell));
+        const candidate = (cell: number): boolean => accessible.has(cell) && !patrolled.has(cell);
+        maze.exit = queue.findLast((cell) => candidate(cell) && distances.get(cell)! > 10
+            && maze.patrols.some((patrol) => safePatrol(patrol, cell))) ?? queue.findLast(candidate)!;
+        maze.patrols = maze.patrols.map((patrol) => {
+            if (patrol.length === 1 || safePatrol(patrol, maze.exit)) return patrol;
+            const bridge = patrol.at(-1)!;
+            return [[bridge, patrol[0]!], [bridge, patrol.at(-2)!]].find((pair) => safePatrol(pair, maze.exit)) ?? [bridge];
+        });
         return maze;
     });
 }
 
-export function elfPosition(maze: ElfMaze, patrol: number[], elapsed: number): MazePoint {
-    const step = Math.max(0, elapsed) / ELF_STEP_MS, index = Math.floor(step);
-    const from = mazePoint(maze, patrol[index % patrol.length]!);
-    const to = mazePoint(maze, patrol[(index + 1) % patrol.length]!);
-    const fraction = step - index;
-    return { x: from.x + (to.x - from.x) * fraction, z: from.z + (to.z - from.z) * fraction };
-}
-
-function distanceToSegment(point: MazePoint, from: MazePoint, to: MazePoint): number {
-    const dx = to.x - from.x, dz = to.z - from.z, length = dx * dx + dz * dz;
-    const t = length ? Math.max(0, Math.min(1, ((point.x - from.x) * dx + (point.z - from.z) * dz) / length)) : 0;
-    return Math.hypot(point.x - from.x - dx * t, point.z - from.z - dz * t);
-}
-
-export function caughtByElf(maze: ElfMaze, cell: number, fromElapsed: number, toElapsed: number, nextCell = cell): boolean {
-    return caughtByElfPoints(maze, mazePoint(maze, cell), mazePoint(maze, nextCell), fromElapsed, toElapsed);
-}
-
-export function caughtByElfPoints(maze: ElfMaze, point: MazePoint, next: MazePoint, fromElapsed: number, toElapsed: number): boolean {
-    return maze.patrols.some((patrol) => {
-        const end = Math.max(0, toElapsed), start = Math.max(0, fromElapsed, end - patrol.length * ELF_STEP_MS);
-        let time = start;
-        do {
-            const until = Math.min(end, (Math.floor(time / ELF_STEP_MS) + 1) * ELF_STEP_MS);
-            const a = elfPosition(maze, patrol, time), b = elfPosition(maze, patrol, until);
-            if (distanceToSegment(point, a, b) < .55 || distanceToSegment(b, point, next) < .55) return true;
-            time = until;
-        } while (time < end);
-        return false;
+export function elfPose(maze: ElfMaze, patrol: number[], elapsed: number): { position: MazePoint; facing: number } {
+    const time = Math.max(0, elapsed);
+    if (patrol.length === 1) return { position: mazePoint(maze, patrol[0]!), facing: time / 1800 };
+    const durations = patrol.map((cell, i) => {
+        const prev = mazePoint(maze, patrol[(i + patrol.length - 1) % patrol.length]!);
+        const at = mazePoint(maze, cell), next = mazePoint(maze, patrol[(i + 1) % patrol.length]!);
+        return ELF_STEP_MS + ((at.x - prev.x !== next.x - at.x || at.z - prev.z !== next.z - at.z) ? ELF_PAUSE_MS : 0);
     });
+    let remaining = time % durations.reduce((sum, duration) => sum + duration, 0), index = 0;
+    while (remaining >= durations[index]!) { remaining -= durations[index]!; index++; }
+    const from = mazePoint(maze, patrol[index]!), to = mazePoint(maze, patrol[(index + 1) % patrol.length]!);
+    const facing = Math.atan2(to.x - from.x, to.z - from.z), pause = durations[index]! - ELF_STEP_MS;
+    if (remaining < pause) return { position: from, facing: facing + Math.sin(remaining / pause * Math.PI * 2) * Math.PI / 3 };
+    const fraction = (remaining - pause) / ELF_STEP_MS;
+    return { position: { x: from.x + (to.x - from.x) * fraction, z: from.z + (to.z - from.z) * fraction }, facing };
+}
+
+export function elfCanSee(maze: ElfMaze, guard: MazePoint, facing: number, runner: MazePoint): boolean {
+    const dx = runner.x - guard.x, dz = runner.z - guard.z, distance = Math.hypot(dx, dz);
+    if (distance > ELF_SIGHT_RADIUS) return false;
+    if (distance > .01 && (dx * Math.sin(facing) + dz * Math.cos(facing)) / distance < Math.SQRT1_2) return false;
+    const walls = new Set(maze.walls), steps = Math.ceil(distance / .04);
+    for (let i = 1; i < steps; i++) {
+        const x = Math.round(guard.x + dx * i / steps), z = Math.round(guard.z + dz * i / steps);
+        if (walls.has(z * maze.size + x)) return false;
+    }
+    return true;
 }

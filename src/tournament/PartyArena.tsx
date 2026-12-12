@@ -12,7 +12,7 @@ import type { Player } from './types';
 import '../styles/party-arena.css';
 
 export interface ArenaPoint { x: number; z: number }
-export interface ArenaActor extends ArenaPoint { id: string; y?: number; color?: string | undefined; label?: string; jumping?: boolean; kind?: 'elf'; facing?: number; ragdoll?: number }
+export interface ArenaActor extends ArenaPoint { id: string; y?: number; color?: string | undefined; label?: string; jumping?: boolean; kind?: 'elf' | 'gift'; facing?: number; ragdoll?: number }
 export interface ArenaProp extends ArenaPoint {
     id: string; kind: 'box' | 'gift' | 'penguin' | 'wall' | 'ramp' | 'pole' | 'face' | 'star';
     y?: number; width?: number; depth?: number; height?: number; color?: string | undefined; scale?: number; facing?: number; running?: boolean;
@@ -417,7 +417,7 @@ export function PartyArena(input: ArenaProps): React.ReactNode {
                 current.actors.forEach((actor, index) => {
                     let group = actors.get(actor.id);
                     const avatarId = current.players?.find((player) => player.id === actor.id)?.avatarId ?? null;
-                    const rushFigure = !!current.penguinWave && actor.kind !== 'elf';
+                    const rushFigure = !!current.penguinWave && !actor.kind;
                     if (group && (group.userData['avatarId'] !== avatarId || group.userData['kind'] !== actor.kind || group.userData['rushFigure'] !== rushFigure)) {
                         world.remove(group); actors.delete(actor.id); markers.get(actor.id)?.(); markers.delete(actor.id);
                         actorBuffers.get(actor.id)?.(); actorBuffers.delete(actor.id); group = undefined;
@@ -427,7 +427,12 @@ export function PartyArena(input: ArenaProps): React.ReactNode {
                         group.userData['avatarId'] = avatarId;
                         group.userData['kind'] = actor.kind;
                         group.userData['rushFigure'] = rushFigure;
-                        if (rushFigure) {
+                        if (actor.kind === 'gift') {
+                            cube(group, '#d94b49', 0, .48, 0, .9, .9, .9);
+                            cube(group, '#ffda75', 0, .96, 0, .18, .08, .95);
+                            cube(group, '#ffda75', 0, .96, 0, .95, .08, .18);
+                            cube(group, '#ffda75', 0, .48, .46, .18, .9, .04);
+                        } else if (rushFigure) {
                             const figure = createRushAvatarFigure(THREE, geometry, material, avatarId, actor.color ?? colors[index % colors.length]!);
                             group.add(figure.group); actorBuffers.set(actor.id, figure.dispose);
                         } else {
@@ -450,7 +455,7 @@ export function PartyArena(input: ArenaProps): React.ReactNode {
                             cube(group, '#4bba83', .14, 2.06, 0, .35, .2, .4);
                             cube(group, '#ffda75', .32, 2.13, 0, .15, .15, .15);
                             cube(group, '#ffda75', 0, .52, .23, .18, .16, .06);
-                        } else {
+                        } else if (actor.kind !== 'gift') {
                             const marker = createAvatarMarker(THREE, avatarId, index + 1);
                             marker.sprite.position.y = 2.6; marker.sprite.scale.set(.8, .8, 1); group.add(marker.sprite);
                             markers.set(actor.id, marker.dispose);
