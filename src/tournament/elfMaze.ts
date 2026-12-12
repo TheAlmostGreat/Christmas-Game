@@ -104,6 +104,9 @@ export function createElfMazes(seed: number): ElfMaze[] {
             maze.patrols.push(guard % 3 === 1 ? [bridge.cell] : [...route, bridge.cell]);
             open.add(bridge.cell);
             maze.walls = maze.walls.filter((cell) => cell !== bridge.cell);
+            for (let i = bridges.length - 1; i >= 0; i--) {
+                if (mazeDirections.some((direction) => mazeNeighbour(maze, bridge.cell, direction) === bridges[i]!.cell)) bridges.splice(i, 1);
+            }
         }
         distances.clear(); distances.set(start, 0); queue.length = 0; queue.push(start);
         for (const cell of queue) for (const direction of mazeDirections) {
@@ -119,7 +122,26 @@ export function createElfMazes(seed: number): ElfMaze[] {
             if (next === null || !open.has(next) || stationary.has(next) || accessible.has(next)) continue;
             accessible.add(next); safeQueue.push(next);
         }
-        maze.exit = queue.findLast((cell) => accessible.has(cell) && !patrolled.has(cell))!;
+        const reachableWithout = new Map<number, Set<number>>();
+        for (const cell of patrolled) {
+            const reachable = new Set([start]), pending = [start];
+            for (const current of pending) for (const direction of mazeDirections) {
+                const next = mazeNeighbour(maze, current, direction);
+                if (next === null || next === cell || !open.has(next) || reachable.has(next)) continue;
+                reachable.add(next); pending.push(next);
+            }
+            reachableWithout.set(cell, reachable);
+        }
+        const safePatrol = (patrol: number[], cell: number): boolean =>
+            patrol.length > 1 && patrol.every((guardCell) => reachableWithout.get(guardCell)!.has(cell));
+        const candidate = (cell: number): boolean => accessible.has(cell) && !patrolled.has(cell);
+        maze.exit = queue.findLast((cell) => candidate(cell) && distances.get(cell)! > 10
+            && maze.patrols.some((patrol) => safePatrol(patrol, cell))) ?? queue.findLast(candidate)!;
+        maze.patrols = maze.patrols.map((patrol) => {
+            if (patrol.length === 1 || safePatrol(patrol, maze.exit)) return patrol;
+            const bridge = patrol.at(-1)!;
+            return [[bridge, patrol[0]!], [bridge, patrol.at(-2)!]].find((pair) => safePatrol(pair, maze.exit)) ?? [bridge];
+        });
         return maze;
     });
 }
@@ -141,10 +163,6 @@ export function elfPose(maze: ElfMaze, patrol: number[], elapsed: number): { pos
     return { position: { x: from.x + (to.x - from.x) * fraction, z: from.z + (to.z - from.z) * fraction }, facing };
 }
 
-export function elfPosition(maze: ElfMaze, patrol: number[], elapsed: number): MazePoint {
-    return elfPose(maze, patrol, elapsed).position;
-}
-
 export function elfCanSee(maze: ElfMaze, guard: MazePoint, facing: number, runner: MazePoint): boolean {
     const dx = runner.x - guard.x, dz = runner.z - guard.z, distance = Math.hypot(dx, dz);
     if (distance > ELF_SIGHT_RADIUS) return false;
@@ -155,28 +173,4 @@ export function elfCanSee(maze: ElfMaze, guard: MazePoint, facing: number, runne
         if (walls.has(z * maze.size + x)) return false;
     }
     return true;
-}
-
-function distanceToSegment(point: MazePoint, from: MazePoint, to: MazePoint): number {
-    const dx = to.x - from.x, dz = to.z - from.z, length = dx * dx + dz * dz;
-    const t = length ? Math.max(0, Math.min(1, ((point.x - from.x) * dx + (point.z - from.z) * dz) / length)) : 0;
-    return Math.hypot(point.x - from.x - dx * t, point.z - from.z - dz * t);
-}
-
-export function caughtByElf(maze: ElfMaze, cell: number, fromElapsed: number, toElapsed: number, nextCell = cell): boolean {
-    return caughtByElfPoints(maze, mazePoint(maze, cell), mazePoint(maze, nextCell), fromElapsed, toElapsed);
-}
-
-export function caughtByElfPoints(maze: ElfMaze, point: MazePoint, next: MazePoint, fromElapsed: number, toElapsed: number): boolean {
-    return maze.patrols.some((patrol) => {
-        const end = Math.max(0, toElapsed), start = Math.max(0, fromElapsed, end - patrol.length * ELF_STEP_MS);
-        let time = start;
-        do {
-            const until = Math.min(end, (Math.floor(time / ELF_STEP_MS) + 1) * ELF_STEP_MS);
-            const a = elfPosition(maze, patrol, time), b = elfPosition(maze, patrol, until);
-            if (distanceToSegment(point, a, b) < .55 || distanceToSegment(b, point, next) < .55) return true;
-            time = until;
-        } while (time < end);
-        return false;
-    });
 }

@@ -35,13 +35,26 @@ function create(ids: string[], preview: boolean): Round {
 function guardStep(maze: ElfMaze, runner: MazeRunner, next: MazePoint, from: number, until: number, startsAt: number): { guards: MazeRunner['guards']; caught: boolean } {
     let caught = false;
     const guards = maze.patrols.map((patrol, i) => {
-        const previous = runner.guards[i], pose = previous ?? elfPose(maze, patrol, from - startsAt);
-        const endPose = previous ?? elfPose(maze, patrol, until - startsAt);
-        const sees = !runner.disguised && (elfCanSee(maze, pose.position, pose.facing, runner.position)
-            || elfCanSee(maze, endPose.position, endPose.facing, next));
-        if (!previous && !sees) return null;
+        const previous = runner.guards[i];
+        let pose = previous ?? elfPose(maze, patrol, from - startsAt), seenAt = from, seenFrom = runner.position;
+        if (!previous) {
+            if (runner.disguised) return null;
+            const samples = Math.max(1, Math.ceil((until - from) / 10),
+                Math.ceil(Math.hypot(next.x - runner.position.x, next.z - runner.position.z) / .04));
+            let seen = false;
+            for (let sample = 0; sample <= samples; sample++) {
+                const fraction = sample / samples, time = from + (until - from) * fraction;
+                const point = { x: runner.position.x + (next.x - runner.position.x) * fraction,
+                    z: runner.position.z + (next.z - runner.position.z) * fraction };
+                const candidate = elfPose(maze, patrol, time - startsAt);
+                if (elfCanSee(maze, candidate.position, candidate.facing, point)) {
+                    pose = candidate; seenAt = time; seenFrom = point; seen = true; break;
+                }
+            }
+            if (!seen) return null;
+        }
         const position = { ...pose.position };
-        let facing = pose.facing, remaining = MAZE_SPEED * 1.25 * (until - from) / 1000;
+        let facing = pose.facing, remaining = MAZE_SPEED * 1.25 * (until - seenAt) / 1000;
         while (remaining > .00001) {
             const cell = Math.round(position.z) * maze.size + Math.round(position.x);
             const target = Math.round(next.z) * maze.size + Math.round(next.x);
@@ -55,7 +68,7 @@ function guardStep(maze: ElfMaze, runner: MazeRunner, next: MazePoint, from: num
             position.x += dx / distance * step; position.z += dz / distance * step;
             facing = Math.atan2(dx, dz); remaining -= step;
         }
-        const ax = pose.position.x - runner.position.x, az = pose.position.z - runner.position.z;
+        const ax = pose.position.x - seenFrom.x, az = pose.position.z - seenFrom.z;
         const bx = position.x - next.x, bz = position.z - next.z, vx = bx - ax, vz = bz - az;
         const length = vx * vx + vz * vz, t = length ? Math.max(0, Math.min(1, -(ax * vx + az * vz) / length)) : 0;
         if (Math.hypot(ax + vx * t, az + vz * t) < .55) caught = true;
@@ -91,7 +104,13 @@ function advanceRunner(data: ElfEscapeState, runner: MazeRunner, now: number): M
         const maze = data.mazes[current.stage]!;
         const movingMs = Math.max(0, Math.min(until, current.inputUntil) - from);
         const next = moveMazePoint(maze, current.position, current.input.x * MAZE_SPEED * movingMs / 1000, current.input.z * MAZE_SPEED * movingMs / 1000);
-        const guard = until >= current.safeUntil ? guardStep(maze, current, next, Math.max(from, current.safeUntil), until, data.startsAt)
+        const guardFrom = Math.min(until, Math.max(from, current.safeUntil));
+        const fraction = (guardFrom - from) / (until - from);
+        const guardRunner = guardFrom > from ? { ...current, position: {
+            x: current.position.x + (next.x - current.position.x) * fraction,
+            z: current.position.z + (next.z - current.position.z) * fraction
+        } } : current;
+        const guard = until >= current.safeUntil ? guardStep(maze, guardRunner, next, guardFrom, until, data.startsAt)
             : { guards: current.guards, caught: false };
         if (guard.caught) {
             current = { ...current, cell: maze.start, position: mazePoint(maze, maze.start), catches: current.catches + 1,

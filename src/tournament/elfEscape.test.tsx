@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { elfEscape, formatMazeTime, type ElfEscapeState } from './elfEscape';
-import { createElfMazes, elfCanSee, elfPose, ELF_PAUSE_MS, ELF_STEP_MS, MAZE_INPUT_LEASE_MS, MAZE_SPEED, MAZE_STEP_MS, mazeDirections, mazeNeighbour, mazePoint, mazeRoute, moveMazePoint, type ElfMaze } from './elfMaze';
+import { createElfMazes, elfCanSee, elfPose, ELF_PAUSE_MS, ELF_STEP_MS, MAZE_INPUT_LEASE_MS, MAZE_SAFE_MS, MAZE_SPEED, MAZE_STEP_MS, mazeDirections, mazeNeighbour, mazePoint, mazeRoute, moveMazePoint, type ElfMaze } from './elfMaze';
 import { startPreview, tickPreview } from './preview';
 import type { Round } from './types';
 
@@ -38,7 +38,18 @@ describe('Elf Escape', () => {
                     });
                 }
                 const stationary = maze.patrols.filter((patrol) => patrol.length === 1).flat();
+                if (maze.patrols.length) {
+                    expect(stationary.length).toBeGreaterThan(0);
+                    expect(maze.patrols.some((patrol) => patrol.length > 1)).toBe(true);
+                }
+                for (const cell of stationary) {
+                    expect(mazeDirections.map((direction) => mazeNeighbour(maze, cell, direction))
+                        .filter((next) => next !== null && !maze.walls.includes(next))).toHaveLength(2);
+                }
                 expect(mazeRoute({ ...maze, walls: [...maze.walls, ...stationary] }, maze.start, maze.exit).at(-1)).toBe(maze.exit);
+                for (const cell of new Set(maze.patrols.flat())) {
+                    expect(mazeRoute({ ...maze, walls: [...maze.walls, cell] }, maze.start, maze.exit).at(-1)).toBe(maze.exit);
+                }
             }
         }
         expect(createElfMazes(42)).toEqual(createElfMazes(42));
@@ -107,6 +118,29 @@ describe('Elf Escape', () => {
         expect(state(round).runners['one']).toMatchObject({ catches: 1, cell: maze.start, guards: [], disguised: false });
     });
 
+    it('routes a pursuing guard around walls and clears pursuit on the next stage', () => {
+        vi.useFakeTimers(); vi.setSystemTime(0);
+        let round = elfEscape.createRound(['one', 'two']);
+        useTinyMazes(round);
+        const data = state(round), maze = data.mazes[0]!, runner = data.runners['one']!;
+        maze.walls.push(12); maze.patrols = [[16]]; maze.exit = 18;
+        Object.assign(runner, { cell: 8, position: { x: 3, z: 1 }, safeUntil: data.startsAt,
+            checkedAt: data.startsAt, disguised: true, guards: [{ position: { x: 1, z: 3 }, facing: 0 }] });
+        vi.setSystemTime(data.startsAt + 200);
+        round = elfEscape.tick!(round, Date.now())!.round;
+        const chasing = state(round).runners['one']!;
+        expect(chasing.guards[0]!.position.x).toBeCloseTo(1);
+        expect(chasing.guards[0]!.position.z).toBeCloseTo(2);
+        expect(chasing.catches).toBe(0);
+        expect(state(round).runners['two']!.guards).toEqual([]);
+        maze.exit = 8;
+        const other = state(round).runners['two']!;
+        Object.assign(other, { cell: 7, position: { x: 2, z: 1 }, safeUntil: Date.now() + 1000,
+            guards: [{ position: { x: 1, z: 3 }, facing: 0 }] });
+        round = elfEscape.play(round, 'two', { revision: other.revision, direction: 'right' })!.round;
+        expect(state(round).runners['two']).toMatchObject({ stage: 1, guards: [] });
+    });
+
     it('restarts only the caught player’s current stage without resetting elapsed time or completed splits', () => {
         vi.useFakeTimers(); vi.setSystemTime(0);
         let round = elfEscape.createRound(['one', 'two']);
@@ -118,7 +152,8 @@ describe('Elf Escape', () => {
         vi.setSystemTime(5_200);
         round = elfEscape.tick!(round, Date.now())!.round;
         const caught = state(round).runners['one']!;
-        expect(caught).toMatchObject({ stage: 1, cell: 6, splits: [700], catches: 1, revision: 1, safeUntil: 7_000 });
+        expect(caught).toMatchObject({ stage: 1, cell: 6, splits: [700], catches: 1, revision: 1 });
+        expect(caught.safeUntil).toBe(caught.lastMove + MAZE_SAFE_MS);
         expect(state(round).startsAt).toBe(3_000);
         expect(state(round).runners['two']).toEqual({ ...other, checkedAt: 5_200 });
         round = elfEscape.tick!(round, 5_400)!.round;
