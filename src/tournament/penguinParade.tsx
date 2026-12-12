@@ -97,7 +97,7 @@ export const penguinParade: GamePlugin = {
         return { id: crypto.randomUUID(), gameId: 'penguin-parade', data: {
             order, racers: Object.fromEntries(order.map((id, i) => [id, {
                 x: (i % 4 - 1.5) * 1.4, z: (Math.floor(i / 4) - 1) * 1.5,
-                hits: 0, movedAt: now, safeUntil: now, eliminatedAt: null, hitPenguins: []
+                hits: 0, movedAt: now, eliminatedAt: null
             }])),
             startsAt: now, simulatedAt: now, deadline: now + RUSH_DURATION,
             waveSeed: Math.floor(Math.random() * 0x100000000), finished: false, winners: []

@@ -4,14 +4,12 @@ import type { ArenaPoint } from './PartyArena';
 export const RUSH_DURATION = 60_000;
 export const RUSH_EDGE = 7;
 export const RUSH_SPEED = .004;
-const SPAWN_X = -9, EXIT_X = 9, IMMUNITY = 550;
+const SPAWN_X = -9, EXIT_X = 9;
 
 export interface RushPlayer extends ArenaPoint {
     hits: number;
     movedAt: number;
-    safeUntil: number;
     eliminatedAt: number | null;
-    hitPenguins: number[];
 }
 
 export interface Penguin {
@@ -48,13 +46,15 @@ export function createPenguins(seed: number, startsAt: number): Penguin[] {
     const penguins: Penguin[] = [];
     for (let elapsed = 0; elapsed < RUSH_DURATION;) {
         const difficulty = rushDifficulty(elapsed);
+        const lane = random();
+        const edgeLane = penguins.length % 4;
         penguins.push({
             id: penguins.length, spawnAt: startsAt + elapsed,
-            z: (random() * 2 - 1) * (RUSH_EDGE - .4),
-            speed: 2.8 + difficulty * .10 + random() * .8,
-            giant: random() < .12 + difficulty * .004
+            z: edgeLane === 0 ? -RUSH_EDGE + lane * .5 : edgeLane === 1 ? RUSH_EDGE - lane * .5 : (lane * 2 - 1) * RUSH_EDGE,
+            speed: 2.8 + difficulty * .25 + random() * .8,
+            giant: random() < .12 + difficulty * .035
         });
-        elapsed += (300 - difficulty * 12) * (.55 + random() * .9);
+        elapsed += 400 * Math.pow(.90, difficulty) * (.75 + random() * .5);
     }
     return penguins;
 }
@@ -91,10 +91,10 @@ function hitTime(player: RushPlayer, penguin: Penguin, from: number, to: number)
     return time <= Math.min(to, end, penguin.spawnAt + (EXIT_X - SPAWN_X) / penguin.speed * 1000) ? time : undefined;
 }
 
-function push(player: RushPlayer, penguin: Penguin, at: number): RushPlayer {
-    const x = player.x + (penguin.giant ? 3.2 : 1.8);
-    return { ...player, x, hits: player.hits + 1, hitPenguins: [...player.hitPenguins, penguin.id], movedAt: at, safeUntil: at + IMMUNITY,
-        eliminatedAt: x > RUSH_EDGE ? at : null };
+function push(player: RushPlayer, penguin: Penguin, at: number, direction = 1): RushPlayer {
+    const x = player.x + direction * (penguin.giant ? 3.2 : 1.8);
+    return { ...player, x, hits: player.hits + 1, movedAt: at,
+        eliminatedAt: Math.abs(x) > RUSH_EDGE ? at : null };
 }
 
 export function advanceRush(data: RushState, now: number): RushState {
@@ -103,17 +103,16 @@ export function advanceRush(data: RushState, now: number): RushState {
         && penguin.spawnAt + (EXIT_X - SPAWN_X) / penguin.speed * 1000 >= data.simulatedAt);
     const racers = Object.fromEntries(data.order.map((id) => {
         let player = data.racers[id]!;
-        let from = Math.max(data.simulatedAt, player.safeUntil);
+        let from = data.simulatedAt;
         while (player.eliminatedAt === null && from <= to) {
             let earliest: { penguin: Penguin; time: number } | undefined;
             for (const penguin of possibleHits) {
-                if (player.hitPenguins.includes(penguin.id)) continue;
                 const time = hitTime(player, penguin, from, to);
                 if (time !== undefined && (!earliest || time < earliest.time)) earliest = { penguin, time };
             }
             if (!earliest) break;
             player = push(player, earliest.penguin, earliest.time);
-            from = player.safeUntil;
+            from = earliest.time;
         }
         return [id, player];
     }));
@@ -123,16 +122,21 @@ export function advanceRush(data: RushState, now: number): RushState {
 export function moveRush(data: RushState, id: string, target: ArenaPoint, now: number): RushState {
     const player = data.racers[id]!;
     let next = { ...player, ...target, movedAt: now };
-    if (now >= player.safeUntil) {
-        const dx = target.x - player.x, dz = target.z - player.z, length = dx * dx + dz * dz;
-        const penguin = rushPenguins(data).find((item) => {
-            if (player.hitPenguins.includes(item.id)) return false;
-            const position = penguinPosition(item, now);
-            if (!position) return false;
-            const t = length ? Math.max(0, Math.min(1, ((position.x - player.x) * dx + (position.z - player.z) * dz) / length)) : 0;
-            return Math.hypot(position.x - player.x - t * dx, position.z - player.z - t * dz) < radius(item);
-        });
-        if (penguin) next = push(next, penguin, now);
+    const dx = target.x - player.x, dz = target.z - player.z, length = dx * dx + dz * dz;
+    let first: { penguin: Penguin; position: ArenaPoint; t: number } | undefined;
+    for (const penguin of rushPenguins(data)) {
+        const position = penguinPosition(penguin, now);
+        if (!position || !length) continue;
+        const x = player.x - position.x, z = player.z - position.z;
+        const b = x * dx + z * dz, c = x * x + z * z - radius(penguin) ** 2;
+        const discriminant = b * b - length * c;
+        if (discriminant < 0 || (c >= 0 && b >= 0)) continue;
+        const t = c < 0 ? 0 : (-b - Math.sqrt(discriminant)) / length;
+        if (t >= 0 && t <= 1 && (!first || t < first.t)) first = { penguin, position, t };
+    }
+    if (first) {
+        const contact = { ...player, x: player.x + first.t * dx, z: player.z + first.t * dz };
+        next = push(contact, first.penguin, now, contact.x < first.position.x ? -1 : 1);
     }
     return { ...data, racers: { ...data.racers, [id]: next } };
 }
