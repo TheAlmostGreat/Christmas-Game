@@ -5,6 +5,7 @@ export interface Standing {
     members: Player[];
     score: number;
     rank: number;
+    standIn?: Player;
 }
 
 export function tournamentStandings(players: readonly Player[]): Standing[] {
@@ -13,8 +14,21 @@ export function tournamentStandings(players: readonly Player[]): Standing[] {
         const id = player.teamId ?? player.id;
         groups.set(id, [...(groups.get(id) ?? []), player]);
     }
+    const oddRoster = players.length % 2 !== 0;
+    const averageScore = players.length
+        ? Math.floor(players.reduce((sum, player) => sum + player.score, 0) / players.length)
+        : 0;
     return [...groups.entries()].map(([id, members]) => ({
-        id, members, score: members.reduce((sum, player) => sum + player.score, 0), rank: 0
+        id, members,
+        ...(oddRoster && members.length === 1 ? {
+            standIn: {
+                id: `stand-in:${id}`, name: 'Stand-in', score: averageScore, connected: false,
+                avatarId: null, teamId: id
+            }
+        } : {}),
+        score: members.reduce((sum, player) => sum + player.score, 0)
+            + (oddRoster && members.length === 1 ? averageScore : 0),
+        rank: 0
     })).sort((a, b) => b.score - a.score).map((standing, index, sorted) => ({
         ...standing, rank: index > 0 && sorted[index - 1]!.score === standing.score
             ? sorted.findIndex((other) => other.score === standing.score) + 1 : index + 1

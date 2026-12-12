@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { acceptTiebreak, concludeTournament, finalStandings, tiebreakOpponent } from './finalPodium';
+import { acceptTiebreak, concludeTournament, finalStandings, tournamentStandings, tiebreakOpponent } from './finalPodium';
 import FinalPodium from './FinalPodium';
 import NorthPoleLobby from './NorthPoleLobby';
 import { festiveFighters } from './festiveFighters';
@@ -20,6 +20,19 @@ const teamTournament = (): Tournament => concludeTournament({ ...tournament(), p
 
 describe('final tournament podium', () => {
     afterEach(() => { vi.useRealTimers(); });
+
+    it('fills the open slot on an odd roster with a rounded-down average-score stand-in', () => {
+        const roster = [
+            { ...players[0]!, score: 2, teamId: 'pair' },
+            { ...players[1]!, score: 3, teamId: 'pair' },
+            { ...players[2]!, score: 8 }
+        ];
+        const standings = tournamentStandings(roster);
+        const solo = standings.find(({ id }) => id === 'c')!;
+        expect(solo.standIn).toMatchObject({ name: 'Stand-in', score: 4, teamId: 'c', connected: false });
+        expect(solo.score).toBe(12);
+        expect(tournamentStandings(roster.slice(0, 2)).every(({ standIn }) => !standIn)).toBe(true);
+    });
 
     it('concludes only between games, freezes the roster and displays shared ranked standings in the waiting room', () => {
         const current = tournament();

@@ -23,7 +23,7 @@ export default function FinalPodium({ standings }: { standings: readonly Standin
                             : <AvatarPortrait avatarId={null} className="final-podium-placeholder" />}
                     </div>)}
                 </div>
-                <strong>{standing.members.map((player) => player.name).join(' & ')}</strong>
+                <strong>{[...standing.members.map((player) => player.name), ...(standing.standIn ? [standing.standIn.name] : [])].join(' & ')}</strong>
                 <span>{standing.score} {standing.score === 1 ? 'point' : 'points'}</span>
             </li>)}
         </ol>

@@ -573,11 +573,11 @@ export default function Home(): React.ReactNode {
                         <section className="card">
                             <span className="badge green">THE LEADERBOARD</span><h2>Scores</h2>
                             <p className="hint">Placements award 6, 5, 4, 3, 2, 1 points; ties share a rank. Festive Fighters winners earn 1 point, losers 0. Individual points add to your tournament team; team-game points count once per team.</p>
-                            {lobby.role === 'host' && <p className="hint">Pair players into teams before either team earns points. Each team can have two players; unpaired players compete solo. Edit score contributions between games.</p>}
+                            {lobby.role === 'host' && <p className="hint">Pair players into teams before either team earns points. Each team has two slots; an open slot is filled by a stand-in when the lobby has an odd roster. Stand-ins score the rounded-down average of all players’ individual points. Edit score contributions between games.</p>}
                             {!state?.players.length ? <p>Players will appear here when they connect.</p> :
                                 <ol className="leaderboard">{standings.map((team) =>
                                     <li key={team.id}><div><strong>{team.members.map((player) => player.name).join(' & ')}</strong>
-                                        {team.members.map((player) => <div key={player.id}><span className="hint">{player.name}: {player.score} · {avatarName(player.avatarId)} · {player.connected ? 'Connected' : 'Offline'}</span>
+                                        {team.members.map((player, index) => <div key={player.id}><span className="hint">Player {index + 1}: {player.name} · {player.score} · {avatarName(player.avatarId)} · {player.connected ? 'Connected' : 'Offline'}</span>
                                             {lobby.role === 'host' && !state.round && <>
                                                 <label htmlFor={`team-${player.id}`}> Team for {player.name} </label>
                                                 <select id={`team-${player.id}`} value={player.teamId ?? player.id} disabled={team.members.some((member) => member.score !== 0)}
@@ -590,6 +590,9 @@ export default function Home(): React.ReactNode {
                                                 <ScoreEditor key={`${player.id}:${player.score}`} player={player} onSave={overrideScore} />
                                             </>}
                                         </div>)}</div><strong>{team.score}</strong>
+                                        {team.members.length === 1 && <div className="hint">Player 2: {team.standIn
+                                            ? `${team.standIn.name} · ${team.standIn.score} average points`
+                                            : 'Open slot · assign another player above'}</div>}
                                     </li>)}</ol>}
                         </section>
                     </div>}
