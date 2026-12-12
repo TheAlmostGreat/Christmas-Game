@@ -150,6 +150,14 @@ function PosterScene({ gameId }: { gameId: string }): React.ReactNode {
             </>;
         case 'holiday-rooms':
             return <HolidayRoomsScene />;
+        case 'secret-santa':
+            return <>
+                <rect x="43" y="24" width="154" height="153" rx="8" fill="var(--snow)" />
+                <path d="M66 138 Q75 101 101 114 Q119 75 140 109 Q156 91 175 140 Z" fill="none" stroke="var(--ink)" strokeWidth="5" />
+                <circle cx="87" cy="69" r="13" fill="none" stroke="var(--ink)" strokeWidth="5" />
+                <path d="M164 167 L201 109 L211 116 L174 174 L162 181 Z" fill="var(--candy)" />
+                <Present x={23} y={139} color="var(--pine)" />
+            </>;
         case 'holiday-quiz':
             return <>
                 <path d="M38 43 Q38 25 57 25 H165 Q184 25 184 43 V110 Q184 129 165 129 H111 L83 148 L87 129 H57 Q38 129 38 110 Z" fill="var(--cream)" />
