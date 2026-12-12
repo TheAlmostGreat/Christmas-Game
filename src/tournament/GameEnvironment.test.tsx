@@ -49,6 +49,8 @@ describe('game instructions', () => {
         for (const game of games) {
             expect(game.instructions, game.id).toBeTruthy();
             const html = renderToStaticMarkup(<GameInstructions name={game.name} {...(game.instructions ? { instructions: game.instructions } : {})} />);
+            expect(html).toMatch(/^<button type="button" class="game-instructions"/);
+            expect(html).toContain('class="game-instructions__panel"');
             expect(html).toContain(game.name);
             expect(html).toContain('Tap to dismiss');
         }
