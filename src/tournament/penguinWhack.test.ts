@@ -1,7 +1,7 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { CELLS, LATENCY_ALLOWANCE_MS, PENGUIN_VISIBLE_MS, PORTRAIT_VISIBLE_MS, ROUND_MS, SWING_COOLDOWN_MS, type WhackState, penguinWhack, visibleMs, whackSchedule } from './penguinWhack';
+import { CELLS, GOLDEN_VISIBLE_MS, HIT_GRACE_MS, LATENCY_ALLOWANCE_MS, PENGUIN_VISIBLE_MS, PORTRAIT_VISIBLE_MS, ROUND_MS, SWING_COOLDOWN_MS, type WhackState, penguinWhack, spawnAt, visibleMs, whackSchedule } from './penguinWhack';
 import { PREVIEW_PLAYER_ID, startPreview, tickPreview } from './preview';
 import type { Round } from './types';
 
@@ -29,15 +29,22 @@ describe('Penguin Whack', () => {
         }
     });
 
-    it('keeps penguins up for half a second and portraits up for three quarters of a second', () => {
-        expect(PENGUIN_VISIBLE_MS).toBe(500);
-        expect(PORTRAIT_VISIBLE_MS).toBe(750);
-        expect(visibleMs('penguin')).toBe(500);
+    it('keeps normal penguins up for 0.75 seconds, golden penguins for 0.5 seconds and portraits for one second', () => {
+        expect(PENGUIN_VISIBLE_MS).toBe(750);
+        expect(GOLDEN_VISIBLE_MS).toBe(500);
+        expect(PORTRAIT_VISIBLE_MS).toBe(1_000);
+        expect(visibleMs('penguin')).toBe(750);
         expect(visibleMs('golden')).toBe(500);
-        expect(visibleMs('portrait')).toBe(750);
+        expect(visibleMs('portrait')).toBe(1_000);
+        for (const kind of ['penguin', 'golden', 'portrait'] as const) {
+            const spawns = [{ at: 100, cell: 0, kind, target: -1 }];
+            expect(spawnAt(spawns, 0, 100 + visibleMs(kind) - 1)).toBe(0);
+            expect(spawnAt(spawns, 0, 100 + visibleMs(kind) + HIT_GRACE_MS - 1)).toBe(0);
+            expect(spawnAt(spawns, 0, 100 + visibleMs(kind) + HIT_GRACE_MS)).toBe(-1);
+        }
     });
 
-    it('deterministically makes roughly one percent of penguins golden', () => {
+    it('deterministically makes roughly two percent of penguins golden', () => {
         let golden = 0, penguins = 0;
         for (let seed = 0; seed < 300; seed++) {
             const schedule = whackSchedule(`golden-${seed}`, 6);
@@ -46,8 +53,8 @@ describe('Penguin Whack', () => {
                 if (spawn.kind === 'golden') golden++;
             }
         }
-        expect(golden / penguins).toBeGreaterThan(.008);
-        expect(golden / penguins).toBeLessThan(.012);
+        expect(golden / penguins).toBeGreaterThan(.018);
+        expect(golden / penguins).toBeLessThan(.022);
     });
 
     it('awards three points for a golden penguin only to the first player', () => {

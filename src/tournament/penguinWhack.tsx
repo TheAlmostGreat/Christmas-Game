@@ -12,9 +12,11 @@ export const READY_MS = 3_000;
 export const ROUND_MS = 45_000;
 
 /** How long each target type stays up and can be hit, in milliseconds. */
-export const PENGUIN_VISIBLE_MS = 500;
+export const PENGUIN_VISIBLE_MS = 750;
 
-export const PORTRAIT_VISIBLE_MS = 750;
+export const GOLDEN_VISIBLE_MS = 500;
+
+export const PORTRAIT_VISIBLE_MS = 1_000;
 
 /**
  * Return the display duration for a target type.
@@ -22,6 +24,7 @@ export const PORTRAIT_VISIBLE_MS = 750;
  * @returns The duration in milliseconds.
  */
 export function visibleMs(kind: Spawn['kind']): number {
+    if (kind === 'golden') return GOLDEN_VISIBLE_MS;
     return kind === 'portrait' ? PORTRAIT_VISIBLE_MS : PENGUIN_VISIBLE_MS;
 }
 
@@ -116,7 +119,7 @@ export function whackSchedule(seed: string, players: number): Spawn[] {
         if (free.length === 0) continue;
         const cell = free[Math.floor(random() * free.length)]!;
         freeAt[cell] = event.at + visibleMs(event.kind) + CELL_REST_MS;
-        const kind = event.kind === 'penguin' && goldenRandom() < .01 ? 'golden' : event.kind;
+        const kind = event.kind === 'penguin' && goldenRandom() < .02 ? 'golden' : event.kind;
         spawns.push({ ...event, kind, cell, target: event.kind === 'portrait' ? Math.floor(random() * players) : -1 });
     }
     if (scheduleCache.size > 8) scheduleCache.clear();
