@@ -8,6 +8,7 @@ import { LOBBY_WIDTH, podiumX, type LobbyInput, type LobbyPosition } from './lob
 import type { LobbyCommand } from './lobbyMovement';
 import { useLobbyMovement } from './useLobbyMovement';
 import type { Player } from './types';
+import { tournamentStandings } from './finalPodium';
 import '../styles/north-pole-lobby.css';
 
 const idle: LobbyInput = { left: false, right: false, jump: false };
@@ -48,11 +49,7 @@ export default function NorthPoleLobby({ players, scorePlayers = players, positi
     }, [playerId]);
     const connected = players.filter((player) => player.connected);
     const localPlayer = players.find((player) => player.id === playerId);
-    const teamScores = new Map<string, number>();
-    for (const player of scorePlayers) {
-        const id = player.teamId ?? player.id;
-        teamScores.set(id, (teamScores.get(id) ?? 0) + player.score);
-    }
+    const teamScores = new Map(tournamentStandings(scorePlayers).map(({ id, score }) => [id, score]));
     return <>
         {localPlayer && <section className="north-pole-player card" aria-label="Your selected character">
             <AvatarPortrait avatarId={localPlayer.avatarId} className="north-pole-portrait" />

@@ -153,12 +153,20 @@ describe('3D Gingerbread Slice', () => {
         expect([...ranked].sort()).toEqual([...all].sort());
         expect(result.placements.flat().every((competitor) => competitor.length <= 2)).toBe(true);
     });
-    it('allows a solo teammate to move either end and complete local preview', () => {
+    it('gives solo teams a computer partner while keeping the computer out of the participant roster', () => {
         vi.useFakeTimers(); vi.setSystemTime(1000);
         let round = gingerbreadSlice.createRound(['a', 'b'], [['a'], ['b']]);
-        round = gingerbreadSlice.play(round, 'a', { stage: 0, type: 'move', slot: 1, x: 1, z: 4 })!.round;
-        expect(data(round).teams[0]!.ends[1]).toEqual({ x: 1, z: 4 });
-        expect(gingerbreadSlice.play(round, 'a', { stage: 0, type: 'lock' })).not.toBeNull();
+        const side = data(round).teams[0]!;
+        expect(side.players).toHaveLength(2);
+        expect(side.computerPlayers).toHaveLength(1);
+        expect(round.participantIds).toEqual(['a', 'b']);
+        expect(gingerbreadSlice.play(round, 'a', { stage: 0, type: 'move', slot: 1, x: 1, z: 4 })).toBeNull();
+        round = gingerbreadSlice.play(round, 'a', { stage: 0, type: 'move', slot: 0, x: 1, z: -4 })!.round;
+        round = gingerbreadSlice.play(round, 'a', { stage: 0, type: 'lock' })!.round;
+        round = gingerbreadSlice.tick!(round, 1050)!.round;
+        expect(data(round).teams[0]!.locked).toContain(side.computerPlayers![0]);
+        expect(markup(round, 'a')).toContain('Computer player');
+        expect(markup(round, 'a')).toContain('computer partner adjusts');
         let preview = startPreview('gingerbread-slice');
         for (let stage = 0; stage < 3; stage++) {
             expect(data(preview.round!).teams.some((team) => team.players.includes(PREVIEW_PLAYER_ID))).toBe(true);

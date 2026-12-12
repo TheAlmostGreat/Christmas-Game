@@ -8,7 +8,7 @@ import '../styles/gingerbread-slice.css';
 
 interface Point { x: number; y: number }
 export interface SliceTeam {
-    players: string[]; ends: [ArenaPoint, ArenaPoint]; locked: string[];
+    players: string[]; computerPlayers?: string[]; ends: [ArenaPoint, ArenaPoint]; locked: string[];
     error: number; errors: number[];
 }
 export interface SliceState {
@@ -24,6 +24,7 @@ export const ENDPOINT_MIN_GAP = 4;
 /** Arena units per second at full joystick deflection. */
 export const ENDPOINT_SPEED = 5;
 export const JOYSTICK_STEP_MS = 100;
+const COMPUTER_ID_PREFIX = 'computer:gingerbread-slice:';
 export const sliceShapes: ArenaPoint[][] = [
     [{ x: -1, z: -2.8 }, { x: 1, z: -2.8 }, { x: 1.5, z: -1.8 }, { x: 1, z: -1.3 },
         { x: 3.3, z: -1.8 }, { x: 3.5, z: -.7 }, { x: 1.7, z: .1 }, { x: 2.8, z: 3 },
@@ -43,6 +44,8 @@ const owner = (team: SliceTeam, stage: number, slot: number): string => {
     return team.players[first + slot] ?? team.players[first]!;
 };
 const pair = (team: SliceTeam, stage: number): string[] => [...new Set([owner(team, stage, 0), owner(team, stage, 1)])];
+const computerPlayers = (team: SliceTeam): Set<string> => new Set(team.computerPlayers ?? []);
+const realPair = (team: SliceTeam, stage: number): string[] => pair(team, stage).filter((id) => !computerPlayers(team).has(id));
 const cutCount = (teams: SliceTeam[]): number => {
     const counts = teams.map(pairCount);
     let total = 3;
@@ -52,8 +55,47 @@ const cutCount = (teams: SliceTeam[]): number => {
 const pairResults = (teams: SliceTeam[]): { players: string[]; error: number }[] => teams.flatMap((team) =>
     Array.from({ length: pairCount(team) }, (_, index) => {
         const errors = team.errors.filter((_, stage) => stage % pairCount(team) === index);
-        return { players: pair(team, index), error: errors.reduce((sum, error) => sum + error, 0) / errors.length };
+        return { players: realPair(team, index), error: errors.reduce((sum, error) => sum + error, 0) / errors.length };
     }));
+
+function computerEndpoint(shape: ArenaPoint[], humanEnd: ArenaPoint, otherEnd: ArenaPoint): ArenaPoint {
+    let best = otherEnd, bestError = endpointError(shape, humanEnd, otherEnd);
+    for (let step = 0; step < 180; step++) {
+        const angle = step * Math.PI / 90;
+        const candidate = { x: Math.cos(angle) * 4.2, z: Math.sin(angle) * 4.2 };
+        if (tooClose(candidate, humanEnd)) continue;
+        const error = endpointError(shape, humanEnd, candidate);
+        if (error < bestError) { best = candidate; bestError = error; }
+    }
+    return best;
+}
+
+function runComputerPartners(round: Round): Round {
+    const data = state(round);
+    if (data.phase !== 'cut') return round;
+    const teams = data.teams.map((team) => {
+        const bots = computerPlayers(team);
+        if (!bots.size) return team;
+        const bot = [...bots][0]!;
+        if (team.locked.includes(bot)) return team;
+        const botSlot = team.players.indexOf(bot) % 2;
+        const human = owner(team, data.stage, 1 - botSlot);
+        const humanSlot = botSlot === 0 ? 1 : 0;
+        const ends: [ArenaPoint, ArenaPoint] = [...team.ends];
+        const currentBotEnd = ends[botSlot]!;
+        const nextEnd = computerEndpoint(sliceShapes[data.stage % sliceShapes.length]!, ends[humanSlot], currentBotEnd);
+        let teamChanged = false;
+        if (nextEnd.x !== currentBotEnd.x || nextEnd.z !== currentBotEnd.z) {
+            ends[botSlot] = nextEnd;
+            teamChanged = true;
+        }
+        const locked = team.locked.includes(human) && !team.locked.includes(bot)
+            ? [...team.locked, bot] : team.locked;
+        if (locked !== team.locked) teamChanged = true;
+        return teamChanged ? { ...team, ends, locked } : team;
+    });
+    return teams.some((team, index) => team !== data.teams[index]) ? { ...round, data: { ...data, teams } } : round;
+}
 
 /** Projects any requested point onto the band where endpoints may sit, around the outside of the shape. */
 export function clampEndpoint(point: ArenaPoint, fallback: ArenaPoint = { x: -1, z: 0 }): ArenaPoint {
@@ -158,7 +200,6 @@ function resolveCut(round: Round, now: number): { round: Round; awards?: Record<
 
 function SliceView({ round, playerId, players, send, hostClockOffset = 0 }: PlayerGameProps): React.ReactNode {
     const data = state(round), index = data.teams.findIndex((team) => team.players.includes(playerId));
-    const [soloSlot, setSoloSlot] = useState<0 | 1>(0);
     const [now, setNow] = useState(Date.now);
     const [driver] = useState(createJoystickDriver);
     useEffect(() => {
@@ -174,7 +215,7 @@ function SliceView({ round, playerId, players, send, hostClockOffset = 0 }: Play
         return () => { clearInterval(timer); };
     }, [driver]);
     const team = data.teams[index] ?? data.teams[0]!;
-    const slot = index < 0 ? -1 : team.players.length === 1 ? soloSlot : owner(team, data.stage, 0) === playerId ? 0 : owner(team, data.stage, 1) === playerId ? 1 : -1;
+    const slot = index < 0 ? -1 : owner(team, data.stage, 0) === playerId ? 0 : owner(team, data.stage, 1) === playerId ? 1 : -1;
     const active = data.phase === 'cut' && now - hostClockOffset < data.deadline && slot >= 0 && !team.locked.includes(playerId);
     useEffect(() => {
         driver.setControl({ active, stage: data.stage, slot, ends: team.ends, send });
@@ -186,16 +227,16 @@ function SliceView({ round, playerId, players, send, hostClockOffset = 0 }: Play
         if (tooClose(next, team.ends[1 - slot]!)) return;
         send({ stage: data.stage, type: 'move', slot, x: next.x, z: next.z });
     };
-    const name = (id: string): string => players?.find((p) => p.id === id)?.name ?? 'Player';
+    const name = (id: string): string => computerPlayers(team).has(id) ? 'Computer player' : players?.find((p) => p.id === id)?.name ?? 'Player';
     const cutters = pair(team, data.stage);
     const actors = cutters.map((id) => {
-        const endpoint = team.ends[team.players.length === 1 && id === playerId ? soloSlot : owner(team, data.stage, 0) === id ? 0 : 1];
+        const endpoint = team.ends[owner(team, data.stage, 0) === id ? 0 : 1];
         return { id, ...endpoint, label: name(id) };
     });
     const winners = data.winners.flat();
     const winningActors = winners.map((id, i) => ({ id, x: (i - (winners.length - 1) / 2) * 2, z: 0, label: name(id), jumping: true }));
     const results = data.phase !== 'cut';
-    const leaderboard = data.teams.flatMap((item) => item.players.map((id) => {
+    const leaderboard = data.teams.flatMap((item) => item.players.filter((id) => !computerPlayers(item).has(id)).map((id) => {
         const cuts = item.errors.filter((_, stage) => owner(item, stage, 0) === id || owner(item, stage, 1) === id);
         return { id, accuracy: cuts.length ? 100 - cuts.reduce((sum, error) => sum + error, 0) / cuts.length : null,
             last: cuts.length ? 100 - cuts[cuts.length - 1]! : null };
@@ -221,19 +262,24 @@ function SliceView({ round, playerId, players, send, hostClockOffset = 0 }: Play
             onChange={driver.setStick} />}
         {data.phase === 'cut' && (slot < 0 ? <p role="status">{cutters.map(name).join(' and ')} are cutting. You will rotate in for a later cut.</p>
             : <button type="button" disabled={!active} onClick={() => { send({ stage: data.stage, type: 'lock' }); }}>Lock cutting line</button>)}
-        {team.players.length === 1 && data.phase === 'cut' && <button type="button" className="secondary" disabled={!active}
-            onClick={() => { setSoloSlot(soloSlot === 0 ? 1 : 0); }}>Hold the other endpoint</button>}
+        {computerPlayers(team).size > 0 && data.phase === 'cut' && <p className="hint">Your computer partner adjusts the other endpoint.</p>}
     </section>;
 }
 
 export const gingerbreadSlice: GamePlugin = {
-    instructions: 'Use the joystick or arena arrow keys to move your endpoint, then lock the cutting line with your teammate. Divide each treat as evenly as possible.',
+    instructions: 'Use the joystick or arena arrow keys to move your endpoint, then lock the cutting line with your teammate or computer partner. Divide each treat as evenly as possible.',
     id: 'gingerbread-slice', name: 'Gingerbread Slice', mode: 'Teams', previewPlayerCount: 4,
     createRound: (ids, sides) => {
         if (ids.length < 2 || ids.length > 12 || new Set(ids).size !== ids.length) throw new Error('Gingerbread Slice needs 2 to 12 different players.');
         const order = shufflePlayers(ids);
-        const teams = [0, 1].map((i): SliceTeam => ({ players: sides?.[i] ?? order.filter((_, j) => j % 2 === i), ends: initialEnds(), locked: [], error: 0, errors: [] }));
-        return { id: crypto.randomUUID(), gameId: 'gingerbread-slice', data: { teams, stage: 0, phase: 'cut', deadline: Date.now() + CUT_MS, finished: false, winners: [] } };
+        const teams = [0, 1].map((i): SliceTeam => {
+            const players = sides?.[i] ?? order.filter((_, j) => j % 2 === i);
+            if (players.length !== 1) return { players, ends: initialEnds(), locked: [], error: 0, errors: [] };
+            const bot = `${COMPUTER_ID_PREFIX}${crypto.randomUUID()}`;
+            return { players: [players[0]!, bot], computerPlayers: [bot], ends: initialEnds(), locked: [], error: 0, errors: [] };
+        });
+        return { id: crypto.randomUUID(), gameId: 'gingerbread-slice', participantIds: [...ids],
+            data: { teams, stage: 0, phase: 'cut', deadline: Date.now() + CUT_MS, finished: false, winners: [] } };
     },
     addPlayer: (round) => round,
     play: (round, id, action) => {
@@ -261,10 +307,18 @@ export const gingerbreadSlice: GamePlugin = {
         return { round: next, points: 0 };
     },
     tick: (round, now) => {
-        const data = state(round);
-        if (data.phase === 'finished' || now < data.deadline) return null;
-        if (data.phase === 'cut') return resolveCut(round, now);
-        return { round: { ...round, data: { ...data, stage: data.stage + 1, phase: 'cut', deadline: now + CUT_MS,
+        const current = runComputerPartners(round);
+        const data = state(current);
+        if (data.phase === 'finished') return null;
+        if (data.phase === 'cut') {
+            const allLocked = data.teams.every((team) =>
+                [owner(team, data.stage, 0), owner(team, data.stage, 1)].every((holder) => team.locked.includes(holder)));
+            if (allLocked) return resolveCut(current, now);
+            if (now < data.deadline) return current === round ? null : { round: current };
+            return resolveCut(current, now);
+        }
+        if (now < data.deadline) return null;
+        return { round: { ...current, data: { ...data, stage: data.stage + 1, phase: 'cut', deadline: now + CUT_MS,
             teams: data.teams.map((team) => ({ ...team, ends: initialEnds(), locked: [] })) } } };
     },
     previewBotAction: (round, id) => {
