@@ -1,7 +1,7 @@
 import { rankCompetitors } from './scoring';
 import type { Round } from './types';
 
-export const SLED_COUNTDOWN = 10_000;
+export const SLED_COUNTDOWN = 5_000;
 export const SLED_DURATION = 120_000;
 export const SLED_STEP = 50;
 export const SLED_WIDTH = 12;

@@ -28,3 +28,8 @@
 .game-instructions__panel strong { font-size: 1.5rem; }
 .game-instructions__panel small { opacity: .8; }
 @media (prefers-reduced-motion: reduce) { .game-instructions { transition: none; } }
+
+.game-briefing { display: grid; gap: .6rem; }
+.game-briefing strong { font-size: 1.5rem; }
+.game-briefing__ready { display: flex; align-items: center; gap: .6rem; font-size: 1.25rem; font-weight: 700; }
+.game-briefing__ready input { width: 1.6rem; height: 1.6rem; }

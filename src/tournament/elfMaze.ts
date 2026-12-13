@@ -8,7 +8,7 @@ export const MAZE_STEP_MS = 180;
 export const ELF_STEP_MS = 500;
 export const ELF_PAUSE_MS = 700;
 export const ELF_SIGHT_RADIUS = 3;
-export const MAZE_COUNTDOWN_MS = 3_000;
+export const MAZE_COUNTDOWN_MS = 5_000;
 export const MAZE_SAFE_MS = 1_800;
 export const mazeDirections: MazeDirection[] = ['up', 'right', 'down', 'left'];
 
