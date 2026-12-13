@@ -59,7 +59,7 @@ describe('Garland jumping-only input', () => {
         view.arena.onPointerDownCapture!(pointer());
         expect(view.send).not.toHaveBeenCalled();
         // Keep the original render: event-time checks must not depend on the 30ms UI timer.
-        vi.setSystemTime(20_000);
+        vi.setSystemTime(15_000);
         view.arena.onPointerDownCapture!(pointer({ isPrimary: false }));
         view.arena.onPointerDownCapture!(pointer({ button: 2 }));
         expect(view.send).not.toHaveBeenCalled();
@@ -70,14 +70,14 @@ describe('Garland jumping-only input', () => {
         view.arena.onPointerDownCapture!(pointer());
         view.button!.onClick!({ detail: 0 } as MouseEvent);
         expect(view.send).toHaveBeenCalledOnce();
-        vi.setSystemTime(21_100);
+        vi.setSystemTime(16_100);
         view.arena.onPointerDownCapture!(pointer());
         expect(view.send).toHaveBeenCalledTimes(2);
     });
 
     it('shows a large-button input throughout countdown/recovery and never jumps again on pointer release click', () => {
         expect(controls(round).button!.disabled).toBe(true);
-        vi.setSystemTime(20_000);
+        vi.setSystemTime(15_000);
         const view = controls(round);
         expect(view.button!.disabled).toBe(false);
         view.button!.onPointerDown!(pointer());
@@ -86,7 +86,7 @@ describe('Garland jumping-only input', () => {
         expect(recovering.button!.disabled).toBe(true);
         recovering.arena.onPointerDownCapture!(pointer());
         expect(recovering.send).not.toHaveBeenCalled();
-        vi.setSystemTime(21_500);
+        vi.setSystemTime(16_500);
         view.button!.onClick!({ detail: 1 } as MouseEvent);
         expect(view.send).toHaveBeenCalledOnce();
         view.button!.onClick!({ detail: 0 } as MouseEvent);
