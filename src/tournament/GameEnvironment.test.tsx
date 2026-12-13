@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import { games } from './games';
-import { GameInstructions, scheduleInstructionDismiss, useGameEnvironment, withGameEnvironment } from './GameEnvironment';
+import { GameBriefing, GameInstructions, scheduleInstructionDismiss, useGameEnvironment, withGameEnvironment } from './GameEnvironment';
 import { shouldSnow } from '../components/Snowfall';
 import type { PlayerGameProps } from './types';
 
@@ -45,6 +45,16 @@ describe('Christmas environments', () => {
 
 
 describe('game instructions', () => {
+    it('shows an I\'m ready checkbox in every game briefing', () => {
+        for (const game of games) {
+            const html = renderToStaticMarkup(<GameBriefing name={game.name} {...(game.instructions ? { instructions: game.instructions } : {})}
+                readyCount={1} total={3} ready={false} onReady={vi.fn()} />);
+            expect(html, game.id).toContain('type="checkbox"');
+            expect(html).toContain('I&#x27;m ready');
+            expect(html).toContain('1 of 3 players ready');
+        }
+    });
+
     it('renders the title and instructions for every registered game', () => {
         for (const game of games) {
             expect(game.instructions, game.id).toBeTruthy();

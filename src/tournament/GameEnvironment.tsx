@@ -36,6 +36,30 @@ export function GameInstructions({ name, instructions }: Pick<GamePlugin, 'name'
     </button>;
 }
 
+function instructionLines(instructions: string | string[] | undefined): string[] {
+    return instructions === undefined ? [] : Array.isArray(instructions) ? instructions : [instructions];
+}
+
+interface GameBriefingProps extends Pick<GamePlugin, 'name' | 'instructions'> {
+    readyCount: number;
+    total: number;
+    /** Omitted for spectators, such as the host or players sitting out. */
+    ready?: boolean;
+    onReady?: () => void;
+}
+
+/** Instructions shown before a hosted round; the game starts only after every player checks "I'm ready". */
+export function GameBriefing({ name, instructions, readyCount, total, ready, onReady }: GameBriefingProps): React.ReactNode {
+    return <div className="game-briefing">
+        <strong>{name}</strong>
+        {instructionLines(instructions).map((line, index) => <p key={index}>{line}</p>)}
+        {onReady && <label className="game-briefing__ready">
+            <input type="checkbox" checked={Boolean(ready)} disabled={ready} onChange={onReady} /> I&apos;m ready
+        </label>}
+        <p role="status">{readyCount} of {total} players ready. The game starts when everyone is ready.</p>
+    </div>;
+}
+
 export function withGameEnvironment(View: React.ComponentType<PlayerGameProps>, game?: Pick<GamePlugin, 'name' | 'instructions'>): React.ComponentType<PlayerGameProps> {
     return function EnvironmentView(props: PlayerGameProps): React.ReactNode {
         const theme = environmentForGame(props.round.gameId);
@@ -45,7 +69,7 @@ export function withGameEnvironment(View: React.ComponentType<PlayerGameProps>, 
                     : theme === 'ice' ? 'Christmas ice floes' : `Christmas ${theme}`}</span>
                 <View {...props} />
                 <Snowfall seed={props.round.id} />
-                {game?.instructions && <GameInstructions key={props.round.id} name={game.name} instructions={game.instructions} />}
+                {props.preview && game?.instructions && <GameInstructions key={props.round.id} name={game.name} instructions={game.instructions} />}
             </div>
         </EnvironmentContext>;
     };

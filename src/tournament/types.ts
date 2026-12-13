@@ -31,6 +31,8 @@ export interface Tournament {
     lobbyPositions?: Record<string, LobbyPosition>;
     lobbyTime?: number;
     results?: { placements: Placements; endsAt: number };
+    /** Instructions shown before a round is created; the round starts once every listed player is ready. */
+    briefing?: { gameId: string; playerIds: string[]; ready: string[] };
     finalPodium?: { id: string; playerIds: string[]; accepted: string[] };
 }
 

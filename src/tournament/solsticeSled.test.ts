@@ -80,7 +80,7 @@ describe('Solstice Sled', () => {
         const markup = renderToStaticMarkup(createElement(solsticeSled.PlayerView, { round, playerId: 'a', send: vi.fn() }));
         expect(markup).toContain('3D snowy sledding slope');
         expect(markup).toContain('Sled joystick: forward to accelerate, back to slow down');
-        expect(markup).toContain('Starting in 10 seconds');
+        expect(markup).toContain('Starting in 5 seconds');
     });
 
     it('validates input, steers both ways, accelerates forward and brakes without reversing', () => {

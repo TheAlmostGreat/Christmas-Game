@@ -5,7 +5,7 @@ import { games, getGame, randomGame } from '@/tournament/games';
 import { LobbyConnection } from '@/tournament/network';
 import { clearLobby, setError, setLobby, setStatus, setTournament } from '@/tournament/slice';
 import { getIdentity, loadScores, saveAvatar, saveName, saveScores, saveScoresIfChanged } from '@/tournament/storage';
-import type { Player, Tournament } from '@/tournament/types';
+import type { Player, Round, Tournament } from '@/tournament/types';
 import AvatarSelector from '@/components/AvatarSelector';
 import GamePreview from '@/components/GamePreview';
 import HomeArtwork from '@/components/HomeArtwork';
@@ -19,6 +19,8 @@ import { applyRoundResult, endRoundToLobby, returnToLobby, setGameOrder } from '
 import FighterMatchSetup from '@/tournament/FighterMatchSetup';
 import { createFighterMatches, FighterMatchesSummary, isRoundParticipant, waitingRoomPlayers, type FighterMatchSelection } from '@/tournament/fighterMatches';
 import { acceptTiebreak, concludeTournament, finalStandings, tiebreakOpponent, tournamentStandings } from '@/tournament/finalPodium';
+import { GameBriefing } from '@/tournament/GameEnvironment';
+import { beginBriefing, briefingReady, cancelBriefing, markReady } from '@/tournament/briefing';
 import FinalPodium from '@/tournament/FinalPodium';
 import { assignTournamentTeam } from '@/tournament/teamSetup';
 import { gameActionCoalesceKey } from '@/tournament/actionCoalescing';
@@ -62,6 +64,7 @@ export default function Home(): React.ReactNode {
     const broadcastTimer = useRef<number | undefined>(undefined);
     const lastBroadcast = useRef(0);
     const lobbySimulation = useRef(new LobbySimulation());
+    const pendingRound = useRef<((current: Tournament) => Round) | null>(null);
 
     useEffect(() => {
         try {
@@ -212,8 +215,11 @@ export default function Home(): React.ReactNode {
                 if (playerId) lobbySimulation.current.remove(playerId);
                 const current = tournament.current;
                 if (playerId && current) {
-                    try { commit({ ...current, players: current.players.map((player) => player.id === playerId ? { ...player, connected: false } : player),
-                        ...(current.finalPodium ? { finalPodium: { ...current.finalPodium, id: crypto.randomUUID(), accepted: [] } } : {}) }); }
+                    try {
+                        const next = { ...current, players: current.players.map((player) => player.id === playerId ? { ...player, connected: false } : player),
+                            ...(current.finalPodium ? { finalPodium: { ...current.finalPodium, id: crypto.randomUUID(), accepted: [] } } : {}) };
+                        if (briefingReady(next)) startBriefedRound(next); else commit(next);
+                    }
                     catch (error) { dispatch(setError(`Could not save scores: ${message(error)}`)); }
                 }
             },
@@ -240,6 +246,13 @@ export default function Home(): React.ReactNode {
                             dispatch(setError(message(error)));
                         }
                     }
+                } else if (role === 'host' && data.type === 'ready') {
+                    const current = tournament.current, playerId = peers.current.get(peerId);
+                    if (!current || !playerId) return;
+                    const next = markReady(current, playerId);
+                    if (next === current) return;
+                    try { if (briefingReady(next)) startBriefedRound(next); else commit(next); }
+                    catch (error) { dispatch(setError(message(error))); }
                 } else if (role === 'host' && data.type === 'fight-request' && 'podiumId' in data && typeof data.podiumId === 'string') {
                     const current = tournament.current, playerId = peers.current.get(peerId);
                     if (!current || !playerId) return;
@@ -311,6 +324,7 @@ export default function Home(): React.ReactNode {
         session.current = null;
         tournament.current = null;
         peers.current.clear();
+        pendingRound.current = null;
         try {
             if (connection) await connection.close();
             dispatch(clearLobby());
@@ -320,23 +334,55 @@ export default function Home(): React.ReactNode {
         } finally { setBusy(false); }
     }
 
+    function startBriefedRound(current: Tournament): void {
+        const build = pendingRound.current;
+        pendingRound.current = null;
+        try {
+            if (!build) throw new Error('The game is no longer ready to start.');
+            commit({ ...cancelBriefing(current), round: build(current) });
+        } catch (error) {
+            commit(cancelBriefing(current));
+            dispatch(setError(message(error)));
+        }
+    }
+
+    function openBriefing(current: Tournament, playerIds: string[], build: (current: Tournament) => Round): void {
+        pendingRound.current = build;
+        commit(beginBriefing(current, current.gameId, playerIds));
+    }
+
+    function cancelGameBriefing(): void {
+        const current = tournament.current;
+        if (!current?.briefing) return;
+        pendingRound.current = null;
+        commit(cancelBriefing(current));
+    }
+
+    function buildRound(current: Tournament): Round {
+        const game = getGame(current.gameId);
+        const connected = current.players.filter((player) => player.connected);
+        const playerIds = connected.map((player) => player.id);
+        if (game.playerCount !== undefined && playerIds.length !== game.playerCount) throw new Error(`${game.name} needs exactly ${game.playerCount} connected players. Choose another game if needed.`);
+        return game.createRound(playerIds, game.mode === 'Teams' ? gameSides(connected) : undefined);
+    }
+
     function startRound(): void {
         const current = tournament.current;
-        if (!current || current.round || current.finalPodium) return;
+        if (!current || current.round || current.finalPodium || current.briefing) return;
         try {
-            const game = getGame(current.gameId);
-            const connected = current.players.filter((player) => player.connected);
-            const playerIds = connected.map((player) => player.id);
-            if (game.playerCount !== undefined && playerIds.length !== game.playerCount) throw new Error(`${game.name} needs exactly ${game.playerCount} connected players. Choose another game if needed.`);
-            commit({ ...current, round: game.createRound(playerIds, game.mode === 'Teams' ? gameSides(connected) : undefined) });
+            buildRound(current);
+            openBriefing(current, current.players.filter((player) => player.connected).map((player) => player.id), buildRound);
+            dispatch(setError(''));
         } catch (error) { dispatch(setError(message(error))); }
     }
 
     function startFighterMatches(matches: FighterMatchSelection[]): void {
         const current = tournament.current;
-        if (!current || current.round || current.finalPodium || current.gameId !== 'festive-fighters') return;
+        if (!current || current.round || current.finalPodium || current.briefing || current.gameId !== 'festive-fighters') return;
         try {
-            commit({ ...current, round: createFighterMatches(getGame(current.gameId), current.players, matches) });
+            const game = getGame(current.gameId);
+            const playerIds = createFighterMatches(game, current.players, matches).participantIds ?? [];
+            openBriefing(current, playerIds, (latest) => createFighterMatches(game, latest.players, matches));
             dispatch(setError(''));
         } catch (error) { dispatch(setError(message(error))); }
     }
@@ -352,14 +398,14 @@ export default function Home(): React.ReactNode {
 
     function shuffleGame(): void {
         const current = tournament.current;
-        if (!current || current.round || current.finalPodium || current.gameOrder?.length) return;
+        if (!current || current.round || current.finalPodium || current.briefing || current.gameOrder?.length) return;
         try { commit({ ...current, gameId: randomGame(current.gameId).id }); }
         catch (error) { dispatch(setError(message(error))); }
     }
 
     function selectGame(gameId: string): void {
         const current = tournament.current;
-        if (!current || current.round || current.finalPodium || current.gameOrder?.length) return;
+        if (!current || current.round || current.finalPodium || current.briefing || current.gameOrder?.length) return;
         try {
             getGame(gameId);
             commit({ ...current, gameId });
@@ -368,7 +414,7 @@ export default function Home(): React.ReactNode {
 
     function updateGameOrder(order: string[]): void {
         const current = tournament.current;
-        if (!current || current.round || current.finalPodium) return;
+        if (!current || current.round || current.finalPodium || current.briefing) return;
         try {
             order.forEach((id) => { getGame(id); });
             commit(setGameOrder(current, order));
@@ -408,6 +454,10 @@ export default function Home(): React.ReactNode {
             const round = lobby.tournament.round;
             session.current.send('host', { type: 'action', roundId: round.id, action }, gameActionCoalesceKey(round, action));
         } catch (error) { dispatch(setError(message(error))); }
+    }
+
+    function sendReady(): void {
+        try { session.current?.send('host', { type: 'ready' }); } catch (error) { dispatch(setError(message(error))); }
     }
 
     function sendLobbyInput(commands: readonly LobbyCommand[]): void {
@@ -538,6 +588,12 @@ export default function Home(): React.ReactNode {
                                     : <><p>Players are playing on their devices. End the game when everyone is ready.</p>
                                         {game?.id === 'festive-fighters' && <FighterMatchesSummary round={state.round} players={state.players} />}</>}
                                     {!state.results && <button onClick={endRound}>End game</button>}</>}
+                            </> : state?.briefing && game ? <>
+                                <GameBriefing name={game.name} {...(game.instructions ? { instructions: game.instructions } : {})} total={state.briefing.playerIds.length}
+                                    readyCount={state.briefing.ready.length}
+                                    {...(lobby.role === 'player' && identity && state.briefing.playerIds.includes(identity.id)
+                                        ? { ready: state.briefing.ready.includes(identity.id), onReady: sendReady } : {})} />
+                                {lobby.role === 'host' && <button className="secondary" onClick={cancelGameBriefing}>Cancel start</button>}
                             </> : lobby.role === 'host' ? <>
                                 <p>{state?.gameOrder?.length ? 'Start the next planned game when everyone is ready.' : 'A game is chosen at random from the registered games. Start when everyone is ready.'}</p>
                                 {game?.id === 'festive-fighters' ? <FighterMatchSetup players={state?.players ?? []} start={startFighterMatches} />

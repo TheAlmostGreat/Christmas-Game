@@ -8,7 +8,7 @@ import '../styles/penguin-whack.css';
 
 export const GRID = 6;
 export const CELLS = GRID * GRID;
-export const READY_MS = 3_000;
+export const READY_MS = 5_000;
 export const ROUND_MS = 45_000;
 
 /** How long each target type stays up and can be hit, in milliseconds. */

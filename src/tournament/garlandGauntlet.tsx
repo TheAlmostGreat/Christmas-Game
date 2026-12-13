@@ -19,7 +19,7 @@ interface GauntletState {
     winners: string[];
 }
 
-const READY_MS = 10_000, JUMP_MS = 900, COOLDOWN_MS = 1_100;
+const READY_MS = 5_000, JUMP_MS = 900, COOLDOWN_MS = 1_100;
 const TAU = Math.PI * 2, INITIAL_SPEED = TAU / 12, ACCELERATION = .08, PLATFORM_RADIUS = 3.2;
 export const gauntletArena = {
     playerRadius: .55, garlandLength: 10, garlandWidth: .8,

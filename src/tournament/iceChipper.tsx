@@ -9,7 +9,7 @@ import '../styles/ice-chipper.css';
 
 export const ICE_TAPS = 400;
 export const ROUND_MS = 60_000;
-export const READY_MS = 3_000;
+export const READY_MS = 5_000;
 /** Host-side ceiling on accepted taps, generous for fast human tapping while rejecting scripted floods. */
 export const MAX_TAPS_PER_SECOND = 15;
 const SEND_MS = 350;

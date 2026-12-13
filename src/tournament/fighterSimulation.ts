@@ -3,7 +3,7 @@ import type { Round } from './types';
 
 export const FIGHTER_WIDTH = 800;
 export const FIGHTER_DURATION = 60_000;
-export const FIGHTER_COUNTDOWN = 3_000;
+export const FIGHTER_COUNTDOWN = 5_000;
 export const FIGHTER_MAX_PENDING = 180;
 export interface FighterInput extends LobbyInput { jab: boolean; special: boolean; block: boolean }
 export interface FighterCommand { sequence: number; input: FighterInput }
