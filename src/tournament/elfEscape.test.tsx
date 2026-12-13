@@ -146,17 +146,17 @@ describe('Elf Escape', () => {
         let round = elfEscape.createRound(['one', 'two']);
         useTinyMazes(round);
         state(round).mazes[1]!.patrols = [[11, 12, 13, 18, 17, 16]];
-        const runner = state(round).runners['one']!;
-        Object.assign(runner, { stage: 1, cell: 12, position: mazePoint(state(round).mazes[1]!, 12), splits: [700], safeUntil: 3_000, checkedAt: 3_000 });
+        const startsAt = state(round).startsAt, runner = state(round).runners['one']!;
+        Object.assign(runner, { stage: 1, cell: 12, position: mazePoint(state(round).mazes[1]!, 12), splits: [700], safeUntil: startsAt, checkedAt: startsAt });
         const other = structuredClone(state(round).runners['two']);
-        vi.setSystemTime(5_200);
+        vi.setSystemTime(startsAt + 2_200);
         round = elfEscape.tick!(round, Date.now())!.round;
         const caught = state(round).runners['one']!;
         expect(caught).toMatchObject({ stage: 1, cell: 6, splits: [700], catches: 1, revision: 1 });
         expect(caught.safeUntil).toBe(caught.lastMove + MAZE_SAFE_MS);
-        expect(state(round).startsAt).toBe(3_000);
-        expect(state(round).runners['two']).toEqual({ ...other, checkedAt: 5_200 });
-        round = elfEscape.tick!(round, 5_400)!.round;
+        expect(state(round).startsAt).toBe(5_000);
+        expect(state(round).runners['two']).toEqual({ ...other, checkedAt: startsAt + 2_200 });
+        round = elfEscape.tick!(round, startsAt + 2_400)!.round;
         expect(state(round).runners['one']!.catches).toBe(1);
     });
 
@@ -166,7 +166,7 @@ describe('Elf Escape', () => {
         useTinyMazes(round);
         let placements;
         for (const [index, id] of ['one', 'two', 'three'].entries()) {
-            vi.setSystemTime(4_000 + (index === 0 ? 500 : index === 1 ? 1 : 4));
+            vi.setSystemTime(state(round).startsAt + 1_000 + (index === 0 ? 500 : index === 1 ? 1 : 4));
             for (let step = 0; step < 6; step++) {
                 const runner = state(round).runners[id]!;
                 const result = elfEscape.play(round, id, { revision: runner.revision, direction: 'right' })!;

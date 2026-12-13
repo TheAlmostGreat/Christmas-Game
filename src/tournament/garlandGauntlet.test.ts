@@ -18,7 +18,7 @@ const state = (round: Round): GauntletTestState => round.data as GauntletTestSta
 const pointAt = (angle: number, radius = 6.2): { x: number; z: number } => ({ x: Math.cos(angle) * radius, z: Math.sin(angle) * radius });
 const contactTime = (angle: number, radius = 6.2): number => {
     const contactAngle = angle - Math.asin(.95 / radius), speed = Math.PI / 6;
-    return 20_000 + 2 * contactAngle / (speed + Math.sqrt(speed ** 2 + .16 * contactAngle)) * 1000;
+    return 15_000 + 2 * contactAngle / (speed + Math.sqrt(speed ** 2 + .16 * contactAngle)) * 1000;
 };
 const fixture = (positions: Record<string, { x: number; z: number }>): Round => {
     const round = garlandGauntlet.createRound(Object.keys(positions));
@@ -33,14 +33,14 @@ describe('Garland Gauntlet arena', () => {
     beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(10_000); });
     afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 
-    it('counts down from ten before rotation, jumps or eliminations can start', () => {
+    it('counts down from five before rotation, jumps or eliminations can start', () => {
         const round = garlandGauntlet.createRound(['one', 'two']), data = state(round);
-        expect(data.startedAt).toBe(20_000);
-        for (let second = 0; second < 10; second++) {
+        expect(data.startedAt).toBe(15_000);
+        for (let second = 0; second < 5; second++) {
             vi.setSystemTime(10_000 + second * 1000);
             const html = renderToStaticMarkup(createElement(garlandGauntlet.PlayerView, { round, playerId: 'one', send: () => undefined }));
-            expect(html).toContain(`aria-label="Game starts in ${10 - second} seconds"`);
-            expect(html).toContain(`<strong>${10 - second}</strong>`);
+            expect(html).toContain(`aria-label="Game starts in ${5 - second} seconds"`);
+            expect(html).toContain(`<strong>${5 - second}</strong>`);
             const arena = vi.mocked(PartyArena).mock.calls.at(-1)![0];
             expect(arena.lines![0]!.to).toEqual({ x: gauntletArena.garlandLength, z: 0 });
             expect(arena.onMove).toBeUndefined();
@@ -60,7 +60,7 @@ describe('Garland Gauntlet arena', () => {
 
     it('uses the host clock for the same countdown on every client', () => {
         const round = garlandGauntlet.createRound(['one', 'two']);
-        vi.setSystemTime(25_000);
+        vi.setSystemTime(20_000);
         const html = renderToStaticMarkup(createElement(garlandGauntlet.PlayerView, {
             round, playerId: 'one', hostClockOffset: 10_000, send: () => undefined
         }));
@@ -228,14 +228,14 @@ describe('Garland Gauntlet arena', () => {
 
     it('enforces host recovery through its exact boundary and ignores client timestamps', () => {
         const round = fixture({ one: pointAt(3), two: pointAt(5) });
-        vi.setSystemTime(20_000);
+        vi.setSystemTime(15_000);
         const first = garlandGauntlet.play(round, 'one', { jump: true, at: 1 })!.round;
-        expect(state(first).jumps['one']).toBe(20_000);
-        vi.setSystemTime(21_099);
+        expect(state(first).jumps['one']).toBe(15_000);
+        vi.setSystemTime(16_099);
         expect(garlandGauntlet.play(first, 'one', { jump: true, at: 99_999 })).toBeNull();
-        vi.setSystemTime(21_100);
+        vi.setSystemTime(16_100);
         const next = garlandGauntlet.play(first, 'one', { jump: true, at: 1 })!.round;
-        expect(state(next).jumps['one']).toBe(21_100);
+        expect(state(next).jumps['one']).toBe(16_100);
         expect(state(next).positions).toEqual(state(round).positions);
     });
 
