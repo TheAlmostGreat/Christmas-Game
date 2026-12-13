@@ -44,7 +44,7 @@ export function createPenguins(seed: number, startsAt: number): Penguin[] {
         return randomState / 0x100000000;
     };
     const penguins: Penguin[] = [];
-    for (let elapsed = 0; elapsed < RUSH_DURATION;) {
+    for (let elapsed = 1_000; elapsed < RUSH_DURATION;) {
         const difficulty = rushDifficulty(elapsed);
         const lane = random();
         const edgeLane = penguins.length % 4;
@@ -97,8 +97,7 @@ function push(player: RushPlayer, penguin: Penguin, at: number, direction = 1): 
         eliminatedAt: Math.abs(x) > RUSH_EDGE ? at : null };
 }
 
-export function advanceRush(data: RushState, now: number): RushState {
-    const to = Math.max(data.simulatedAt, Math.min(now, data.deadline));
+function simulateRush(data: RushState, to: number): RushState {
     const possibleHits = rushPenguins(data).filter((penguin) => penguin.spawnAt <= to
         && penguin.spawnAt + (EXIT_X - SPAWN_X) / penguin.speed * 1000 >= data.simulatedAt);
     const racers = Object.fromEntries(data.order.map((id) => {
@@ -117,6 +116,17 @@ export function advanceRush(data: RushState, now: number): RushState {
         return [id, player];
     }));
     return { ...data, racers, simulatedAt: to };
+}
+
+export function advanceRush(data: RushState, now: number): RushState {
+    const to = Math.max(data.simulatedAt, Math.min(now, data.deadline));
+    const active = data.order.filter((id) => data.racers[id]!.eliminatedAt === null);
+    if (active.length <= 1) return data;
+    const next = simulateRush(data, to);
+    const knockouts = active.map((id) => next.racers[id]!.eliminatedAt)
+        .filter((time): time is number => time !== null).sort((a, b) => a - b);
+    const end = knockouts[active.length - 2];
+    return end !== undefined && end < to ? simulateRush(data, end) : next;
 }
 
 export function moveRush(data: RushState, id: string, target: ArenaPoint, now: number): RushState {

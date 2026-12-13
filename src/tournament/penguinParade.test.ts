@@ -19,6 +19,7 @@ describe('Penguin Parade survival rush', () => {
     it('generates a deterministic, irregular flow with giants that gets harder every five seconds', () => {
         const wave = createPenguins(42, 10_000);
         expect(wave).toEqual(createPenguins(42, 10_000));
+        expect(wave.every((item) => penguinPosition(item, 10_000) === null)).toBe(true);
         expect(wave.length).toBeGreaterThan(260);
         expect(wave.some((item) => item.giant)).toBe(true);
         expect(new Set(wave.slice(0, 20).map((item) => item.z)).size).toBe(20);
@@ -42,7 +43,18 @@ describe('Penguin Parade survival rush', () => {
         const first = wave[0]!;
         expect(penguinPosition(first, first.spawnAt - 1)).toBeNull();
         expect(penguinPosition(first, first.spawnAt)!.x).toBe(-9);
+        expect(penguinPosition(first, first.spawnAt + 100)!.x).toBeGreaterThan(-9);
         expect(penguinPosition(first, first.spawnAt + 20_000)).toBeNull();
+    });
+
+    it('starts every player on the right with distinct positions and no penguins present', () => {
+        for (const count of [2, 6, 12]) {
+            const data = state(penguinParade.createRound(Array.from({ length: count }, (_, i) => `${i}`)));
+            const positions = Object.values(data.racers);
+            expect(positions.every((player) => player.x > 0 && player.x < 7 && Math.abs(player.z) < 7)).toBe(true);
+            expect(new Set(positions.map(({ x, z }) => `${x},${z}`)).size).toBe(count);
+            expect(rushPenguins(data).every((item) => penguinPosition(item, data.startsAt) === null)).toBe(true);
+        }
     });
 
     it('validates player seats, input bounds, speed, and late entrants', () => {
@@ -127,7 +139,8 @@ describe('Penguin Parade survival rush', () => {
         const result = penguinParade.tick!(round, 15_000)!;
         expect(state(result.round).racers['one']).toMatchObject({ x: 7.2, hits: 1 });
         expect(state(result.round).racers['one']!.eliminatedAt).not.toBeNull();
-        expect(state(result.round).finished).toBe(false);
+        expect(state(result.round).finished).toBe(true);
+        expect(state(result.round).winners).toEqual(['two']);
         vi.setSystemTime(15_000);
         expect(penguinParade.play(result.round, 'one', { move: { x: 6, z: 0 } })).toBeNull();
     });
@@ -166,12 +179,14 @@ describe('Penguin Parade survival rush', () => {
     it('reaches campers at both side edges throughout seeded rounds', () => {
         const initial = state(penguinParade.createRound(['one', 'two']));
         for (const waveSeed of [1, 42, 100, 999]) {
-            const result = advanceRush({
-                ...initial, waveSeed,
-                racers: { one: racer(-6.9, -7), two: racer(-6.9, 7) }
-            }, initial.deadline);
-            expect(result.racers['one']!.eliminatedAt).not.toBeNull();
-            expect(result.racers['two']!.eliminatedAt).not.toBeNull();
+            for (const z of [-7, 7]) {
+                const result = advanceRush({
+                    ...initial, waveSeed,
+                    penguins: createPenguins(waveSeed, initial.startsAt).filter((item) => Math.abs(item.z - z) < .5),
+                    racers: { one: racer(-6.9, z), two: racer(0, -z) }
+                }, initial.deadline);
+                expect(result.racers['one']!.eliminatedAt).not.toBeNull();
+            }
         }
     });
 
@@ -193,6 +208,30 @@ describe('Penguin Parade survival rush', () => {
         const result = penguinParade.tick!(round, 16_000)!;
         expect(state(result.round).finished).toBe(true);
         expect(result.placements).toEqual([state(round).order.map((id) => [id])]);
+    });
+
+    it('stops at the decisive knockout even when an update arrives much later', () => {
+        const round = setup(penguinParade.createRound(['one', 'two', 'three']), {
+            one: racer(4, 0), two: racer(6, 0), three: racer(6, 5)
+        }, [penguin(), { ...penguin(false, 5), id: 2, spawnAt: 12_000 }]);
+        const result = penguinParade.tick!(round, 20_000)!;
+        const data = state(result.round);
+        expect(data.finished).toBe(true);
+        expect(data.winners).toEqual(['three']);
+        expect(data.simulatedAt).toBe(data.racers['two']!.eliminatedAt);
+        expect(data.racers['three']!.eliminatedAt).toBeNull();
+        expect(result.placements).toEqual([[['three']], [['two']], [['one']]]);
+    });
+
+    it('ends immediately when a movement collision leaves one player', () => {
+        const round = setup(penguinParade.createRound(['one', 'two']), {
+            one: racer(6.7, .9), two: racer(0, 5)
+        }, [penguin()]);
+        vi.setSystemTime(15_166);
+        const result = penguinParade.play(round, 'one', { target: { x: 6.7, z: .1 } })!;
+        expect(state(result.round).finished).toBe(true);
+        expect(state(result.round).winners).toEqual(['two']);
+        expect(result.awards).toEqual({ two: 5 });
     });
 
     it('renders survival rules and runs a preview to completion', () => {

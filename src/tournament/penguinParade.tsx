@@ -53,7 +53,7 @@ function ParadeView({ round, playerId, players, send, hostClockOffset = 0 }: Pla
         if (start) send(next);
     };
     return <section className="parade-game">
-        <p>Survive the penguin rush for 60 seconds! Dodge the waves and giant penguins: they push you towards the water. The rush gets harder every five seconds. Tap or drag the arena to move, use the arrow keys, or steer with the joystick.</p>
+        <p>Survive the penguin rush for 60 seconds or be the last player standing! Penguins charge from the left and push you towards the water. The rush gets harder every five seconds. Tap or drag the arena to move, use the arrow keys, or steer with the joystick.</p>
         <p><strong>{Math.max(0, Math.ceil((data.deadline - hostNow) / 1000))}s · Rush level {rushDifficulty(hostNow - data.startsAt) + 1} · {me.hits} bumps</strong></p>
         <PartyArena players={players} label="Penguin Parade survival arena" playerId={playerId} size={6} openIce
             onMove={active ? move : undefined}
@@ -89,14 +89,14 @@ function ParadeView({ round, playerId, players, send, hostClockOffset = 0 }: Pla
 }
 
 export const penguinParade: GamePlugin = {
-    instructions: 'Use the joystick or arena arrow keys to dodge the penguins and survive on the ice for 60 seconds.',
+    instructions: 'Dodge penguins coming from the left and survive for 60 seconds or be the last player standing.',
     id: 'penguin-parade', name: 'Penguin Parade', previewPlayerCount: 6,
     createRound: (ids) => {
         if (ids.length < 2 || ids.length > 12 || new Set(ids).size !== ids.length) throw new Error('Penguin Parade needs 2 to 12 different players.');
         const order = shufflePlayers(ids), now = Date.now();
         return { id: crypto.randomUUID(), gameId: 'penguin-parade', data: {
             order, racers: Object.fromEntries(order.map((id, i) => [id, {
-                x: (i % 4 - 1.5) * 1.4, z: (Math.floor(i / 4) - 1) * 1.5,
+                x: 2.5 + (i % 3) * 1.5, z: (Math.floor(i / 3) - 1.5) * 2.5,
                 hits: 0, movedAt: now, eliminatedAt: null
             }])),
             startsAt: now, simulatedAt: now, deadline: now + RUSH_DURATION,
@@ -115,7 +115,7 @@ export const penguinParade: GamePlugin = {
             || !Number.isFinite(point.x) || !Number.isFinite(point.z)
             || (mode === 'direction' ? Math.hypot(point.x, point.z) > 1.001 : Math.abs(point.x) > RUSH_EDGE || Math.abs(point.z) > RUSH_EDGE)) return null;
         const data = advanceRush(initial, now), racer = data.racers[playerId]!;
-        if (data.order.every((id) => data.racers[id]!.eliminatedAt !== null)) {
+        if (data.order.filter((id) => data.racers[id]!.eliminatedAt === null).length <= 1) {
             const result = finishRush(data);
             return { round: { ...round, data: result.data }, points: 0, awards: result.awards, placements: result.placements };
         }
@@ -133,7 +133,7 @@ export const penguinParade: GamePlugin = {
         };
         if (Math.hypot(target.x - racer.x, target.z - racer.z) < .01) return null;
         const next = moveRush(data, playerId, target, now);
-        if (next.order.every((id) => next.racers[id]!.eliminatedAt !== null)) {
+        if (next.order.filter((id) => next.racers[id]!.eliminatedAt === null).length <= 1) {
             const result = finishRush(next);
             return { round: { ...round, data: result.data }, points: 0, awards: result.awards, placements: result.placements };
         }
@@ -143,7 +143,7 @@ export const penguinParade: GamePlugin = {
         const data = state(round);
         if (data.finished || now <= data.simulatedAt) return null;
         const next = advanceRush(data, now);
-        if (now >= data.deadline || next.order.every((id) => next.racers[id]!.eliminatedAt !== null)) {
+        if (now >= data.deadline || next.order.filter((id) => next.racers[id]!.eliminatedAt === null).length <= 1) {
             const result = finishRush(next);
             return { round: { ...round, data: result.data }, awards: result.awards, placements: result.placements };
         }
