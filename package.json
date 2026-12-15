@@ -64,7 +64,7 @@
         "typia": "~12.1.1"
     },
     "devDependencies": {
-        "@babel/core": "~8.1.5",
+        "@babel/core": "~8.1.7",
         "@griffel/vite-plugin": "~1.0.1",
         "@react-router/dev": "~8.5.3",
         "@rolldown/plugin-babel": "~0.3.2",
