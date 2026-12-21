@@ -218,7 +218,7 @@ export function jeopardyAdmin(state: JeopardyState, action: unknown): JeopardySt
         return {
             ...state, teams: state.teams.map((team) => team.id === id ? { ...team, score: team.score + amount } : team),
             wrongTeamIds: correct ? state.wrongTeamIds : [...state.wrongTeamIds, id],
-            correctTeamId: correct ? id : null
+            correctTeamId: correct ? id : state.correctTeamId
         };
     }
     if (action['type'] === 'close' && selected(state) && state.round !== 3) {
