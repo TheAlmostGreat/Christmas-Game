@@ -74,6 +74,18 @@ export function createTournamentRound(game: GamePlugin, players: Player[]): Roun
     }));
 }
 
+export function createSelectedTournamentRound(game: GamePlugin, players: Player[], playerIds: string[]): Round {
+    if (new Set(playerIds).size !== playerIds.length) throw new Error('Select each player only once.');
+    if (playerIds.length < 2) throw new Error('Select at least two players.');
+    const connected = players.filter((player) => player.connected && playerIds.includes(player.id));
+    if (connected.length !== playerIds.length) throw new Error('A selected player disconnected. Choose the participants again.');
+    if (game.playerCount !== undefined && playerIds.length !== game.playerCount) {
+        throw new Error(`${game.name} needs exactly ${game.playerCount} connected players. Choose another game if needed.`);
+    }
+    const round = createTournamentRound(game, connected);
+    return { ...round, participantIds: round.participantIds ?? playerIds };
+}
+
 function update(round: Round, instances: GameInstance[]): { round: Round; points: number; placements?: Placements } {
     const finished = instances.every((instance) => instance.placements !== undefined);
     const next = { ...round, data: { kind: 'game-instances', instances, finished } satisfies InstanceState };
