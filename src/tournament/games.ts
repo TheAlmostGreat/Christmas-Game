@@ -14,9 +14,11 @@ import { penguinWhack } from './penguinWhack';
 import { festiveFighters } from './festiveFighters';
 import { withFighterMatches } from './fighterMatches';
 import { withGameEnvironment } from './GameEnvironment';
+import { withGameInstances } from './gameInstances';
 
 /** Register new games here. Game-specific assets, rendering, and scoring belong in their plugin. */
 export const games: readonly GamePlugin[] = [iceBump, holidayRooms, secretSanta, chameleon, presentPop, gingerbreadSlice, solsticeSled, garlandGauntlet, penguinParade, iceChipper, penguinWhack, elfEscape, withFighterMatches(festiveFighters)]
+    .map(withGameInstances)
     .map((game) => ({ ...game, PlayerView: withGameEnvironment(game.PlayerView, game) }));
 
 export function randomGame(excludeId?: string): GamePlugin {

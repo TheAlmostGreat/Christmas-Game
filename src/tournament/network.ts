@@ -55,9 +55,9 @@ export class LobbyConnection {
         return lobby;
     }
 
-    static async join(code: string, playerId: string, displayName: string, avatarId: AvatarId, callbacks: Callbacks): Promise<LobbyConnection> {
+    static async join(code: string, playerId: string, displayName: string, avatarId: AvatarId | null, callbacks: Callbacks): Promise<LobbyConnection> {
         const result = await request<{ peerId: string; token: string }>(`/api/lobbies/${encodeURIComponent(code)}/players`, {
-            method: 'POST', body: JSON.stringify({ playerId, displayName, avatarId })
+            method: 'POST', body: JSON.stringify({ playerId, displayName, ...(avatarId ? { avatarId } : {}) })
         });
         const lobby = new LobbyConnection(code, result.token, 'player', result.peerId, callbacks);
         lobby.joinTimeout = window.setTimeout(() => {

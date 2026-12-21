@@ -17,8 +17,8 @@ export function placementPoints(rank: number, gameId?: string): number {
     return gameId === 'festive-fighters' ? (rank === 1 ? 1 : 0) : Math.max(0, 7 - rank);
 }
 
-/** Accumulate individual placements; a game team scores once per tournament team. */
-export function applyPlacements(players: Player[], placements: Placements, gameId?: string): Player[] {
+/** Game teams normally score once per tournament team; Jeopardy credits each player's performance. */
+export function applyPlacements(players: Player[], placements: Placements, gameId?: string, creditEachPlayer = false): Player[] {
     const byId = new Map(players.map((player) => [player.id, player]));
     const seen = new Set<string>();
     const additions = new Map<string, number>();
@@ -33,7 +33,7 @@ export function applyPlacements(players: Player[], placements: Placements, gameI
                 const player = byId.get(id);
                 if (!player || seen.has(id)) throw new Error('The game produced invalid placements.');
                 seen.add(id);
-                const team = player.teamId ?? player.id;
+                const team = creditEachPlayer ? player.id : player.teamId ?? player.id;
                 if (!teams.has(team)) {
                     additions.set(id, (additions.get(id) ?? 0) + points);
                     teams.add(team);

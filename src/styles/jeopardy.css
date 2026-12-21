@@ -1,0 +1,54 @@
+.jeopardy {
+    color: #fff;
+    background: #102b73;
+    border: 3px solid #e6bc51;
+    border-radius: 1rem;
+    padding: 1rem;
+}
+
+.jeopardy-header, .jeopardy-teams, .jeopardy-awards, .jeopardy-review {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .75rem;
+    justify-content: space-between;
+}
+
+.jeopardy button {
+    cursor: pointer;
+    border: 1px solid #f3cf70;
+    border-radius: .4rem;
+    background: #163f9a;
+    color: #fff;
+    padding: .5rem .75rem;
+}
+
+.jeopardy button:disabled { cursor: default; opacity: .6; }
+.jeopardy button:focus-visible, .jeopardy input:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+.jeopardy-teams { margin-bottom: 1rem; }
+.jeopardy-team { flex: 1 1 8rem; display: flex; justify-content: space-between; gap: .5rem; border-left: .5rem solid; padding: .5rem; background: #071d51; }
+.jeopardy-team--red { border-color: #ef5c64; }
+.jeopardy-team--blue { border-color: #5daeff; }
+.jeopardy-team--green { border-color: #60d78a; }
+.jeopardy-team--orange { border-color: #ffad53; }
+.jeopardy-grid { display: grid; grid-template-columns: repeat(6, minmax(7rem, 1fr)); gap: .35rem; overflow-x: auto; }
+.jeopardy-category { display: grid; grid-template-rows: minmax(5rem, auto) repeat(5, minmax(3.5rem, auto)); gap: .35rem; text-align: center; }
+.jeopardy-category h3 { margin: 0; display: grid; place-items: center; padding: .5rem; background: #071d51; font-size: 1rem; }
+.jeopardy-category button { font-size: 1.4rem; font-weight: bold; color: #ffda72; }
+.jeopardy-overlay { position: fixed; inset: 0; z-index: 1000; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1rem; padding: 4rem 1rem 1rem; overflow-y: auto; text-align: center; color: #fff; background: #102b73; }
+.jeopardy-overlay h2 { font-size: clamp(1.5rem, 4vw, 3rem); max-width: 48rem; }
+.jeopardy .jeopardy-question { border: 0; background: transparent; font: inherit; }
+.jeopardy-overlay p { margin: 0; }
+.jeopardy-value, .jeopardy-answer { color: #ffda72; font-size: 1.5rem; }
+.jeopardy .jeopardy-close { position: absolute; top: 1rem; right: 1rem; background: #a51d27; font-size: 2rem; line-height: 1; }
+.jeopardy-awards { justify-content: center; }
+.jeopardy-awards > div, .jeopardy-review > span { display: flex; align-items: center; gap: .4rem; flex-wrap: wrap; }
+.jeopardy-final { text-align: center; }
+.jeopardy-final form { display: flex; flex-wrap: wrap; justify-content: center; align-items: end; gap: .75rem; }
+.jeopardy-final label { display: grid; gap: .25rem; text-align: left; }
+.jeopardy-final input { padding: .5rem; max-width: 100%; }
+.jeopardy-submission { margin: .75rem 0; padding: .75rem; background: #071d51; text-align: left; overflow-wrap: anywhere; }
+.jeopardy-review { justify-content: start; }
+.christmas-off-overlay { position: fixed; inset: 0; z-index: 1001; overflow-y: auto; border-radius: 0; padding: 2rem; }
+.christmas-off-overlay > section { max-width: 60rem; margin: auto; }
+.christmas-off-overlay h2 { font-size: clamp(2rem, 5vw, 4rem); color: #ffda72; }
+.christmas-off-overlay fieldset { display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); gap: .5rem; }

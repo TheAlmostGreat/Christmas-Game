@@ -1,10 +1,34 @@
 import { describe, expect, it } from 'vitest';
 import { applyRoundResult, endRoundToLobby, returnToLobby, setGameOrder, RESULTS_MS } from './lobbyLifecycle';
 import type { Tournament } from './types';
+import { createJeopardy } from './jeopardy';
 
 const tournament: Tournament = { players: ['a', 'b'].map((id) => ({ id, name: id, score: 2, connected: true, avatarId: null })), gameId: 'holiday-rooms', round: { id: 'one', gameId: 'holiday-rooms', data: { phase: 'playing' } } };
 
 describe('returning to the waiting room', () => {
+    it('converts mini-game placements to Jeopardy team points once and recalls unfinished games without scoring', () => {
+        const current: Tournament = { ...tournament, jeopardy: createJeopardy(),
+            players: tournament.players.map((player, index) => ({ ...player, teamId: index ? 'blue' : 'red' })) };
+        const result = { round: current.round!, placements: [[['a']], [['b']]] };
+        const finished = applyRoundResult(current, result, 0);
+        expect(finished.jeopardy?.teams.map((team) => team.score)).toEqual([600, 500, 0, 0]);
+        expect(applyRoundResult(finished, result, 1)).toBe(finished);
+        const recalled = endRoundToLobby(current, 'ice-bump');
+        expect(recalled.jeopardy).toBe(current.jeopardy);
+        expect(recalled.players).toBe(current.players);
+        expect(recalled.round).toBeNull();
+    });
+
+    it('credits each Jeopardy teammate for a shared mini-game win without changing standard pair scoring', () => {
+        const players = tournament.players.map((player) => ({ ...player, teamId: 'red' }));
+        const result = { round: tournament.round!, placements: [[['a', 'b']]] };
+        const standard = applyRoundResult({ ...tournament, players }, result, 0);
+        expect(standard.players.map((player) => player.score)).toEqual([8, 2]);
+        const jeopardy = applyRoundResult({ ...tournament, players, jeopardy: createJeopardy() }, result, 0);
+        expect(jeopardy.players.map((player) => player.score)).toEqual([8, 8]);
+        expect(jeopardy.jeopardy?.teams[0]!.score).toBe(1200);
+    });
+
     it('does not treat intermediate host-admin advances as completed games', () => {
         const progress = applyRoundResult(tournament, { round: { ...tournament.round!, data: { phase: 'playing', roundNumber: 2 } } }, 1000);
         expect(progress.results).toBeUndefined();

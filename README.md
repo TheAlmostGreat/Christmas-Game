@@ -1,6 +1,6 @@
 # Crazy Mini Christmas
 
-A browser-only tournament app with host-owned scores. The host opens a lobby and shares its code. Players join using a display name and character avatar; their browser remembers both and creates a persistent random UUID. The host chooses or randomly picks a registered game and can edit scores between games.
+A browser-only tournament app with host-owned scores. The landing menu offers a standard lobby, a Jeopardy lobby, or local freeplay, with hosting controls under each lobby option. Players join using a display name and lobby code, without character selection; standard lobbies reuse a saved avatar or assign a default. Their browser remembers the name and creates a persistent random UUID. The host chooses or randomly picks a registered game and can edit standard scores between games.
 
 Between games, players gather in the North Pole waiting room behind score podiums. Each player's selected portrait appears above the room on their own screen; the room uses the supplied pixel character sprites with standing, running, and jumping poses. Move with the arrow keys or A/D, jump with Up, W, or Space, or use the on-screen controls. Players can jump onto one another. Each player follows their own character; the host watches the room. When a game finishes, results and updated scores appear for 10 seconds before everyone returns to the lobby automatically. The host can still end an unfinished game without awarding points.
 
@@ -30,7 +30,19 @@ Every game has a Christmas environment: snowy forests for Chameleon; textured ic
 
 The party-game inspirations include **Present Pop** (Bowser's Big Blast), **Gingerbread Slice** (Prime Cut), and **Garland Gauntlet** (Burnstile). **Penguin Parade** uses continuous survival waves, while **Solstice Sled** is competitive downhill present collecting. These are original Christmas-themed interpretations.
 
-The multiplayer party games require 2–12 connected players; Chameleon requires exactly four, and Festive Fighters uses host-selected pairs. Roles and turn order may be assigned randomly. Players joining after one of these games starts wait for the next game. If the selected game needs a different player count, choose another game or edit the planned order. If a participant disconnects, they can rejoin with their original browser identity; otherwise the host can end the round.
+The multiplayer mini-games support 2–32 connected players. Up to 12 players use the original arena; larger rosters are automatically divided into up to four balanced instances, with 32 players playing in four groups of eight. Standard tournament partners stay together. Each instance awards its own placement points, so every instance's winner earns the full first-place award. Results are scored once, after all instances finish, and displayed separately. The host can recall everyone early without awarding any points, including when another instance has already finished.
+
+Festive Fighters offers automatic pairing for an even roster up to 32, including four instances of four duels at 32 players, alongside its existing manual match setup. For an odd roster, use manual setup and leave one player waiting. Secret Santa, Christmas Kaboom (Holiday Rooms), and Chameleon retain their existing player limits and are not split into instances. Players joining after a mini-game starts wait for the next game. Disconnected players can rejoin with their original browser identity; otherwise the host can end the round.
+
+### Jeopardy lobby
+
+Create a Jeopardy lobby from its landing-menu option. Players enter only their name and lobby code and are randomly assigned to the smallest of four teams: red, blue, green, and orange. Teams receive distinct random festive names; a full 32-player roster has eight players per team. Reconnecting players keep their assignments. This mode shows a team scoreboard and central board instead of the moving waiting room. Its scores are separate from saved standard tournaments.
+
+The host selects a category/value cell to show the question full-screen, clicks the question or **Reveal answer**, and records correct or wrong team responses. Correct responses add the clue value, wrong responses deduct it, and each team can be scored only once per clue. The red corner X closes the clue. Round one uses 100–500 point clues, round two doubles them, and the host advances to Final Jeopardy. Teams lock one wager before seeing the final question, then one teammate submits their team's text answer. The host closes submissions and manually marks each answer correct or wrong before finishing.
+
+Each board has one hidden, randomly selected **Christmas off** instead of a normal clue. Selecting it announces the event to everyone. The host identifies the question chooser, selects up to seven other connected players and a mini-game, and runs it verbally in an external meeting; no in-app meeting or digital mini-game is launched for this event. After finishing, the host awards or deducts the clue value on the board and closes the cell. The host can also cancel the event without points.
+
+The host can also launch normal digital mini-games between questions. Their usual placement awards become team points at 100 times the value (6 becomes 600, 5 becomes 500, and so on; a fighter win becomes 100). All instances contribute to their players' teams. The host panel can end an unfinished mini-game and recall everyone to the board without scoring.
 
 ### Christmas Kaboom
 

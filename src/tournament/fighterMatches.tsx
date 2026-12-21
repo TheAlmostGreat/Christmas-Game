@@ -102,8 +102,23 @@ export function withFighterMatches(game: GamePlugin): GamePlugin {
         return createElement(game.PlayerView, { ...props, round: match.round, players, ...(player ? { player } : {}) });
     }
 
+    const multiGame = { ...game };
+    delete multiGame.playerCount;
     return {
-        ...game,
+        ...multiGame,
+        previewPlayerCount: 2,
+        createRound: (ids, teams) => {
+            if (ids.length <= 2) return game.createRound(ids, teams);
+            if (ids.length > 32 || ids.length % 2 !== 0 || new Set(ids).size !== ids.length) {
+                throw new Error('Automatic fighter matches need an even number of different players, up to 32. Use match setup to leave one player waiting.');
+            }
+            const halfway = ids.length / 2;
+            return createFighterMatches(game, ids.map((id) => ({
+                id, name: id, avatarId: null, connected: true, score: 0
+            })), ids.slice(0, halfway).map((id, index) => ({
+                seats: [{ playerId: id, avatarId: 'harry' }, { playerId: ids[index + halfway]!, avatarId: 'harry' }]
+            })));
+        },
         PlayerView: MatchesView,
         addPlayer: (round, playerId) => matchesState(round) ? round : game.addPlayer(round, playerId),
         play: (round, playerId, action) => {
