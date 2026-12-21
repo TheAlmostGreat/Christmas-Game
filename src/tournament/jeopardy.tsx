@@ -1,0 +1,376 @@
+import { useState, type ReactNode } from 'react';
+import { createChristmasOff, pickChristmasOffClue, type ChristmasOffState } from './christmasOff';
+import '../styles/jeopardy.css';
+
+export type JeopardyTeamId = 'red' | 'blue' | 'green' | 'orange';
+export interface JeopardyTeam { id: JeopardyTeamId; name: string; score: number }
+export interface JeopardyClue {
+    id: string;
+    value: number;
+    question: string;
+    answer: string;
+    used: boolean;
+    answerRevealed: boolean;
+}
+export interface JeopardyCategory { name: string; clues: JeopardyClue[] }
+export interface JeopardySubmission {
+    playerId: string;
+    teamId: JeopardyTeamId;
+    answer: string;
+    wager: number;
+    review: { teamId: JeopardyTeamId; correct: boolean } | null;
+}
+export interface JeopardyState {
+    teams: JeopardyTeam[];
+    round: 1 | 2 | 3;
+    boards: [JeopardyCategory[], JeopardyCategory[]];
+    selectedClueId: string | null;
+    revealed: boolean;
+    wrongTeamIds: JeopardyTeamId[];
+    correctTeamId: JeopardyTeamId | null;
+    christmasOffClueIds: [string, string];
+    christmasOff: ChristmasOffState | null;
+    playerTeams: Record<string, JeopardyTeamId>;
+    final: {
+        question: string;
+        answer: string;
+        phase: 'wager' | 'collect' | 'review' | 'complete';
+        wagers: { teamId: JeopardyTeamId; wager: number }[];
+        submissions: JeopardySubmission[];
+    };
+}
+
+type Question = [string, string];
+type Category = [string, Question[]];
+const questions: [Category[], Category[]] = [
+    [
+        ['Santa’s Workshop', [
+            ['What animals pull Santa’s sleigh?', 'Reindeer'],
+            ['What do children traditionally hang by the fireplace for Santa to fill?', 'Stockings'],
+            ['What do Santa’s helpers make in his workshop?', 'Toys'],
+            ['What snack is commonly left out for Santa in the United States?', 'Cookies and milk'],
+            ['What is the name of the reindeer with the glowing red nose?', 'Rudolph']
+        ]],
+        ['Christmas Songs', [
+            ['In “Jingle Bells,” what kind of sleigh is mentioned?', 'A one-horse open sleigh'],
+            ['In “The Twelve Days of Christmas,” what is given on the first day?', 'A partridge in a pear tree'],
+            ['Which song begins “You better watch out, you better not cry”?', 'Santa Claus Is Coming to Town'],
+            ['What kind of Christmas is Elvis dreaming of in his famous song?', 'A blue Christmas'],
+            ['In “Frosty the Snowman,” what made Frosty come to life?', 'An old silk hat']
+        ]],
+        ['Festive Food', [
+            ['What striped peppermint candy is shaped like a hook?', 'A candy cane'],
+            ['What creamy holiday drink is traditionally made with eggs and milk?', 'Eggnog'],
+            ['What spice gives gingerbread its name?', 'Ginger'],
+            ['What mint is commonly used to flavor candy canes?', 'Peppermint'],
+            ['What dried fruit is traditionally found in a Christmas pudding?', 'Raisins']
+        ]],
+        ['Holiday Films', [
+            ['In “Home Alone,” what is the first name of the boy left behind?', 'Kevin'],
+            ['What green character tries to steal Christmas from Whoville?', 'The Grinch'],
+            ['In “Elf,” what is the name of the human raised by elves?', 'Buddy'],
+            ['What is the name of the train in the animated film about a trip to the North Pole?', 'The Polar Express'],
+            ['In “The Nightmare Before Christmas,” who is the Pumpkin King?', 'Jack Skellington']
+        ]],
+        ['Winter Weather', [
+            ['What frozen flakes fall from clouds in winter?', 'Snowflakes'],
+            ['How many sides does a typical snowflake have?', 'Six'],
+            ['What frozen decoration hangs from a roof edge?', 'An icicle'],
+            ['What is the freezing point of water in Celsius?', 'Zero degrees'],
+            ['What do we call a severe snowstorm with strong winds?', 'A blizzard']
+        ]],
+        ['Deck the Halls', [
+            ['What evergreen plant is traditionally hung overhead for a kiss?', 'Mistletoe'],
+            ['What circular decoration is often hung on a front door?', 'A wreath'],
+            ['What shiny strands are draped over a Christmas tree?', 'Tinsel'],
+            ['What red-flowered plant is popular at Christmas?', 'Poinsettia'],
+            ['What calendar counts down the days until Christmas?', 'An Advent calendar']
+        ]]
+    ],
+    [
+        ['Christmas Around the World', [
+            ['In Mexico, what celebration reenacts Mary and Joseph’s search for lodging?', 'Las Posadas'],
+            ['In Italy, what gift-bringing figure visits children on Epiphany Eve?', 'La Befana'],
+            ['What is the French name for a Christmas yule log cake?', 'Bûche de Noël'],
+            ['In Sweden, what straw animal is a traditional Christmas decoration?', 'A goat'],
+            ['In the Philippines, what star-shaped Christmas lantern is popular?', 'A parol']
+        ]],
+        ['A Christmas Carol', [
+            ['Who wrote “A Christmas Carol”?', 'Charles Dickens'],
+            ['What is Scrooge’s first name?', 'Ebenezer'],
+            ['What is the first name of Scrooge’s employee Mr. Cratchit?', 'Bob'],
+            ['Which deceased business partner visits Scrooge as a ghost?', 'Jacob Marley'],
+            ['What is the nickname of Bob Cratchit’s youngest son?', 'Tiny Tim']
+        ]],
+        ['Reindeer Games', [
+            ['Which reindeer’s name is also a word for a romantic matchmaker?', 'Cupid'],
+            ['Which reindeer shares its name with a celestial streak of light?', 'Comet'],
+            ['Which reindeer’s name is the German word for thunder?', 'Donner'],
+            ['What is a reindeer called in North America?', 'Caribou'],
+            ['Which sex of reindeer can grow antlers?', 'Both males and females']
+        ]],
+        ['Holiday History', [
+            ['On what date is Christmas Day celebrated?', 'December 25'],
+            ['What saint inspired the figure of Santa Claus?', 'Saint Nicholas'],
+            ['What Christian season leads up to Christmas?', 'Advent'],
+            ['What is the day after Christmas called in the United Kingdom?', 'Boxing Day'],
+            ['What Christian feast on January 6 commemorates the visit of the Magi in Western tradition?', 'Epiphany']
+        ]],
+        ['More Christmas Songs', [
+            ['Which singer recorded “White Christmas” for the film “Holiday Inn”?', 'Bing Crosby'],
+            ['What plant is mentioned in “Deck the Halls”?', 'Holly'],
+            ['In “Rudolph the Red-Nosed Reindeer,” what did the other reindeer not let Rudolph join?', 'Reindeer games'],
+            ['What is roasting on an open fire in “The Christmas Song”?', 'Chestnuts'],
+            ['Who wrote the ballet “The Nutcracker”?', 'Pyotr Ilyich Tchaikovsky']
+        ]],
+        ['Winter Wonders', [
+            ['What is the shortest day of the year in the Northern Hemisphere called?', 'The winter solstice'],
+            ['What animal is the largest member of the deer family?', 'The moose'],
+            ['What layer of the atmosphere produces most weather?', 'The troposphere'],
+            ['What is the name for water vapor turning directly into ice crystals?', 'Deposition'],
+            ['What imaginary line circles Earth at approximately 66.5 degrees north?', 'The Arctic Circle']
+        ]]
+    ]
+];
+
+const teamIds: JeopardyTeamId[] = ['red', 'blue', 'green', 'orange'];
+const names = ['Jingle Bells', 'Snowy Owls', 'Merry Elves', 'Candy Canes', 'Frosty Friends', 'Sleigh Bells', 'Gingerbread Crew', 'North Stars'];
+
+export function createJeopardy(): JeopardyState {
+    const shuffled = [...names];
+    for (let i = shuffled.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [shuffled[i], shuffled[j]] = [shuffled[j]!, shuffled[i]!];
+    }
+    const boards = questions.map((categories, round) => categories.map(([name, clues], category) => ({
+        name,
+        clues: clues.map(([question, answer], row) => ({
+            id: `${round + 1}-${category + 1}-${row + 1}`, value: (round + 1) * (row + 1) * 100, question, answer, used: false, answerRevealed: false
+        }))
+    }))) as [JeopardyCategory[], JeopardyCategory[]];
+    return {
+        teams: teamIds.map((id, i) => ({ id, name: shuffled[i]!, score: 0 })),
+        round: 1, boards, selectedClueId: null, revealed: false, wrongTeamIds: [], correctTeamId: null,
+        christmasOffClueIds: boards.map((board) => pickChristmasOffClue(board.flatMap((category) => category.clues.map((clue) => clue.id)))) as [string, string],
+        christmasOff: null, playerTeams: {},
+        final: {
+            question: 'What name is given to the twelve-day Christmas season beginning on Christmas Day?',
+            answer: 'Christmastide', phase: 'wager', wagers: [], submissions: []
+        }
+    };
+}
+
+function record(action: unknown): action is Record<string, unknown> {
+    return typeof action === 'object' && action !== null && !Array.isArray(action);
+}
+function selected(state: JeopardyState): JeopardyClue | undefined {
+    if (state.round === 3) return undefined;
+    return state.boards[state.round - 1]!.flatMap((category) => category.clues).find((clue) => clue.id === state.selectedClueId);
+}
+function teamId(value: unknown): value is JeopardyTeamId {
+    return typeof value === 'string' && teamIds.some((id) => id === value);
+}
+
+export function jeopardyAdmin(state: JeopardyState, action: unknown): JeopardyState {
+    if (!record(action)) return state;
+    if (action['type'] === 'set-player-team' && state.round !== 3 && typeof action['playerId'] === 'string'
+        && action['playerId'].length > 0 && action['playerId'].length <= 200 && teamId(action['teamId'])) {
+        return { ...state, playerTeams: { ...state.playerTeams, [action['playerId']]: action['teamId'] } };
+    }
+    if (action['type'] === 'christmas-off-configure' && state.christmasOff?.phase === 'announcement') {
+        const value = action['value'];
+        if (!record(value) || value['clueId'] !== state.selectedClueId || value['phase'] !== 'playing'
+            || typeof value['chooserId'] !== 'string' || !value['chooserId']
+            || typeof value['gameId'] !== 'string' || !value['gameId'] || !Array.isArray(value['participantIds'])
+            || value['participantIds'].length < 1 || value['participantIds'].length > 8
+            || !value['participantIds'].every((id: unknown) => typeof id === 'string' && id.length > 0 && id.length <= 200)
+            || value['participantIds'][0] !== value['chooserId'] || new Set(value['participantIds']).size !== value['participantIds'].length) return state;
+        return { ...state, christmasOff: {
+            clueId: state.selectedClueId!, phase: 'playing', chooserId: value['chooserId'],
+            gameId: value['gameId'], participantIds: [...value['participantIds']] as string[]
+        } };
+    }
+    if (action['type'] === 'christmas-off-complete' && state.christmasOff?.phase === 'playing') {
+        return { ...state, revealed: true, christmasOff: { ...state.christmasOff, phase: 'complete' } };
+    }
+    if (action['type'] === 'christmas-off-cancel' && state.christmasOff && state.christmasOff.phase !== 'complete') {
+        return jeopardyAdmin({ ...state, christmasOff: { ...state.christmasOff, phase: 'complete' } }, { type: 'close' });
+    }
+    if (state.christmasOff && state.christmasOff.phase !== 'complete') return state;
+    if (action['type'] === 'select' && state.round !== 3 && state.selectedClueId === null && typeof action['clueId'] === 'string') {
+        const clue = state.boards[state.round - 1]!.flatMap((category) => category.clues).find((item) => item.id === action['clueId'] && !item.used);
+        return clue ? {
+            ...state, selectedClueId: clue.id, revealed: false, wrongTeamIds: [], correctTeamId: null,
+            christmasOff: clue.id === state.christmasOffClueIds[state.round - 1] ? createChristmasOff(clue.id) : null
+        } : state;
+    }
+    if (action['type'] === 'reveal') {
+        if (state.round === 3 && state.final.phase === 'collect') return { ...state, final: { ...state.final, phase: 'review' } };
+        if (selected(state) && !state.revealed) return { ...state, revealed: true };
+    }
+    if (action['type'] === 'award' && state.round !== 3 && state.revealed && selected(state)
+        && teamId(action['teamId']) && typeof action['correct'] === 'boolean'
+        && (action['correct'] ? !state.correctTeamId : state.correctTeamId !== action['teamId'])
+        && !state.wrongTeamIds.includes(action['teamId']) && state.teams.some((team) => team.id === action['teamId'])) {
+        const id = action['teamId'];
+        const correct = action['correct'];
+        const amount = selected(state)!.value * (correct ? 1 : -1);
+        return {
+            ...state, teams: state.teams.map((team) => team.id === id ? { ...team, score: team.score + amount } : team),
+            wrongTeamIds: correct ? state.wrongTeamIds : [...state.wrongTeamIds, id],
+            correctTeamId: correct ? id : null
+        };
+    }
+    if (action['type'] === 'close' && selected(state) && state.round !== 3) {
+        const id = state.selectedClueId;
+        const boards = state.boards.map((board, index) => index === state.round - 1 ? board.map((category) => ({
+            ...category, clues: category.clues.map((clue) => clue.id === id ? { ...clue, used: true, answerRevealed: state.revealed && !state.christmasOff } : clue)
+        })) : board) as JeopardyState['boards'];
+        return { ...state, boards, selectedClueId: null, revealed: false, wrongTeamIds: [], correctTeamId: null, christmasOff: null };
+    }
+    if (action['type'] === 'next-round' && state.round !== 3 && state.selectedClueId === null) {
+        return { ...state, round: state.round === 1 ? 2 : 3 };
+    }
+    if (action['type'] === 'final-question' && state.round === 3 && state.final.phase === 'wager') {
+        return { ...state, final: { ...state.final, phase: 'collect' } };
+    }
+    if (action['type'] === 'final-review' && state.round === 3 && state.final.phase === 'review'
+        && typeof action['playerId'] === 'string' && typeof action['correct'] === 'boolean') {
+        const submission = state.final.submissions.find((item) => item.playerId === action['playerId']);
+        const team = state.teams.find((item) => item.id === submission?.teamId);
+        if (!submission || submission.review || !team || submission.wager > Math.max(0, team.score)
+            || (action['teamId'] !== undefined && action['teamId'] !== submission.teamId)
+            || state.final.submissions.some((item) => item.review?.teamId === team.id)) return state;
+        const review = { teamId: team.id, correct: action['correct'] };
+        return {
+            ...state,
+            teams: state.teams.map((item) => item.id === team.id ? { ...item, score: item.score + submission.wager * (review.correct ? 1 : -1) } : item),
+            final: { ...state.final, submissions: state.final.submissions.map((item) => item === submission ? { ...item, review } : item) }
+        };
+    }
+    if (action['type'] === 'final-complete' && state.round === 3 && state.final.phase === 'review') {
+        return { ...state, final: { ...state.final, phase: 'complete' } };
+    }
+    return state;
+}
+
+export function jeopardyPlayerAction(state: JeopardyState, playerId: string, action: unknown): JeopardyState {
+    if (state.round !== 3 || !playerId || playerId.length > 200 || !record(action)
+        || !Object.hasOwn(state.playerTeams, playerId)) return state;
+    const id = state.playerTeams[playerId];
+    const team = state.teams.find((item) => item.id === id);
+    if (!team) return state;
+    if (action['type'] === 'final-wager' && state.final.phase === 'wager'
+        && typeof action['wager'] === 'number' && Number.isSafeInteger(action['wager']) && action['wager'] >= 0
+        && action['wager'] <= Math.max(0, team.score) && !state.final.wagers.some((item) => item.teamId === id)) {
+        return { ...state, final: { ...state.final, wagers: [...state.final.wagers, { teamId: team.id, wager: action['wager'] }] } };
+    }
+    const wager = state.final.wagers.find((item) => item.teamId === id);
+    if (state.final.phase !== 'collect' || action['type'] !== 'final-submit' || !wager
+        || typeof action['answer'] !== 'string' || !action['answer'].trim() || action['answer'].length > 200
+        || state.final.submissions.some((item) => item.teamId === id)) return state;
+    return { ...state, final: { ...state.final, submissions: [...state.final.submissions, {
+        playerId, teamId: team.id, answer: action['answer'].trim(), wager: wager.wager, review: null
+    }] } };
+}
+
+export function jeopardyPlayerState(state: JeopardyState): JeopardyState {
+    return {
+        ...state,
+        christmasOffClueIds: ['', ''],
+        christmasOff: state.christmasOff ? { ...state.christmasOff, participantIds: [...state.christmasOff.participantIds] } : null,
+        boards: state.boards.map((board, index) => board.map((category) => ({
+            ...category, clues: category.clues.map((clue) => ({
+                ...clue,
+                question: clue.used || (state.round === index + 1 && state.selectedClueId === clue.id && !state.christmasOff) ? clue.question : '',
+                answer: clue.answerRevealed || (state.round === index + 1 && state.selectedClueId === clue.id && state.revealed && !state.christmasOff) ? clue.answer : ''
+            }))
+        }))) as JeopardyState['boards'],
+        final: {
+            ...state.final,
+            question: state.round === 3 && state.final.phase !== 'wager' ? state.final.question : '',
+            answer: state.round === 3 && (state.final.phase === 'review' || state.final.phase === 'complete') ? state.final.answer : '',
+            wagers: state.final.wagers.map((item) => ({ ...item, wager: state.final.phase === 'review' || state.final.phase === 'complete' ? item.wager : 0 })),
+            submissions: state.round === 3 && (state.final.phase === 'review' || state.final.phase === 'complete') ? state.final.submissions.map((item) => ({ ...item, review: item.review ? { ...item.review } : null })) : []
+        }
+    };
+}
+
+export function JeopardyBoard({ state, isHost, onAction, playerId }: {
+    state: JeopardyState; isHost: boolean; onAction: (action: unknown) => void; playerId?: string
+}): ReactNode {
+    const [answer, setAnswer] = useState('');
+    const [wager, setWager] = useState('0');
+    const [submitted, setSubmitted] = useState(false);
+    const clue = selected(state);
+    const ownTeam = state.teams.find((team) => playerId && state.playerTeams[playerId] === team.id);
+    const wagerLocked = state.final.wagers.some((item) => item.teamId === ownTeam?.id);
+    return <section className="jeopardy" aria-label="Christmas Jeopardy">
+        <header className="jeopardy-header">
+            <h2>{state.round === 3 ? 'Final Jeopardy' : `Christmas Jeopardy — Round ${state.round}`}</h2>
+            {isHost && state.round !== 3 && !clue && <button onClick={() => { onAction({ type: 'next-round' }); }}>Next round</button>}
+        </header>
+        <div className="jeopardy-teams">{state.teams.map((team) => <div className={`jeopardy-team jeopardy-team--${team.id}`} key={team.id}>
+            <strong>{team.name}</strong><span>{team.score}</span>
+        </div>)}</div>
+        {state.round !== 3 ? <div className="jeopardy-grid" aria-label="Clue board">
+            {state.boards[state.round - 1]!.map((category) => <div className="jeopardy-category" key={category.name}>
+                <h3>{category.name}</h3>
+                {category.clues.map((item) => <button key={item.id} disabled={!isHost || item.used || !!clue}
+                    onClick={() => { onAction({ type: 'select', clueId: item.id }); }} aria-label={`${category.name}, ${item.value}`}>
+                    {item.used ? '—' : item.value}
+                </button>)}
+            </div>)}
+        </div> : <div className="jeopardy-final">
+            <h3>{state.final.phase === 'wager' ? 'Lock your team’s wager before the question is revealed.' : state.final.question}</h3>
+            {state.final.phase === 'wager' && !isHost && ownTeam && (wagerLocked ? <p>Your team’s wager is locked.</p> :
+                <form onSubmit={(event) => {
+                    event.preventDefault();
+                    const amount = Number(wager);
+                    if (!Number.isSafeInteger(amount) || amount < 0 || amount > Math.max(0, ownTeam.score)) return;
+                    onAction({ type: 'final-wager', wager: amount });
+                }}>
+                    <label>Wager for {ownTeam.name}<input type="number" min="0" max={Math.max(0, ownTeam.score)} step="1" value={wager} required
+                        onChange={(event) => { setWager(event.target.value); }} /></label><button type="submit">Lock team wager</button>
+                </form>)}
+            {state.final.phase === 'wager' && isHost && <button onClick={() => { onAction({ type: 'final-question' }); }}>Reveal final question</button>}
+            {state.final.phase === 'collect' && !isHost && ownTeam && wagerLocked && (submitted ? <p>Submission sent. Waiting for the host.</p> :
+                <form onSubmit={(event) => {
+                    event.preventDefault();
+                    if (!answer.trim() || answer.length > 200) return;
+                    onAction({ type: 'final-submit', answer: answer.trim() });
+                    setSubmitted(true);
+                }}>
+                    <label>Answer for {ownTeam.name}<input value={answer} maxLength={200} required onChange={(event) => { setAnswer(event.target.value); }} /></label>
+                    <button type="submit">Submit final answer</button>
+                </form>)}
+            {state.final.phase === 'collect' && isHost && <button onClick={() => { onAction({ type: 'reveal' }); }}>Close submissions and reveal</button>}
+            {(state.final.phase === 'review' || state.final.phase === 'complete') && <>
+                <p><strong>Answer:</strong> {state.final.answer}</p>
+                <h4>Submissions</h4>
+                {state.final.submissions.length === 0 && <p>No submissions.</p>}
+                {state.final.submissions.map((submission) => <div className="jeopardy-submission" key={submission.playerId}>
+                    <p><strong>{state.teams.find((team) => team.id === submission.teamId)?.name}</strong> ({submission.playerId}): {submission.answer} — wager {submission.wager}</p>
+                    {submission.review ? <p>{submission.review.teamId}: {submission.review.correct ? 'Correct' : 'Incorrect'}</p> :
+                        isHost && state.final.phase === 'review' && <div className="jeopardy-review">
+                            <button onClick={() => { onAction({ type: 'final-review', playerId: submission.playerId, correct: true }); }}>Correct</button>
+                            <button onClick={() => { onAction({ type: 'final-review', playerId: submission.playerId, correct: false }); }}>Wrong</button>
+                        </div>}
+                </div>)}
+                {isHost && state.final.phase === 'review' && <button onClick={() => { onAction({ type: 'final-complete' }); }}>Finish final</button>}
+                {state.final.phase === 'complete' && <p>Final complete!</p>}
+            </>}
+        </div>}
+        {clue && (!state.christmasOff || state.christmasOff.phase === 'complete') && <div className="jeopardy-overlay" role="dialog" aria-modal="true" aria-label="Selected clue">
+            {isHost && <button className="jeopardy-close" aria-label="Close clue" onClick={() => { onAction({ type: 'close' }); }}>×</button>}
+            <p className="jeopardy-value">{clue.value}</p><h2>{state.christmasOff ? 'Christmas off complete — host records the result'
+                : isHost && !state.revealed ? <button className="jeopardy-question" onClick={() => { onAction({ type: 'reveal' }); }}>{clue.question}</button> : clue.question}</h2>
+            {!state.christmasOff && (state.revealed ? <p className="jeopardy-answer">{clue.answer}</p> : isHost ? <button onClick={() => { onAction({ type: 'reveal' }); }}>Reveal answer</button> : <p>Waiting for the answer…</p>)}
+            {isHost && state.revealed && <div className="jeopardy-awards">{state.teams.map((team) => <div key={team.id}>
+                <strong>{team.name}</strong>
+                <button disabled={!!state.correctTeamId || state.wrongTeamIds.includes(team.id)} onClick={() => { onAction({ type: 'award', teamId: team.id, correct: true }); }}>Correct</button>
+                <button disabled={state.correctTeamId === team.id || state.wrongTeamIds.includes(team.id)} onClick={() => { onAction({ type: 'award', teamId: team.id, correct: false }); }}>Wrong</button>
+            </div>)}</div>}
+        </div>}
+    </section>;
+}

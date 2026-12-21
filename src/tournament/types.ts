@@ -1,6 +1,7 @@
 import type { ComponentType } from 'react';
 import type { AvatarId } from './avatars';
 import type { LobbyPosition } from './lobbyPhysics';
+import type { JeopardyState } from './jeopardy';
 
 export interface Player {
     id: string;
@@ -24,13 +25,14 @@ export interface Round {
 
 export interface Tournament {
     players: Player[];
+    jeopardy?: JeopardyState;
     gameId: string;
     round: Round | null;
     /** Upcoming games, including the selected or currently running game. */
     gameOrder?: string[];
     lobbyPositions?: Record<string, LobbyPosition>;
     lobbyTime?: number;
-    results?: { placements: Placements; endsAt: number };
+    results?: { placements: Placements; endsAt: number; instances?: Placements[] };
     /** Instructions shown before a round is created; the round starts once every listed player is ready. */
     briefing?: { gameId: string; playerIds: string[]; ready: string[] };
     finalPodium?: { id: string; playerIds: string[]; accepted: string[] };

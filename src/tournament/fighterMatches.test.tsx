@@ -15,6 +15,21 @@ const selections: FighterMatchSelection[] = [
 ];
 
 describe('host-managed fighter matches', () => {
+    it('automatically pairs larger even rosters while keeping two-player previews unchanged', () => {
+        const game = withFighterMatches(festiveFighters);
+        const ids = Array.from({ length: 8 }, (_, index) => `p${index}`);
+        const round = game.createRound(ids);
+        expect(round.participantIds).toHaveLength(8);
+        expect(round.data).toMatchObject({ kind: 'fighter-matches', matches: [
+            { seats: [{ playerId: 'p0' }, { playerId: 'p4' }] },
+            { seats: [{ playerId: 'p1' }, { playerId: 'p5' }] },
+            { seats: [{ playerId: 'p2' }, { playerId: 'p6' }] },
+            { seats: [{ playerId: 'p3' }, { playerId: 'p7' }] }
+        ] });
+        expect(game.createRound(['a', 'b']).data).toMatchObject({ order: ['a', 'b'] });
+        expect(() => game.createRound(['a', 'b', 'c'])).toThrow('even');
+    });
+
     it('validates connected, unique players and leaves everyone else in the waiting room', () => {
         const round = createFighterMatches(festiveFighters, players, selections);
         expect(round.participantIds).toEqual(['a', 'b', 'c', 'd']);

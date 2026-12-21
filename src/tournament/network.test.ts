@@ -63,6 +63,35 @@ describe('HTTPS lobby connection', () => {
         }
     }, 10000);
 
+    it('joins without sending an avatar for name-only entry', async () => {
+        const realFetch = globalThis.fetch;
+        let body: Record<string, unknown> | undefined;
+        vi.stubGlobal('fetch', (input: string, init?: RequestInit) => {
+            if (init?.method === 'POST' && input.endsWith('/players') && typeof init.body === 'string') {
+                body = JSON.parse(init.body) as Record<string, unknown>;
+            }
+            return realFetch(input, init);
+        });
+        let opened!: () => void;
+        const connected = new Promise<void>((resolve) => { opened = resolve; });
+        const host = await LobbyConnection.host({
+            onOpen: (peerId) => { host.send(peerId, { type: 'state' }); },
+            onClose: () => undefined, onData: () => undefined, onError: (message) => { throw new Error(message); }
+        });
+        const player = await LobbyConnection.join(host.code, crypto.randomUUID(), 'Player', null, {
+            onOpen: () => { opened(); }, onClose: () => undefined, onData: () => undefined,
+            onError: (message) => { throw new Error(message); }
+        });
+        try {
+            await connected;
+            expect(body).toMatchObject({ displayName: 'Player' });
+            expect(body).not.toHaveProperty('avatarId');
+        } finally {
+            await player.close(); await host.close();
+            vi.stubGlobal('fetch', realFetch);
+        }
+    }, 10000);
+
     it('falls back to long polling when the event stream is unavailable', async () => {
         const realFetch = globalThis.fetch;
         let polls = 0;
