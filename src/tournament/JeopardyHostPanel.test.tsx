@@ -48,6 +48,7 @@ describe('Jeopardy host panel', () => {
         expect(html).toContain('Christmas offs in round 1');
         expect(html).toContain('Christmas offs in round 2');
         expect(html.match(/Set round [12] Christmas offs/g)).toHaveLength(2);
+        expect(html.match(/Shuffle round [12] Christmas offs/g)).toHaveLength(2);
         for (const [index, categories] of state.boards.entries()) {
             for (const category of categories) {
                 for (const clue of category.clues.filter((item) => state.christmasOffClueIds.includes(item.id))) {
@@ -56,6 +57,9 @@ describe('Jeopardy host panel', () => {
             }
         }
         expect(html).toContain('Paste a Jeopardy category');
+        expect(html).toContain('Paste the entire Jeopardy board');
+        expect(html).toContain('Entire board text');
+        expect(html).toContain('Replace entire board');
         expect(html).toContain('question | answer');
         expect(html).toContain('aria-label="Edit Jeopardy board"');
         expect(html).toContain('Category name');

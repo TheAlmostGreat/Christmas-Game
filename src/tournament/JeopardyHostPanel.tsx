@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { JeopardyBoard } from './jeopardy';
 import type { JeopardyState } from './jeopardy';
-import { parseJeopardyCategory } from './jeopardyImport';
+import { parseJeopardyBoard, parseJeopardyCategory } from './jeopardyImport';
 import type { Player } from './types';
 import { ClueTextEditor, TeamScoreOverride } from './JeopardyEditors';
 
@@ -41,6 +41,7 @@ export function JeopardyHostPanel({ state, players, onAction, onRecall, roundAct
             ? <HostRecallControl onRecall={onRecall} roundActive />
             : <>
                 <p>Select a category and question on the board. Reveal the answer, then award or deduct points for a team before closing the question.</p>
+                <p>Click a used question to make it available again. Scores are not reversed; adjust them manually if needed. Players may already have seen its answer.</p>
                 <p>Host only: ★ marks each Christmas off on the board. The default is four per round.</p>
                 {([1, 2] as const).map((round) => <ChristmasOffCount key={`${round}:${state.christmasOffClueIds.join(',')}`}
                     state={state} round={round} onAction={onAction} />)}
@@ -81,6 +82,7 @@ function ChristmasOffCount({ state, round, onAction }: {
                 onChange={(event) => { setCount(event.target.value); }} />
         </label>
         <button type="submit" disabled={disabled}>Set round {round} Christmas offs</button>
+        <button type="button" disabled={disabled} onClick={() => { onAction({ type: 'shuffle-christmas-offs', round }); }}>Shuffle round {round} Christmas offs</button>
         <span>{played} played; change the total between questions.</span>
         {error && <p role="alert">{error}</p>}
     </form>;
@@ -92,10 +94,32 @@ function CategoryImportEditor({ state, onAction }: { state: JeopardyState; onAct
     const [text, setText] = useState('');
     const [clueIndex, setClueIndex] = useState(0);
     const [error, setError] = useState('');
+    const [boardText, setBoardText] = useState('');
+    const [boardError, setBoardError] = useState('');
     const selectedCategory = state.boards[round - 1]![category]!;
     const editable = state.round <= round && !selectedCategory.clues.some((clue) => clue.used || clue.id === state.selectedClueId);
     const clue = selectedCategory.clues[clueIndex]!;
     return <section className="jeopardy-content-editor" aria-label="Edit Jeopardy board">
+        <h3>Paste the entire Jeopardy board</h3>
+        <p>Paste six categories for round 1, then six for round 2. For each category, enter its name followed by five <code>question | answer</code> lines in ascending value order. Finish with the Final Jeopardy category name and one <code>question | answer</code> line. Blank lines are ignored. Existing play status and scores remain unchanged.</p>
+        <form onSubmit={(event) => {
+            event.preventDefault();
+            try {
+                parseJeopardyBoard(boardText);
+                onAction({ type: 'import-board', text: boardText });
+                setBoardError('');
+                setBoardText('');
+            } catch (caught) {
+                setBoardError(caught instanceof Error ? caught.message : 'Invalid board text.');
+            }
+        }}>
+            <label htmlFor="jeopardy-import-board">Entire board text</label>
+            <textarea id="jeopardy-import-board" rows={12} value={boardText} onChange={(event) => { setBoardText(event.target.value); }}
+                placeholder={'Round 1 category 1\nQuestion 1 | Answer 1\nQuestion 2 | Answer 2\nQuestion 3 | Answer 3\nQuestion 4 | Answer 4\nQuestion 5 | Answer 5\n... (11 more categories)\nFinal Jeopardy category\nFinal question | Final answer'} />
+            {boardError && <p role="alert">{boardError}</p>}
+            {(!!state.selectedClueId || state.final.phase !== 'wager') && <p>Import between questions, before the final question begins.</p>}
+            <p><button type="submit" disabled={!!state.selectedClueId || state.final.phase !== 'wager'}>Replace entire board</button></p>
+        </form>
         <h3>Paste a Jeopardy category</h3>
         <p>Enter the category name on the first line, followed by five lines of <code>question | answer</code>, from lowest to highest value. Blank lines are ignored. Only unplayed categories can be replaced.</p>
         <form onSubmit={(event) => {
@@ -136,6 +160,8 @@ function CategoryImportEditor({ state, onAction }: { state: JeopardyState; onAct
         <ClueTextEditor key={JSON.stringify([clue.id, clue.question, clue.answer])} question={clue.question} answer={clue.answer}
             onSave={(question, answer) => { onAction({ type: 'edit-clue', clueId: clue.id, question, answer }); }} />
         <h3>Edit Final Jeopardy</h3>
+        <CategoryNameEditor key={`final:${state.final.category}`} name={state.final.category}
+            onSave={(name) => { onAction({ type: 'edit-final-category', name }); }} />
         <ClueTextEditor key={JSON.stringify(['final', state.final.question, state.final.answer])} question={state.final.question} answer={state.final.answer}
             onSave={(question, answer) => { onAction({ type: 'edit-clue', clueId: 'final', question, answer }); }} />
     </section>;

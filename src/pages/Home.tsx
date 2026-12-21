@@ -660,7 +660,7 @@ export default function Home(): React.ReactNode {
                         </div>)}
                     </section>}
                     {!state?.finalPodium && <div className="landing-grid">
-                        <section className="card">
+                        {(!state?.jeopardy || lobby.role === 'host' || !!state?.round || !!state?.briefing) && <section className="card">
                             <span className="badge">{state?.round ? 'GAME IN PROGRESS' : 'UP NEXT'}</span>
                             <h2>{game?.name ?? 'Waiting for the host'}</h2>
                             {game && <p><strong>{game.mode ?? 'Free-for-all'}</strong></p>}
@@ -729,7 +729,7 @@ export default function Home(): React.ReactNode {
                                     </li>)}</ol>
                                 </fieldset>
                             </> : <p>The host will start the next game when everyone is ready.</p>}
-                        </section>
+                        </section>}
                         {!state?.jeopardy && <section className="card">
                             <span className="badge green">THE LEADERBOARD</span><h2>Scores</h2>
                             <p className="hint">Placements award 6, 5, 4, 3, 2, 1 points; ties share a rank. Festive Fighters winners earn 1 point, losers 0. Individual points add to your tournament team; team-game points count once per team.</p>
