@@ -463,7 +463,7 @@ export default function Home(): React.ReactNode {
         const current = tournament.current;
         if (!current?.jeopardy?.christmasOff || current.round || current.briefing) return;
         try {
-            const value = configureChristmasOff(current.jeopardy.christmasOff, current.players, chooserId, otherIds, gameId, games);
+            const value = configureChristmasOff(current.jeopardy.christmasOff, current.players, chooserId, otherIds, gameId, games, current.jeopardy.teams, current.jeopardy.playerTeams);
             commit({ ...current, jeopardy: jeopardyAdmin(current.jeopardy, { type: 'christmas-off-configure', value }) });
             dispatch(setError(''));
         } catch (error) { dispatch(setError(message(error))); }
@@ -621,8 +621,8 @@ export default function Home(): React.ReactNode {
                         </section>
                         {state.jeopardy.christmasOff && state.jeopardy.christmasOff.phase !== 'complete' && <section className="jeopardy christmas-off-overlay" role="dialog" aria-modal="true" aria-label="Christmas off announcement">
                             <ChristmasOffPanel key={state.jeopardy.christmasOff.clueId} state={state.jeopardy.christmasOff}
-                                players={state.players} games={games} isHost={lobby.role === 'host'} onStart={startChristmasOff}
-                                onComplete={() => { updateJeopardy({ type: 'christmas-off-complete' }); }}
+                                players={state.players} games={games} teams={state.jeopardy.teams} playerTeams={state.jeopardy.playerTeams} isHost={lobby.role === 'host'} onStart={startChristmasOff}
+                                onComplete={(winnerId) => { updateJeopardy({ type: 'christmas-off-complete', winnerId }); }}
                                 onCancel={() => { updateJeopardy({ type: 'christmas-off-cancel' }); }} />
                             {lobby.role === 'host' && <details>
                                 <summary>Override team scores</summary>
@@ -631,7 +631,7 @@ export default function Home(): React.ReactNode {
                         </section>}
                         {lobby.role === 'host'
                             ? <JeopardyHostPanel state={state.jeopardy} players={state.players} onAction={updateJeopardy} onRecall={endRound} roundActive={Boolean(state.round || state.briefing)} />
-                            : !state.round && !state.briefing && <JeopardyBoard state={state.jeopardy} isHost={false} onAction={sendJeopardyAction} {...(identity ? { playerId: identity.id } : {})} />}
+                            : !state.round && !state.briefing && <JeopardyBoard state={state.jeopardy} players={state.players} isHost={false} onAction={sendJeopardyAction} {...(identity ? { playerId: identity.id } : {})} />}
                     </>}
                     {state && !state.jeopardy && (!state.round || Boolean(state.finalPodium) || (state.round.participantIds && (lobby.role === 'host' || !inRound))) && <NorthPoleLobby players={waitingPlayers} scorePlayers={state.players} positions={state.lobbyPositions ?? {}} snapshotTime={state.lobbyTime}
                         {...(lobby.role === 'player' && localPlayer?.connected && identity && !inRound ? { playerId: identity.id } : {})} send={sendLobbyInput}

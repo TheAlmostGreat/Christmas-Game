@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import type { GamePlugin, Player } from './types';
+import type { JeopardyTeam, JeopardyTeamId } from './jeopardy';
 
 export interface ChristmasOffState {
     clueId: string;
@@ -7,6 +8,8 @@ export interface ChristmasOffState {
     participantIds: string[];
     gameId: string | null;
     phase: 'announcement' | 'playing' | 'complete';
+    winnerId?: string;
+    winnerTeamId?: JeopardyTeamId;
 }
 
 const excludedGames = new Set(['holiday-rooms', 'secret-santa', 'chameleon']);
@@ -40,13 +43,16 @@ export function configureChristmasOff(
     chooserId: string,
     otherIds: readonly string[],
     gameId: string,
-    games: readonly GamePlugin[]
+    games: readonly GamePlugin[],
+    teams: readonly JeopardyTeam[],
+    playerTeams: Readonly<Record<string, JeopardyTeamId>>
 ): ChristmasOffState {
     if (state.phase !== 'announcement') throw new Error('Christmas off has already started.');
     const participantIds = [chooserId, ...otherIds];
-    if (otherIds.length > 7 || new Set(participantIds).size !== participantIds.length
-        || participantIds.some((id) => !id || !players.some((player) => player.id === id && player.connected))) {
-        throw new Error('Choose a connected chooser and up to seven unique connected players.');
+    if (participantIds.length !== teams.length * 2 || new Set(participantIds).size !== participantIds.length
+        || participantIds.some((id) => !id || !players.some((player) => player.id === id && player.connected))
+        || teams.some((team) => participantIds.filter((id) => playerTeams[id] === team.id).length !== 2)) {
+        throw new Error('Choose two unique connected players from each team, including the chooser.');
     }
     if (!games.some((game) => game.id === gameId && !excludedGames.has(game.id))) {
         throw new Error('Choose an eligible mini-game.');
@@ -54,30 +60,34 @@ export function configureChristmasOff(
     return { ...state, chooserId, participantIds, gameId, phase: 'playing' };
 }
 
-export function ChristmasOffPanel({ state, players, games, isHost, onStart, onComplete, onCancel }: {
+export function ChristmasOffPanel({ state, players, games, teams, playerTeams, isHost, onStart, onComplete, onCancel }: {
     state: ChristmasOffState;
     players: readonly Player[];
     games: readonly GamePlugin[];
+    teams: readonly JeopardyTeam[];
+    playerTeams: Readonly<Record<string, JeopardyTeamId>>;
     isHost: boolean;
     onStart: (chooserId: string, otherIds: string[], gameId: string) => void;
-    onComplete: () => void;
+    onComplete: (winnerId: string) => void;
     onCancel: () => void;
 }): React.ReactNode {
     const [chooserId, setChooserId] = useState('');
     const [otherIds, setOtherIds] = useState<string[]>([]);
     const [gameId, setGameId] = useState('');
+    const [winnerId, setWinnerId] = useState('');
     const connected = players.filter((player) => player.connected);
     const eligibleGames = games.filter((game) => !excludedGames.has(game.id));
     const valid = connected.some((player) => player.id === chooserId)
-        && otherIds.length <= 7 && !otherIds.includes(chooserId)
+        && otherIds.length === teams.length * 2 - 1 && !otherIds.includes(chooserId)
         && new Set(otherIds).size === otherIds.length
         && otherIds.every((id) => connected.some((player) => player.id === id))
+        && teams.every((team) => [chooserId, ...otherIds].filter((id) => playerTeams[id] === team.id).length === 2)
         && eligibleGames.some((game) => game.id === gameId);
     const playerName = (id: string): string => players.find((player) => player.id === id)?.name ?? id;
 
     return <section aria-label="Christmas off" aria-live="polite">
         <h2>Christmas off!</h2>
-        <p>Daily double! The chooser and up to seven other players will play a mini-game verbally in your external meeting. No video is built in.</p>
+        <p>Daily double! Two players from each team play a mini-game verbally in your external meeting. The winner earns 100 points and answers first for double the clue value. Wrong answers lose no points.</p>
         {state.phase === 'announcement' && (isHost ? <>
             <label htmlFor="christmas-off-chooser">Question chooser </label>
             <select id="christmas-off-chooser" value={chooserId} onChange={(event) => {
@@ -86,19 +96,21 @@ export function ChristmasOffPanel({ state, players, games, isHost, onStart, onCo
                 setOtherIds((current) => current.filter((otherId) => otherId !== id));
             }}>
                 <option value="">Select chooser</option>
-                {connected.map((player) => <option key={player.id} value={player.id}>{player.name}</option>)}
+                {connected.filter((player) => teams.some((team) => team.id === playerTeams[player.id])).map((player) =>
+                    <option key={player.id} value={player.id}>{player.name} ({teams.find((team) => team.id === playerTeams[player.id])?.name})</option>)}
             </select>
             <fieldset>
-                <legend>Other players (up to 7)</legend>
+                <legend>Other players (two per team including the chooser)</legend>
                 {players.filter((player) => player.id !== chooserId && (player.connected || otherIds.includes(player.id))).map((player) => <label key={player.id}>
                     <input type="checkbox" checked={otherIds.includes(player.id)}
-                        disabled={!otherIds.includes(player.id) && otherIds.length >= 7}
+                        disabled={!otherIds.includes(player.id) && (!player.connected || !teams.some((team) => team.id === playerTeams[player.id])
+                            || [chooserId, ...otherIds].filter((id) => playerTeams[id] === playerTeams[player.id]).length >= 2)}
                         onChange={(event) => {
                             const checked = event.target.checked;
                             setOtherIds((current) => checked
                                 ? [...current.filter((id) => id !== player.id), player.id] : current.filter((id) => id !== player.id));
                         }} />
-                    {player.name}{!player.connected && ' (disconnected)'}
+                    {player.name} ({teams.find((team) => team.id === playerTeams[player.id])?.name ?? 'No team'}){!player.connected && ' (disconnected)'}
                 </label>)}
             </fieldset>
             <label htmlFor="christmas-off-game">Mini-game </label>
@@ -113,8 +125,15 @@ export function ChristmasOffPanel({ state, players, games, isHost, onStart, onCo
             <p>Players: {state.participantIds.map(playerName).join(', ')}</p>
             <p>Mini-game: {games.find((game) => game.id === state.gameId)?.name ?? state.gameId}</p>
             {state.phase === 'playing' ? <>
-                <p>Play verbally in your external meeting. The host can record the result on the board.</p>
-                {isHost && <button type="button" onClick={onComplete}>Finish and return to board</button>}
+                <p>Play verbally in your external meeting. The host selects the winner before revealing the question.</p>
+                {isHost && <>
+                    <label htmlFor="christmas-off-winner">Mini-game winner </label>
+                    <select id="christmas-off-winner" value={winnerId} onChange={(event) => { setWinnerId(event.target.value); }}>
+                        <option value="">Select winner</option>
+                        {state.participantIds.map((id) => <option key={id} value={id}>{playerName(id)}</option>)}
+                    </select>
+                    <button type="button" disabled={!state.participantIds.includes(winnerId)} onClick={() => { onComplete(winnerId); }}>Finish and return to board</button>
+                </>}
             </> : <p>Christmas off complete.</p>}
         </>}
         {isHost && state.phase !== 'complete' && <button type="button" className="secondary" onClick={onCancel}>Cancel Christmas off without points</button>}
