@@ -45,13 +45,24 @@ describe('Jeopardy host panel', () => {
         expect(html).toContain('Bob');
         expect(html).toContain('Host board');
         expect(html).toContain('Christmas off locations');
+        expect(html).toContain('Christmas offs in round 1');
+        expect(html).toContain('Christmas offs in round 2');
+        expect(html.match(/Set round [12] Christmas offs/g)).toHaveLength(2);
         for (const [index, categories] of state.boards.entries()) {
-            const category = categories.find((item) => item.clues.some((clue) => clue.id === state.christmasOffClueIds[index]))!;
-            const clue = category.clues.find((item) => item.id === state.christmasOffClueIds[index])!;
-            expect(html).toContain(`Round ${index + 1}: ${category.name} — ${clue.value}`);
+            for (const category of categories) {
+                for (const clue of category.clues.filter((item) => state.christmasOffClueIds.includes(item.id))) {
+                    expect(html).toContain(`Round ${index + 1}: ${category.name} — ${clue.value}`);
+                }
+            }
         }
         expect(html).toContain('Paste a Jeopardy category');
         expect(html).toContain('question | answer');
+        expect(html).toContain('aria-label="Edit Jeopardy board"');
+        expect(html).toContain('Category name');
+        expect(html).toContain('Question text');
+        expect(html).toContain('Answer text');
+        expect(html).toContain('Save question and answer');
+        expect(html.match(/Set score/g)).toHaveLength(4);
         expect(html).not.toContain('End minigame and recall');
 
         const board = findElement(panel, JeopardyBoard);
@@ -72,6 +83,7 @@ describe('Jeopardy host panel', () => {
         expect(html).not.toContain('Host board');
         expect(findElement(panel, JeopardyBoard)).toBeUndefined();
         expect(html).toContain('End minigame and recall everyone without points');
+        expect(html.match(/Set score/g)).toHaveLength(4);
 
         const control = HostRecallControl({ onRecall, roundActive: true });
         const button = findElement(control, 'button');

@@ -18,6 +18,18 @@ export function pickChristmasOffClue(clueIds: readonly string[], random: () => n
     return clueIds[Math.floor(value * clueIds.length)]!;
 }
 
+export function pickChristmasOffClues(clueIds: readonly string[], count: number, random: () => number = Math.random): string[] {
+    const remaining = [...new Set(clueIds)];
+    if (!Number.isInteger(count) || count < 0 || count > remaining.length) throw new Error('Choose a Christmas off count within the available clues.');
+    const selected: string[] = [];
+    while (selected.length < count) {
+        const id = pickChristmasOffClue(remaining, random);
+        selected.push(id);
+        remaining.splice(remaining.indexOf(id), 1);
+    }
+    return selected;
+}
+
 export function createChristmasOff(clueId: string): ChristmasOffState {
     return { clueId, chooserId: null, participantIds: [], gameId: null, phase: 'announcement' };
 }

@@ -3,10 +3,110 @@ import { describe, expect, it, vi } from 'vitest';
 import { createJeopardy, jeopardyAdmin, jeopardyPlayerAction, jeopardyPlayerState, JeopardyBoard } from './jeopardy';
 
 function ordinaryBoard(): ReturnType<typeof createJeopardy> {
-    return { ...createJeopardy(), christmasOffClueIds: ['', ''] };
+    return { ...createJeopardy(), christmasOffClueIds: [] };
 }
 
 describe('Christmas Jeopardy', () => {
+    it('defaults to four distinct Christmas offs per board and lets only the host change each count', () => {
+        let state = createJeopardy();
+        const ids = (round: number): string[] => state.boards[round - 1]!.flatMap((category) => category.clues)
+            .filter((clue) => state.christmasOffClueIds.includes(clue.id)).map((clue) => clue.id);
+        const second = ids(2);
+        expect(ids(1)).toHaveLength(4);
+        expect(second).toHaveLength(4);
+        expect(new Set(state.christmasOffClueIds).size).toBe(8);
+        state = jeopardyAdmin(state, { type: 'set-christmas-off-count', round: 1, count: 8 });
+        expect(ids(1)).toHaveLength(8);
+        expect(ids(2)).toEqual(second);
+        state = jeopardyAdmin(state, { type: 'set-christmas-off-count', round: 1, count: 0 });
+        expect(ids(1)).toHaveLength(0);
+        expect(ids(2)).toEqual(second);
+        state = jeopardyAdmin(state, { type: 'set-christmas-off-count', round: 2, count: 30 });
+        expect(ids(2)).toHaveLength(30);
+        expect(new Set(state.christmasOffClueIds).size).toBe(30);
+        for (const count of [-1, 31, 1.5, NaN, '4']) {
+            expect(() => jeopardyAdmin(state, { type: 'set-christmas-off-count', round: 1, count })).toThrow();
+        }
+        expect(() => jeopardyAdmin(state, { type: 'set-christmas-off-count', round: 3, count: 4 })).toThrow();
+        expect(jeopardyPlayerState(state).christmasOffClueIds).toEqual([]);
+        state = jeopardyAdmin(state, { type: 'set-player-team', playerId: 'p1', teamId: 'red' });
+        expect(jeopardyPlayerAction(state, 'p1', { type: 'set-christmas-off-count', round: 1, count: 30 })).toBe(state);
+    });
+
+    it('preserves consumed Christmas offs and ordinary played clues when changing a live board', () => {
+        let state = createJeopardy();
+        const special = state.christmasOffClueIds[0]!;
+        state = jeopardyAdmin(state, { type: 'select', clueId: special });
+        expect(() => jeopardyAdmin(state, { type: 'set-christmas-off-count', round: 1, count: 0 })).toThrow();
+        state = jeopardyAdmin(state, { type: 'christmas-off-cancel' });
+        const ordinary = state.boards[0].flatMap((category) => category.clues).find((clue) => !state.christmasOffClueIds.includes(clue.id))!;
+        state = jeopardyAdmin(state, { type: 'select', clueId: ordinary.id });
+        state = jeopardyAdmin(state, { type: 'close' });
+        expect(() => jeopardyAdmin(state, { type: 'set-christmas-off-count', round: 1, count: 0 })).toThrow('played');
+        expect(() => jeopardyAdmin(state, { type: 'set-christmas-off-count', round: 1, count: 30 })).toThrow();
+        state = jeopardyAdmin(state, { type: 'set-christmas-off-count', round: 1, count: 29 });
+        expect(state.christmasOffClueIds).toContain(special);
+        expect(state.christmasOffClueIds).not.toContain(ordinary.id);
+        state = jeopardyAdmin(state, { type: 'set-christmas-off-count', round: 1, count: 1 });
+        expect(state.christmasOffClueIds.filter((id) => id.startsWith('1-'))).toEqual([special]);
+        const id = state.boards[0][0]!.clues[0]!.id;
+        const edited = jeopardyAdmin(state, { type: 'edit-clue', clueId: id, question: 'Edited', answer: 'Answer' });
+        expect(edited.christmasOffClueIds).toBe(state.christmasOffClueIds);
+        state = jeopardyAdmin(state, { type: 'next-round' });
+        expect(() => jeopardyAdmin(state, { type: 'set-christmas-off-count', round: 1, count: 4 })).toThrow();
+    });
+
+    it('overrides team totals in any phase without changing player results or locked wagers', () => {
+        let state = ordinaryBoard();
+        const final = state.final;
+        state = jeopardyAdmin(state, { type: 'override-team-score', teamId: 'red', score: -250 });
+        expect(state.teams[0]!.score).toBe(-250);
+        expect(state.final).toBe(final);
+        for (const score of [NaN, Infinity, 1.5, Number.MAX_SAFE_INTEGER + 1, '500']) {
+            expect(() => jeopardyAdmin(state, { type: 'override-team-score', teamId: 'red', score })).toThrow();
+        }
+        expect(() => jeopardyAdmin(state, { type: 'override-team-score', teamId: 'missing', score: 100 })).toThrow();
+        state = jeopardyAdmin(state, { type: 'next-round' });
+        state = jeopardyAdmin(state, { type: 'next-round' });
+        state = jeopardyAdmin(state, { type: 'override-team-score', teamId: 'blue', score: 500 });
+        expect(state.teams[1]!.score).toBe(500);
+        expect(jeopardyPlayerAction(state, 'p1', { type: 'override-team-score', teamId: 'red', score: 5000 })).toBe(state);
+    });
+
+    it('edits category and clue text without replaying clues, changing points, or revealing hidden answers', () => {
+        let state = ordinaryBoard();
+        const id = state.boards[0][0]!.clues[0]!.id;
+        state = jeopardyAdmin(state, { type: 'select', clueId: id });
+        state = jeopardyAdmin(state, { type: 'edit-clue', clueId: id, question: ' A revised question ', answer: ' A revised answer ' });
+        expect(state.selectedClueId).toBe(id);
+        expect(jeopardyPlayerState(state).boards[0][0]!.clues[0]).toMatchObject({ question: 'A revised question', answer: '' });
+        state = jeopardyAdmin(state, { type: 'close' });
+        const clue = state.boards[0][0]!.clues[0]!;
+        state = jeopardyAdmin(state, { type: 'edit-category', round: 1, category: 0, name: ' New category ' });
+        state = jeopardyAdmin(state, { type: 'edit-clue', clueId: id, question: 'Another question', answer: 'Another answer' });
+        expect(state.boards[0][0]!.name).toBe('New category');
+        expect(state.boards[0][0]!.clues[0]).toEqual({ ...clue, question: 'Another question', answer: 'Another answer' });
+        expect(state.boards[0][0]!.clues[0]!.used).toBe(true);
+        expect(state.teams.every((team) => team.score === 0)).toBe(true);
+        expect(jeopardyPlayerState(state).boards[0][0]!.clues[0]!.answer).toBe('');
+        state = jeopardyAdmin(state, { type: 'edit-clue', clueId: 'final', question: 'Final revised', answer: 'Final answer revised' });
+        expect(state.final).toMatchObject({ question: 'Final revised', answer: 'Final answer revised', phase: 'wager' });
+        expect(jeopardyPlayerState(state).final.answer).toBe('');
+        expect(() => jeopardyAdmin(state, { type: 'edit-clue', clueId: id, question: '', answer: 'Answer' })).toThrow();
+        expect(() => jeopardyAdmin(state, { type: 'edit-clue', clueId: id, question: 'Question', answer: 'x'.repeat(201) })).toThrow();
+        expect(() => jeopardyAdmin(state, { type: 'edit-clue', clueId: 'missing', question: 'Question', answer: 'Answer' })).toThrow();
+        expect(() => jeopardyAdmin(state, { type: 'edit-category', round: 1, category: 0, name: ' ' })).toThrow();
+    });
+
+    it('rejects awards that would overflow an overridden team score', () => {
+        let state = ordinaryBoard();
+        state = jeopardyAdmin(state, { type: 'select', clueId: state.boards[0][0]!.clues[0]!.id });
+        state = jeopardyAdmin(state, { type: 'reveal' });
+        state = jeopardyAdmin(state, { type: 'override-team-score', teamId: 'red', score: Number.MAX_SAFE_INTEGER });
+        expect(() => jeopardyAdmin(state, { type: 'award', teamId: 'red', correct: true })).toThrow('supported range');
+        expect(state.correctTeamId).toBeNull();
+    });
+
     it('creates distinct teams and two complete boards with unique clues and correct values', () => {
         const state = createJeopardy();
         expect(state.teams.map((team) => team.id)).toEqual(['red', 'blue', 'green', 'orange']);
@@ -82,18 +182,23 @@ describe('Christmas Jeopardy', () => {
             { type: 'final-submit', answer: 'x', wager: 1.5 }, { type: 'final-submit', answer: 'x', wager: NaN }
         ]) expect(jeopardyPlayerAction(state, 'p1', action)).toBe(state);
         for (const wager of [-1, 501, 1.5, NaN, Infinity, '100']) {
-            expect(jeopardyPlayerAction(state, 'p1', { type: 'final-wager', wager })).toBe(state);
+            expect(jeopardyAdmin(state, { type: 'final-wager', teamId: 'red', wager })).toBe(state);
         }
-        expect(jeopardyPlayerAction(state, 'outsider', { type: 'final-wager', wager: 0 })).toBe(state);
+        expect(jeopardyAdmin(state, { type: 'final-wager', teamId: 'invalid', wager: 0 })).toBe(state);
+        expect(jeopardyPlayerAction(state, 'p1', { type: 'final-wager', teamId: 'red', wager: 200 })).toBe(state);
         expect(jeopardyAdmin(state, { type: 'set-player-team', playerId: 'p1', teamId: 'blue' })).toBe(state);
         expect(jeopardyPlayerState(state).final.question).toBe('');
-        expect(jeopardyPlayerAction(state, 'p2', { type: 'final-wager', wager: 200 })).toBe(state);
-        state = jeopardyPlayerAction(state, 'p1', { type: 'final-wager', wager: 200 });
+        expect(jeopardyAdmin(state, { type: 'final-question' })).toBe(state);
+        expect(jeopardyAdmin(state, { type: 'final-wager', teamId: 'blue', wager: 200 })).toBe(state);
+        state = jeopardyAdmin(state, { type: 'final-wager', teamId: 'red', wager: 200 });
         expect(jeopardyPlayerState(state).final.wagers[0]!.wager).toBe(0);
-        expect(jeopardyPlayerAction(state, 'p1b', { type: 'final-wager', wager: 100 })).toBe(state);
-        state = jeopardyPlayerAction(state, 'p2', { type: 'final-wager', wager: 100 });
+        expect(jeopardyAdmin(state, { type: 'final-wager', teamId: 'red', wager: 100 })).toBe(state);
+        state = jeopardyAdmin(state, { type: 'final-wager', teamId: 'blue', wager: 100 });
+        state = jeopardyAdmin(state, { type: 'final-wager', teamId: 'green', wager: 0 });
+        expect(jeopardyAdmin(state, { type: 'final-question' })).toBe(state);
+        state = jeopardyAdmin(state, { type: 'final-wager', teamId: 'orange', wager: 0 });
         state = jeopardyAdmin(state, { type: 'final-question' });
-        expect(jeopardyPlayerAction(state, 'p2', { type: 'final-wager', wager: 0 })).toBe(state);
+        expect(jeopardyAdmin(state, { type: 'final-wager', teamId: 'red', wager: 0 })).toBe(state);
         expect(jeopardyPlayerAction(state, 'p1', { type: 'final-submit', answer: '' })).toBe(state);
         expect(jeopardyPlayerAction(state, 'p1', { type: 'final-submit', answer: 'x'.repeat(201) })).toBe(state);
         state = jeopardyPlayerAction(state, 'p1', { type: 'final-submit', answer: ' secret response ' });
@@ -108,8 +213,9 @@ describe('Christmas Jeopardy', () => {
         expect(jeopardyPlayerState(state).final.answer).toBe(state.final.answer);
         expect(jeopardyPlayerAction(state, 'p3', { type: 'final-submit', answer: 'late', wager: 0 })).toBe(state);
         expect(jeopardyAdmin(state, { type: 'final-review', playerId: 'p1', teamId: 'blue', correct: true })).toBe(state);
+        state = jeopardyAdmin(state, { type: 'override-team-score', teamId: 'red', score: 50 });
         state = jeopardyAdmin(state, { type: 'final-review', playerId: 'p1', teamId: 'red', correct: false });
-        expect(state.teams[0]!.score).toBe(300);
+        expect(state.teams[0]!.score).toBe(-150);
         expect(jeopardyAdmin(state, { type: 'final-review', playerId: 'p1', teamId: 'red', correct: false })).toBe(state);
         expect(jeopardyAdmin(state, { type: 'final-review', playerId: 'p2', teamId: 'red', correct: true })).toBe(state);
         state = jeopardyAdmin(state, { type: 'final-review', playerId: 'p2', teamId: 'blue', correct: true });
@@ -131,6 +237,13 @@ describe('Christmas Jeopardy', () => {
         expect(player).toContain(clue.question);
         expect(player).not.toContain(clue.answer);
         expect(player).not.toContain('Close clue');
+        expect(player).not.toContain('Question text');
+        expect(player).not.toContain('Set score');
+        const editable = renderToStaticMarkup(<JeopardyBoard state={state} isHost onAction={action} />);
+        expect(editable).toContain('Edit this question and answer');
+        expect(editable).toContain('Question text');
+        expect(editable).toContain('Answer text');
+        expect(editable).toContain('Override team scores');
         state = jeopardyAdmin(state, { type: 'reveal' });
         const revealed = renderToStaticMarkup(<JeopardyBoard state={state} isHost onAction={action} />);
         expect(revealed).toContain(clue.answer);
@@ -138,11 +251,25 @@ describe('Christmas Jeopardy', () => {
         expect(revealed).toContain('Correct');
         state = jeopardyAdmin(state, { type: 'close' });
         state = jeopardyAdmin(jeopardyAdmin(state, { type: 'next-round' }), { type: 'next-round' });
-        state = jeopardyPlayerAction(state, 'p1', { type: 'final-wager', wager: 0 });
+        for (const team of state.teams) state = jeopardyAdmin(state, { type: 'final-wager', teamId: team.id, wager: 0 });
         state = jeopardyAdmin(state, { type: 'final-question' });
         const finalPlayer = renderToStaticMarkup(<JeopardyBoard state={jeopardyPlayerState(state)} isHost={false} onAction={action} playerId="p1" />);
         expect(finalPlayer).toContain('Submit final answer');
         expect(finalPlayer).not.toContain(state.final.answer);
+    });
+
+    it('shows wager controls only to the host and requires all four locked wagers', () => {
+        let state = jeopardyAdmin(ordinaryBoard(), { type: 'set-player-team', playerId: 'p1', teamId: 'red' });
+        state = jeopardyAdmin(jeopardyAdmin(state, { type: 'next-round' }), { type: 'next-round' });
+        const host = renderToStaticMarkup(<JeopardyBoard state={state} isHost onAction={vi.fn()} />);
+        const player = renderToStaticMarkup(<JeopardyBoard state={jeopardyPlayerState(state)} isHost={false} onAction={vi.fn()} playerId="p1" />);
+        expect(host.match(/Lock wager/g)).toHaveLength(4);
+        expect(host).toMatch(/disabled=""[^>]*>Reveal final question/);
+        expect(player).not.toContain('Lock wager');
+        expect(player).toContain('Waiting for the host');
+        for (const team of state.teams) state = jeopardyAdmin(state, { type: 'final-wager', teamId: team.id, wager: 0 });
+        const ready = renderToStaticMarkup(<JeopardyBoard state={state} isHost onAction={vi.fn()} />);
+        expect(ready).not.toMatch(/disabled=""[^>]*>Reveal final question/);
     });
 
     it('hides special positions and clue text and reserves special scoring until completion', () => {
@@ -150,7 +277,7 @@ describe('Christmas Jeopardy', () => {
         const id = state.christmasOffClueIds[0];
         expect(state.boards[0].some((category) => category.clues.some((clue) => clue.id === id))).toBe(true);
         const publicState = jeopardyPlayerState(state);
-        expect(publicState.christmasOffClueIds).toEqual(['', '']);
+        expect(publicState.christmasOffClueIds).toEqual([]);
         expect(publicState.boards.every((board) => board.every((category) => category.clues.every((clue) => !clue.question && !clue.answer)))).toBe(true);
         state = jeopardyAdmin(state, { type: 'select', clueId: id });
         expect(state.christmasOff?.phase).toBe('announcement');
@@ -199,8 +326,9 @@ describe('Christmas Jeopardy', () => {
         const host = renderToStaticMarkup(<JeopardyBoard state={state} isHost onAction={vi.fn()} />);
         const player = renderToStaticMarkup(<JeopardyBoard state={jeopardyPlayerState(state)} isHost={false} onAction={vi.fn()} />);
         expect(host).toContain(`${clue.value} ★`);
+        expect(host.match(/ ★/g)).toHaveLength(4);
         expect(player).not.toContain('★');
-        expect(jeopardyPlayerState(state).christmasOffClueIds).toEqual(['', '']);
+        expect(jeopardyPlayerState(state).christmasOffClueIds).toEqual([]);
     });
 
     it('cancels a Christmas off without scoring or getting stuck on the clue', () => {

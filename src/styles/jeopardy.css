@@ -52,3 +52,6 @@
 .christmas-off-overlay > section { max-width: 60rem; margin: auto; }
 .christmas-off-overlay h2 { font-size: clamp(2rem, 5vw, 4rem); color: #ffda72; }
 .christmas-off-overlay fieldset { display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); gap: .5rem; }
+.jeopardy-editor { display: flex; flex-wrap: wrap; align-items: end; gap: .75rem; margin-block: .75rem; }
+.jeopardy-editor label { display: grid; gap: .25rem; }
+.jeopardy-editor textarea, .jeopardy-content-editor > form textarea { width: min(32rem, 100%); max-width: 100%; }
