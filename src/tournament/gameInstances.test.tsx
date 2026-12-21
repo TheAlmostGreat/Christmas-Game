@@ -1,7 +1,8 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { createTournamentRound, instanceState, withGameInstances } from './gameInstances';
+import { createSelectedTournamentRound, createTournamentRound, instanceState, withGameInstances } from './gameInstances';
+import { isRoundParticipant } from './fighterMatches';
 import { applyRoundResult, endRoundToLobby } from './lobbyLifecycle';
 import { games } from './games';
 import { createJeopardy } from './jeopardy';
@@ -20,6 +21,25 @@ const fake: GamePlugin = {
 };
 
 describe('large mini-game lobbies', () => {
+    it('freezes only the selected connected players into a round, including small rosters', () => {
+        const game = withGameInstances(fake);
+        const round = createSelectedTournamentRound(game, players, ['p0', 'p2']);
+        expect(round.participantIds).toEqual(['p0', 'p2']);
+        expect(round.data).toEqual(['p0', 'p2']);
+        expect(isRoundParticipant(round, 'p0')).toBe(true);
+        expect(isRoundParticipant(round, 'p1')).toBe(false);
+        expect(isRoundParticipant(round, 'late')).toBe(false);
+        expect(() => createSelectedTournamentRound(game, players, [])).toThrow('at least two');
+        expect(() => createSelectedTournamentRound(game, players, ['p0', 'p0'])).toThrow('only once');
+        expect(() => createSelectedTournamentRound(game, players, ['p0', 'missing'])).toThrow('disconnected');
+        expect(() => createSelectedTournamentRound(game, players.map((player) => ({ ...player, connected: false })), ['p0', 'p1'])).toThrow('disconnected');
+        expect(() => createSelectedTournamentRound({ ...game, playerCount: 4 }, players, ['p0', 'p1'])).toThrow('exactly 4');
+        const selected = players.slice(0, 20).map((player) => player.id);
+        const large = createSelectedTournamentRound(game, players, selected);
+        expect(large.participantIds?.slice().sort()).toEqual(selected.slice().sort());
+        expect(isRoundParticipant(large, 'p31')).toBe(false);
+    });
+
     it('starts every automatic mini-game with 32 players in four balanced instances', () => {
         for (const game of games.filter((item) => !['holiday-rooms', 'secret-santa', 'chameleon'].includes(item.id))) {
             const round = createTournamentRound(game, players);

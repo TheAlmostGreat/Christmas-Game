@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { createChristmasOff, pickChristmasOffClue, type ChristmasOffState } from './christmasOff';
+import { parseJeopardyCategory } from './jeopardyImport';
 import '../styles/jeopardy.css';
 
 export type JeopardyTeamId = 'red' | 'blue' | 'green' | 'orange';
@@ -173,6 +174,22 @@ function teamId(value: unknown): value is JeopardyTeamId {
 
 export function jeopardyAdmin(state: JeopardyState, action: unknown): JeopardyState {
     if (!record(action)) return state;
+    if (action['type'] === 'import-category') {
+        const round = action['round'], category = action['category'];
+        if ((round !== 1 && round !== 2) || typeof category !== 'number' || !Number.isInteger(category)
+            || category < 0 || category >= 6 || typeof action['text'] !== 'string') throw new Error('Choose a valid round and category.');
+        const board = state.boards[round - 1]!;
+        const existing = board[category];
+        if (!existing || state.round > round || existing.clues.some((clue) => clue.used)
+            || existing.clues.some((clue) => clue.id === state.selectedClueId)) {
+            throw new Error('Only an unplayed category can be replaced.');
+        }
+        const imported = parseJeopardyCategory(action['text']);
+        const updated = { ...existing, name: imported.name, clues: existing.clues.map((clue, index) => ({ ...clue, ...imported.clues[index]! })) };
+        const boards: JeopardyState['boards'] = state.boards.map((item, index) =>
+            index === round - 1 ? item.map((value, position) => position === category ? updated : value) : item) as JeopardyState['boards'];
+        return { ...state, boards };
+    }
     if (action['type'] === 'set-player-team' && state.round !== 3 && typeof action['playerId'] === 'string'
         && action['playerId'].length > 0 && action['playerId'].length <= 200 && teamId(action['teamId'])) {
         return { ...state, playerTeams: { ...state.playerTeams, [action['playerId']]: action['teamId'] } };
@@ -314,11 +331,11 @@ export function JeopardyBoard({ state, isHost, onAction, playerId }: {
             <strong>{team.name}</strong><span>{team.score}</span>
         </div>)}</div>
         {state.round !== 3 ? <div className="jeopardy-grid" aria-label="Clue board">
-            {state.boards[state.round - 1]!.map((category) => <div className="jeopardy-category" key={category.name}>
+            {state.boards[state.round - 1]!.map((category, index) => <div className="jeopardy-category" key={index}>
                 <h3>{category.name}</h3>
                 {category.clues.map((item) => <button key={item.id} disabled={!isHost || item.used || !!clue}
                     onClick={() => { onAction({ type: 'select', clueId: item.id }); }} aria-label={`${category.name}, ${item.value}`}>
-                    {item.used ? '—' : item.value}
+                    {item.used ? '—' : item.value}{isHost && item.id === state.christmasOffClueIds[state.round - 1] ? ' ★' : ''}
                 </button>)}
             </div>)}
         </div> : <div className="jeopardy-final">

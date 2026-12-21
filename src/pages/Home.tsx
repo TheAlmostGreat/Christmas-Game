@@ -9,7 +9,7 @@ import type { Player, Round, Tournament } from '@/tournament/types';
 import GamePreview from '@/components/GamePreview';
 import HomeArtwork from '@/components/HomeArtwork';
 import { avatarName, isAvatarId, type AvatarId } from '@/tournament/avatars';
-import { createTournamentRound, instanceState } from '@/tournament/gameInstances';
+import { createSelectedTournamentRound, instanceState } from '@/tournament/gameInstances';
 import { HolidayRoomsHost, holidayRoomsAdmin } from '@/tournament/holidayRooms';
 import NorthPoleLobby from '@/tournament/NorthPoleLobby';
 import { lobbyPositions } from '@/tournament/lobbyPhysics';
@@ -59,6 +59,7 @@ export default function Home(): React.ReactNode {
     const [busy, setBusy] = useState(false);
     const [previewOpen, setPreviewOpen] = useState(false);
     const [plannedGame, setPlannedGame] = useState(games[0]?.id ?? '');
+    const [excludedPlayerIds, setExcludedPlayerIds] = useState<string[]>([]);
     const [hostClockOffset, setHostClockOffset] = useState(0);
     const session = useRef<LobbyConnection | null>(null);
     const tournament = useRef<Tournament | null>(null);
@@ -200,7 +201,8 @@ export default function Home(): React.ReactNode {
                     ? current.players.map((player) => player.id === playerId ? { ...player, name: displayName, avatarId: selectedAvatar ?? player.avatarId, connected: true, ...(teamId ? { teamId } : {}) } : player)
                     : [...current.players, { id: playerId, name: displayName, avatarId: selectedAvatar ?? null, score: 0, connected: true, ...(teamId ? { teamId } : {}) }];
                 try {
-                    const round = current.round && !current.jeopardy ? getGame(current.round.gameId).addPlayer(current.round, playerId) : current.round;
+                    const round = current.round && !current.round.participantIds && !current.jeopardy
+                        ? getGame(current.round.gameId).addPlayer(current.round, playerId) : current.round;
                     const jeopardy = current.jeopardy && teamId
                         ? jeopardyAdmin(current.jeopardy, { type: 'set-player-team', playerId, teamId }) : current.jeopardy;
                     commit({ ...current, players, round, ...(jeopardy ? { jeopardy } : {}) });
@@ -275,7 +277,7 @@ export default function Home(): React.ReactNode {
                     const current = tournament.current;
                     const playerId = peers.current.get(peerId);
                     if (!current?.round || current.results || !playerId || data.roundId !== current.round.id
-                        || (current.jeopardy && !isRoundParticipant(current.round, playerId))) return;
+                        || !isRoundParticipant(current.round, playerId)) return;
                     const result = getGame(current.round.gameId).play(current.round, playerId, data.action);
                     if (!result) return;
                     commit(applyRoundResult(current, result, Date.now()));
@@ -337,6 +339,7 @@ export default function Home(): React.ReactNode {
         tournament.current = null;
         peers.current.clear();
         pendingRound.current = null;
+        setExcludedPlayerIds([]);
         try {
             if (connection) await connection.close();
             dispatch(clearLobby());
@@ -370,13 +373,8 @@ export default function Home(): React.ReactNode {
         commit(cancelBriefing(current));
     }
 
-    function buildRound(current: Tournament): Round {
-        const game = getGame(current.gameId);
-        const connected = current.players.filter((player) => player.connected);
-        const playerIds = connected.map((player) => player.id);
-        if (game.playerCount !== undefined && playerIds.length !== game.playerCount) throw new Error(`${game.name} needs exactly ${game.playerCount} connected players. Choose another game if needed.`);
-        const round = createTournamentRound(game, connected);
-        return current.jeopardy ? { ...round, participantIds: round.participantIds ?? playerIds } : round;
+    function buildRound(current: Tournament, playerIds: string[]): Round {
+        return createSelectedTournamentRound(getGame(current.gameId), current.players, playerIds);
     }
 
     function startRound(): void {
@@ -384,8 +382,10 @@ export default function Home(): React.ReactNode {
         if (!current || current.round || current.finalPodium || current.briefing) return;
         try {
             if (current.jeopardy?.selectedClueId) throw new Error('Finish the selected Jeopardy question before starting a mini-game.');
-            buildRound(current);
-            openBriefing(current, current.players.filter((player) => player.connected).map((player) => player.id), buildRound);
+            const playerIds = current.players.filter((player) => player.connected && !excludedPlayerIds.includes(player.id)).map((player) => player.id);
+            const build = (latest: Tournament): Round => buildRound(latest, playerIds);
+            build(current);
+            openBriefing(current, playerIds, build);
             dispatch(setError(''));
         } catch (error) { dispatch(setError(message(error))); }
     }
@@ -675,9 +675,24 @@ export default function Home(): React.ReactNode {
                                 {lobby.role === 'host' && <button className="secondary" onClick={cancelGameBriefing}>Cancel start</button>}
                             </> : lobby.role === 'host' ? <>
                                 <p>{state?.gameOrder?.length ? 'Start the next planned game when everyone is ready.' : 'A game is chosen at random from the registered games. Start when everyone is ready.'}</p>
-                                {game?.id === 'festive-fighters' ? <FighterMatchSetup players={state?.players ?? []} start={startFighterMatches} />
+                                <fieldset>
+                                    <legend>Players competing</legend>
+                                    <p>Select the connected players who will play this game. Others wait in the lobby.</p>
+                                    <div className="game-actions">
+                                        <button type="button" className="secondary" onClick={() => { setExcludedPlayerIds([]); }}>Select all</button>
+                                        <button type="button" className="secondary" onClick={() => { setExcludedPlayerIds((state?.players ?? []).map((player) => player.id)); }}>Select none</button>
+                                    </div>
+                                    {(state?.players ?? []).filter((player) => player.connected).map((player) => <label key={player.id}>
+                                        <input type="checkbox" checked={!excludedPlayerIds.includes(player.id)} onChange={(event) => {
+                                            const checked = event.target.checked;
+                                            setExcludedPlayerIds((current) => checked ? current.filter((id) => id !== player.id) : [...current, player.id]);
+                                        }} /> {player.name}
+                                    </label>)}
+                                    {!state?.players.some((player) => player.connected) && <p>No connected players.</p>}
+                                </fieldset>
+                                {game?.id === 'festive-fighters' ? <FighterMatchSetup players={(state?.players ?? []).filter((player) => !excludedPlayerIds.includes(player.id))} start={startFighterMatches} />
                                     : game?.playerCount && <p>{game.name} requires exactly {game.playerCount} connected players. Choose another game if your group is a different size.</p>}
-                                <div className="game-actions"><button onClick={startRound}>{game?.id === 'festive-fighters' ? 'Automatically pair everyone and start' : 'Start game'}</button>
+                                <div className="game-actions"><button onClick={startRound}>{game?.id === 'festive-fighters' ? 'Automatically pair selected players and start' : 'Start game'}</button>
                                     {games.length > 1 && <button className="secondary" disabled={Boolean(state?.gameOrder?.length)} onClick={shuffleGame}>Shuffle game</button>}</div>
                                 {!state?.jeopardy && <button className="secondary" disabled={!state?.players.length} onClick={conclude}>Conclude tournament</button>}
                                 <label htmlFor="game-select">Or choose a game</label>{' '}

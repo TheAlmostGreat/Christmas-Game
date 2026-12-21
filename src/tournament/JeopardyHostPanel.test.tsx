@@ -44,6 +44,14 @@ describe('Jeopardy host panel', () => {
         expect(html).toContain('Alice');
         expect(html).toContain('Bob');
         expect(html).toContain('Host board');
+        expect(html).toContain('Christmas off locations');
+        for (const [index, categories] of state.boards.entries()) {
+            const category = categories.find((item) => item.clues.some((clue) => clue.id === state.christmasOffClueIds[index]))!;
+            const clue = category.clues.find((item) => item.id === state.christmasOffClueIds[index])!;
+            expect(html).toContain(`Round ${index + 1}: ${category.name} — ${clue.value}`);
+        }
+        expect(html).toContain('Paste a Jeopardy category');
+        expect(html).toContain('question | answer');
         expect(html).not.toContain('End minigame and recall');
 
         const board = findElement(panel, JeopardyBoard);

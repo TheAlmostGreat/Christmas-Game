@@ -173,6 +173,36 @@ describe('Christmas Jeopardy', () => {
         expect(state.boards[0].flatMap((category) => category.clues).find((clue) => clue.id === id)!.used).toBe(true);
     });
 
+    it('imports an unplayed category without changing clue identities or revealing answers', () => {
+        let state = ordinaryBoard();
+        const text = 'Winter\nOne | A\nTwo | B\nThree | C\nFour | D\nFive | E';
+        const previous = state.boards[1][2]!;
+        state = jeopardyAdmin(state, { type: 'import-category', round: 2, category: 2, text });
+        const imported = state.boards[1][2]!;
+        expect(imported.name).toBe('Winter');
+        expect(imported.clues.map((clue) => clue.id)).toEqual(previous.clues.map((clue) => clue.id));
+        expect(imported.clues.map((clue) => clue.value)).toEqual(previous.clues.map((clue) => clue.value));
+        expect(imported.clues.map((clue) => clue.answer)).toEqual(['A', 'B', 'C', 'D', 'E']);
+        expect(jeopardyPlayerState(state).boards[1][2]!.clues.every((clue) => !clue.answer && !clue.question)).toBe(true);
+        expect(() => jeopardyAdmin(state, { type: 'import-category', round: 2, category: 2, text: 'incomplete' })).toThrow();
+        expect(state.boards[1][2]).toBe(imported);
+        state = jeopardyAdmin(state, { type: 'next-round' });
+        state = jeopardyAdmin(state, { type: 'select', clueId: imported.clues[0]!.id });
+        expect(() => jeopardyAdmin(state, { type: 'import-category', round: 2, category: 2, text })).toThrow('unplayed');
+        state = jeopardyAdmin(state, { type: 'close' });
+        expect(() => jeopardyAdmin(state, { type: 'import-category', round: 2, category: 2, text })).toThrow('unplayed');
+    });
+
+    it('marks the Christmas off for the host, never for a player', () => {
+        const state = createJeopardy();
+        const clue = state.boards[0].flatMap((category) => category.clues).find((item) => item.id === state.christmasOffClueIds[0])!;
+        const host = renderToStaticMarkup(<JeopardyBoard state={state} isHost onAction={vi.fn()} />);
+        const player = renderToStaticMarkup(<JeopardyBoard state={jeopardyPlayerState(state)} isHost={false} onAction={vi.fn()} />);
+        expect(host).toContain(`${clue.value} ★`);
+        expect(player).not.toContain('★');
+        expect(jeopardyPlayerState(state).christmasOffClueIds).toEqual(['', '']);
+    });
+
     it('cancels a Christmas off without scoring or getting stuck on the clue', () => {
         let state = createJeopardy();
         const scores = state.teams;
