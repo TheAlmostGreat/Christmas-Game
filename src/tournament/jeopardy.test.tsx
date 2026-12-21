@@ -7,6 +7,85 @@ function ordinaryBoard(): ReturnType<typeof createJeopardy> {
 }
 
 describe('Christmas Jeopardy', () => {
+    it('imports all board and final content atomically without changing statuses, scores or special positions', () => {
+        let state = ordinaryBoard();
+        const id = state.boards[0][0]!.clues[0]!.id;
+        state = jeopardyAdmin(state, { type: 'select', clueId: id });
+        state = jeopardyAdmin(state, { type: 'reveal' });
+        state = jeopardyAdmin(state, { type: 'award', teamId: 'red', correct: true });
+        state = jeopardyAdmin(state, { type: 'close' });
+        const text = `${Array.from({ length: 12 }, (_, i) => `Category ${i + 1}\n${Array.from({ length: 5 }, (_, j) => `Question ${i + 1}-${j + 1} | Answer ${i + 1}-${j + 1}`).join('\n')}`).join('\n')}\nFinal category\nFinal question | Final answer`;
+        expect(() => jeopardyAdmin(state, { type: 'import-board', text: 'incomplete' })).toThrow();
+        const imported = jeopardyAdmin(state, { type: 'import-board', text });
+        expect(imported.boards[0][0]!.clues[0]).toMatchObject({ id, used: true, answerRevealed: true, value: 100, question: 'Question 1-1', answer: 'Answer 1-1' });
+        expect(imported.boards[1][5]!.clues[4]).toMatchObject({ question: 'Question 12-5', answer: 'Answer 12-5', value: 1000 });
+        expect(imported.final).toMatchObject({ category: 'Final category', question: 'Final question', answer: 'Final answer' });
+        expect(imported.teams).toBe(state.teams);
+        expect(imported.christmasOffClueIds).toBe(state.christmasOffClueIds);
+        expect(jeopardyPlayerState(imported).boards[1][5]!.clues[4]!.answer).toBe('');
+        expect(jeopardyPlayerState(imported).final.answer).toBe('');
+        const selected = jeopardyAdmin(imported, { type: 'select', clueId: imported.boards[0][0]!.clues[1]!.id });
+        expect(() => jeopardyAdmin(selected, { type: 'import-board', text })).toThrow();
+        expect(jeopardyPlayerAction(imported, 'p1', { type: 'import-board', text })).toBe(imported);
+    });
+
+    it('restores a used clue without reversing scores and hides its answer again', () => {
+        let state = ordinaryBoard();
+        const id = state.boards[0][0]!.clues[0]!.id;
+        state = jeopardyAdmin(state, { type: 'select', clueId: id });
+        state = jeopardyAdmin(state, { type: 'reveal' });
+        state = jeopardyAdmin(state, { type: 'award', teamId: 'red', correct: true });
+        state = jeopardyAdmin(state, { type: 'close' });
+        const host = renderToStaticMarkup(<JeopardyBoard state={state} isHost onAction={vi.fn()} />);
+        expect(host).toContain('restore used question');
+        state = jeopardyAdmin(state, { type: 'restore-clue', clueId: id });
+        expect(state.boards[0][0]!.clues[0]).toMatchObject({ used: false, answerRevealed: false });
+        expect(state.teams[0]!.score).toBe(100);
+        expect(jeopardyPlayerState(state).boards[0][0]!.clues[0]!.answer).toBe('');
+        expect(jeopardyAdmin(state, { type: 'restore-clue', clueId: id })).toBe(state);
+        state = jeopardyAdmin(state, { type: 'select', clueId: id });
+        expect(state.selectedClueId).toBe(id);
+    });
+
+    it('shuffles remaining Christmas offs to new unused clues while preserving played events and counts', () => {
+        let state = createJeopardy();
+        const first = state.christmasOffClueIds[0]!;
+        state = jeopardyAdmin(state, { type: 'select', clueId: first });
+        expect(() => jeopardyAdmin(state, { type: 'shuffle-christmas-offs', round: 1 })).toThrow();
+        state = jeopardyAdmin(state, { type: 'christmas-off-cancel' });
+        const before = state.christmasOffClueIds.filter((id) => id.startsWith('1-'));
+        const other = state.christmasOffClueIds.filter((id) => id.startsWith('2-'));
+        state = jeopardyAdmin(state, { type: 'shuffle-christmas-offs', round: 1 });
+        const after = state.christmasOffClueIds.filter((id) => id.startsWith('1-'));
+        expect(after).toHaveLength(4);
+        expect(after).toContain(first);
+        expect(after.filter((id) => before.includes(id))).toEqual([first]);
+        expect(state.christmasOffClueIds.filter((id) => id.startsWith('2-'))).toEqual(other);
+        expect(jeopardyPlayerState(state).christmasOffClueIds).toEqual([]);
+        expect(jeopardyPlayerAction(state, 'p1', { type: 'shuffle-christmas-offs', round: 1 })).toBe(state);
+        state = jeopardyAdmin(state, { type: 'set-christmas-off-count', round: 1, count: 30 });
+        expect(jeopardyAdmin(state, { type: 'shuffle-christmas-offs', round: 1 }).christmasOffClueIds).toHaveLength(34);
+    });
+
+    it('switches between boards without resetting played clues, scores or Christmas offs', () => {
+        let state = ordinaryBoard();
+        const id = state.boards[0][0]!.clues[0]!.id;
+        state = jeopardyAdmin(state, { type: 'select', clueId: id });
+        expect(jeopardyAdmin(state, { type: 'set-round', round: 2 })).toBe(state);
+        state = jeopardyAdmin(state, { type: 'close' });
+        const before = state;
+        state = jeopardyAdmin(state, { type: 'set-round', round: 2 });
+        expect(state.round).toBe(2);
+        expect(state.boards).toBe(before.boards);
+        expect(state.teams).toBe(before.teams);
+        expect(state.christmasOffClueIds).toBe(before.christmasOffClueIds);
+        state = jeopardyAdmin(state, { type: 'set-round', round: 1 });
+        expect(state.boards[0][0]!.clues[0]!.used).toBe(true);
+        expect(renderToStaticMarkup(<JeopardyBoard state={state} isHost onAction={vi.fn()} />)).toContain('Switch to round 2');
+        expect(renderToStaticMarkup(<JeopardyBoard state={jeopardyPlayerState(state)} isHost={false} onAction={vi.fn()} />)).not.toContain('Switch to round 2');
+        expect(jeopardyPlayerAction(state, 'p1', { type: 'set-round', round: 2 })).toBe(state);
+    });
+
     it('defaults to four distinct Christmas offs per board and lets only the host change each count', () => {
         let state = createJeopardy();
         const ids = (round: number): string[] => state.boards[round - 1]!.flatMap((category) => category.clues)

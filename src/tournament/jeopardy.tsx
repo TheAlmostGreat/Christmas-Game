@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { createChristmasOff, pickChristmasOffClues, type ChristmasOffState } from './christmasOff';
-import { parseJeopardyCategory } from './jeopardyImport';
+import { parseJeopardyBoard, parseJeopardyCategory } from './jeopardyImport';
 import { ClueTextEditor, TeamScoreOverride } from './JeopardyEditors';
 import '../styles/jeopardy.css';
 
@@ -34,6 +34,7 @@ export interface JeopardyState {
     christmasOff: ChristmasOffState | null;
     playerTeams: Record<string, JeopardyTeamId>;
     final: {
+        category: string;
         question: string;
         answer: string;
         phase: 'wager' | 'collect' | 'review' | 'complete';
@@ -156,7 +157,7 @@ export function createJeopardy(): JeopardyState {
         christmasOffClueIds: boards.flatMap((board) => pickChristmasOffClues(board.flatMap((category) => category.clues.map((clue) => clue.id)), 4)),
         christmasOff: null, playerTeams: {},
         final: {
-            question: 'What name is given to the twelve-day Christmas season beginning on Christmas Day?',
+            category: 'Final Jeopardy', question: 'What name is given to the twelve-day Christmas season beginning on Christmas Day?',
             answer: 'Christmastide', phase: 'wager', wagers: [], submissions: []
         }
     };
@@ -175,6 +176,37 @@ function teamId(value: unknown): value is JeopardyTeamId {
 
 export function jeopardyAdmin(state: JeopardyState, action: unknown): JeopardyState {
     if (!record(action)) return state;
+    if (action['type'] === 'import-board') {
+        if (typeof action['text'] !== 'string') throw new Error('Enter the complete board text.');
+        if (state.selectedClueId || state.final.phase !== 'wager') throw new Error('Import the board between questions, before the final question begins.');
+        const imported = parseJeopardyBoard(action['text']);
+        const update = (board: JeopardyCategory[], offset: number): JeopardyCategory[] => board.map((category, index) => ({
+            ...category, name: imported.categories[offset + index]!.name,
+            clues: category.clues.map((clue, clueIndex) => ({ ...clue, ...imported.categories[offset + index]!.clues[clueIndex]! }))
+        }));
+        return { ...state, boards: [update(state.boards[0], 0), update(state.boards[1], 6)], final: { ...state.final, ...imported.final } };
+    }
+    if (action['type'] === 'shuffle-christmas-offs') {
+        const round = action['round'];
+        if ((round !== 1 && round !== 2) || state.round > round || (state.round === round && state.selectedClueId)) {
+            throw new Error('Shuffle Christmas offs between questions on the current or next board.');
+        }
+        const clues = state.boards[round - 1]!.flatMap((category) => category.clues);
+        const boardIds = new Set(clues.map((clue) => clue.id));
+        const played = clues.filter((clue) => clue.used && state.christmasOffClueIds.includes(clue.id)).map((clue) => clue.id);
+        const current = clues.filter((clue) => !clue.used && state.christmasOffClueIds.includes(clue.id)).map((clue) => clue.id);
+        const alternatives = clues.filter((clue) => !clue.used && !state.christmasOffClueIds.includes(clue.id)).map((clue) => clue.id);
+        const moved = pickChristmasOffClues(alternatives, Math.min(current.length, alternatives.length));
+        const retained = pickChristmasOffClues(current, current.length - moved.length);
+        return { ...state, christmasOffClueIds: [...state.christmasOffClueIds.filter((id) => !boardIds.has(id)), ...played, ...moved, ...retained] };
+    }
+    if (action['type'] === 'restore-clue' && state.round !== 3 && !state.selectedClueId && typeof action['clueId'] === 'string') {
+        const board = state.boards[state.round - 1]!;
+        if (!board.some((category) => category.clues.some((clue) => clue.id === action['clueId'] && clue.used))) return state;
+        const restored = board.map((category) => ({ ...category, clues: category.clues.map((clue) =>
+            clue.id === action['clueId'] ? { ...clue, used: false, answerRevealed: false } : clue) }));
+        return { ...state, boards: state.round === 1 ? [restored, state.boards[1]] : [state.boards[0], restored] };
+    }
     if (action['type'] === 'set-christmas-off-count') {
         const round = action['round'], count = action['count'];
         if ((round !== 1 && round !== 2) || typeof count !== 'number' || !Number.isInteger(count)) throw new Error('Choose a round and a whole-number Christmas off count.');
@@ -193,6 +225,11 @@ export function jeopardyAdmin(state: JeopardyState, action: unknown): JeopardySt
         if (!teamId(action['teamId']) || !state.teams.some((team) => team.id === action['teamId'])
             || typeof score !== 'number' || !Number.isSafeInteger(score)) throw new Error('Enter a valid team and whole-number score.');
         return { ...state, teams: state.teams.map((team) => team.id === action['teamId'] ? { ...team, score } : team) };
+    }
+    if (action['type'] === 'edit-final-category') {
+        const name = action['name'];
+        if (typeof name !== 'string' || !name.trim() || name.length > 80) throw new Error('Enter a final category name of up to 80 characters.');
+        return { ...state, final: { ...state.final, category: name.trim() } };
     }
     if (action['type'] === 'edit-clue') {
         const question = action['question'], answer = action['answer'];
@@ -283,6 +320,9 @@ export function jeopardyAdmin(state: JeopardyState, action: unknown): JeopardySt
             ...category, clues: category.clues.map((clue) => clue.id === id ? { ...clue, used: true, answerRevealed: state.revealed && !state.christmasOff } : clue)
         })) : board) as JeopardyState['boards'];
         return { ...state, boards, selectedClueId: null, revealed: false, wrongTeamIds: [], correctTeamId: null, christmasOff: null };
+    }
+    if (action['type'] === 'set-round' && state.round !== 3 && !state.selectedClueId && (action['round'] === 1 || action['round'] === 2)) {
+        return state.round === action['round'] ? state : { ...state, round: action['round'] };
     }
     if (action['type'] === 'next-round' && state.round !== 3 && state.selectedClueId === null) {
         return { ...state, round: state.round === 1 ? 2 : 3 };
@@ -387,6 +427,9 @@ export function JeopardyBoard({ state, isHost, onAction, playerId }: {
     return <section className="jeopardy" aria-label="Christmas Jeopardy">
         <header className="jeopardy-header">
             <h2>{state.round === 3 ? 'Final Jeopardy' : `Christmas Jeopardy — Round ${state.round}`}</h2>
+            {isHost && state.round !== 3 && !clue && <button onClick={() => { onAction({ type: 'set-round', round: state.round === 1 ? 2 : 1 }); }}>
+                Switch to round {state.round === 1 ? 2 : 1}
+            </button>}
             {isHost && state.round !== 3 && !clue && <button onClick={() => { onAction({ type: 'next-round' }); }}>Next round</button>}
         </header>
         <div className="jeopardy-teams">{state.teams.map((team) => <div className={`jeopardy-team jeopardy-team--${team.id}`} key={team.id}>
@@ -395,13 +438,14 @@ export function JeopardyBoard({ state, isHost, onAction, playerId }: {
         {state.round !== 3 ? <div className="jeopardy-grid" aria-label="Clue board">
             {state.boards[state.round - 1]!.map((category, index) => <div className="jeopardy-category" key={index}>
                 <h3>{category.name}</h3>
-                {category.clues.map((item) => <button key={item.id} disabled={!isHost || item.used || !!clue}
-                    onClick={() => { onAction({ type: 'select', clueId: item.id }); }} aria-label={`${category.name}, ${item.value}`}>
+                {category.clues.map((item) => <button key={item.id} disabled={!isHost || !!clue}
+                    onClick={() => { onAction({ type: item.used ? 'restore-clue' : 'select', clueId: item.id }); }} aria-label={`${category.name}, ${item.value}${item.used ? ', restore used question' : ''}`}>
                     {item.used ? '—' : item.value}{isHost && state.christmasOffClueIds.includes(item.id) ? ' ★' : ''}
                 </button>)}
             </div>)}
         </div> : <div className="jeopardy-final">
-            <h3>{state.final.phase === 'wager' ? 'The host locks each team’s wager before the question is revealed.' : state.final.question}</h3>
+            <h3>{state.final.category}</h3>
+            <p>{state.final.phase === 'wager' ? 'The host locks each team’s wager before the question is revealed.' : state.final.question}</p>
             {state.final.phase === 'wager' && !isHost && ownTeam && <p>{wagerLocked ? 'Your team’s wager is locked.' : 'Waiting for the host to lock your team’s wager.'}</p>}
             {state.final.phase === 'wager' && isHost && <>
                 {state.teams.map((team) => <FinalWager key={team.id} team={team} locked={state.final.wagers.find((item) => item.teamId === team.id)?.wager} onAction={onAction} />)}
