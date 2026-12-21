@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react';
 import { createChristmasOff, pickChristmasOffClues, type ChristmasOffState } from './christmasOff';
 import { parseJeopardyBoard, parseJeopardyCategory } from './jeopardyImport';
 import { ClueTextEditor, TeamScoreOverride } from './JeopardyEditors';
+import type { Player } from './types';
 import '../styles/jeopardy.css';
 
 export type JeopardyTeamId = 'red' | 'blue' | 'green' | 'orange';
@@ -271,19 +272,29 @@ export function jeopardyAdmin(state: JeopardyState, action: unknown): JeopardySt
     }
     if (action['type'] === 'christmas-off-configure' && state.christmasOff?.phase === 'announcement') {
         const value = action['value'];
-        if (!record(value) || value['clueId'] !== state.selectedClueId || value['phase'] !== 'playing'
+        if (!record(value) || !Array.isArray(value['participantIds'])) return state;
+        const participants: unknown[] = value['participantIds'];
+        if (value['clueId'] !== state.selectedClueId || value['phase'] !== 'playing'
             || typeof value['chooserId'] !== 'string' || !value['chooserId']
-            || typeof value['gameId'] !== 'string' || !value['gameId'] || !Array.isArray(value['participantIds'])
-            || value['participantIds'].length < 1 || value['participantIds'].length > 8
-            || !value['participantIds'].every((id: unknown) => typeof id === 'string' && id.length > 0 && id.length <= 200)
-            || value['participantIds'][0] !== value['chooserId'] || new Set(value['participantIds']).size !== value['participantIds'].length) return state;
+            || typeof value['gameId'] !== 'string' || !value['gameId']
+            || participants.length !== state.teams.length * 2
+            || !participants.every((id): id is string => typeof id === 'string' && id.length > 0 && id.length <= 200)
+            || participants[0] !== value['chooserId'] || new Set(participants).size !== participants.length
+            || !state.teams.every((team) => participants.filter((id) => state.playerTeams[id] === team.id).length === 2)) return state;
         return { ...state, christmasOff: {
             clueId: state.selectedClueId!, phase: 'playing', chooserId: value['chooserId'],
-            gameId: value['gameId'], participantIds: [...value['participantIds']] as string[]
+            gameId: value['gameId'], participantIds: [...participants]
         } };
     }
     if (action['type'] === 'christmas-off-complete' && state.christmasOff?.phase === 'playing') {
-        return { ...state, revealed: true, christmasOff: { ...state.christmasOff, phase: 'complete' } };
+        const winnerId = action['winnerId'];
+        if (typeof winnerId !== 'string' || !state.christmasOff.participantIds.includes(winnerId)) return state;
+        const winnerTeamId = state.playerTeams[winnerId];
+        const team = state.teams.find((item) => item.id === winnerTeamId);
+        if (!team) return state;
+        if (!Number.isSafeInteger(team.score + 100)) throw new Error('Score is outside the supported range.');
+        return { ...state, teams: state.teams.map((item) => item.id === winnerTeamId ? { ...item, score: item.score + 100 } : item),
+            revealed: false, christmasOff: { ...state.christmasOff, phase: 'complete', winnerId, winnerTeamId } };
     }
     if (action['type'] === 'christmas-off-cancel' && state.christmasOff && state.christmasOff.phase !== 'complete') {
         return jeopardyAdmin({ ...state, christmasOff: { ...state.christmasOff, phase: 'complete' } }, { type: 'close' });
@@ -300,13 +311,17 @@ export function jeopardyAdmin(state: JeopardyState, action: unknown): JeopardySt
         if (state.round === 3 && state.final.phase === 'collect') return { ...state, final: { ...state.final, phase: 'review' } };
         if (selected(state) && !state.revealed) return { ...state, revealed: true };
     }
-    if (action['type'] === 'award' && state.round !== 3 && state.revealed && selected(state)
+    if (action['type'] === 'award' && state.round !== 3 && (state.revealed || state.christmasOff?.phase === 'complete') && selected(state)
         && teamId(action['teamId']) && typeof action['correct'] === 'boolean'
         && (action['correct'] ? !state.correctTeamId : state.correctTeamId !== action['teamId'])
         && !state.wrongTeamIds.includes(action['teamId']) && state.teams.some((team) => team.id === action['teamId'])) {
         const id = action['teamId'];
         const correct = action['correct'];
-        const amount = selected(state)!.value * (correct ? 1 : -1);
+        const special = state.christmasOff?.phase === 'complete' ? state.christmasOff : null;
+        if (special && (!special.winnerTeamId || state.correctTeamId
+            || (id !== special.winnerTeamId && !state.wrongTeamIds.includes(special.winnerTeamId)))) return state;
+        const amount = special ? (correct ? selected(state)!.value * (id === special.winnerTeamId ? 2 : 1) : 0)
+            : selected(state)!.value * (correct ? 1 : -1);
         if (!Number.isSafeInteger(state.teams.find((team) => team.id === id)!.score + amount)) throw new Error('Score is outside the supported range.');
         return {
             ...state, teams: state.teams.map((team) => team.id === id ? { ...team, score: team.score + amount } : team),
@@ -317,7 +332,7 @@ export function jeopardyAdmin(state: JeopardyState, action: unknown): JeopardySt
     if (action['type'] === 'close' && selected(state) && state.round !== 3) {
         const id = state.selectedClueId;
         const boards = state.boards.map((board, index) => index === state.round - 1 ? board.map((category) => ({
-            ...category, clues: category.clues.map((clue) => clue.id === id ? { ...clue, used: true, answerRevealed: state.revealed && !state.christmasOff } : clue)
+            ...category, clues: category.clues.map((clue) => clue.id === id ? { ...clue, used: true, answerRevealed: state.revealed } : clue)
         })) : board) as JeopardyState['boards'];
         return { ...state, boards, selectedClueId: null, revealed: false, wrongTeamIds: [], correctTeamId: null, christmasOff: null };
     }
@@ -383,8 +398,8 @@ export function jeopardyPlayerState(state: JeopardyState): JeopardyState {
         boards: state.boards.map((board, index) => board.map((category) => ({
             ...category, clues: category.clues.map((clue) => ({
                 ...clue,
-                question: clue.used || (state.round === index + 1 && state.selectedClueId === clue.id && !state.christmasOff) ? clue.question : '',
-                answer: clue.answerRevealed || (state.round === index + 1 && state.selectedClueId === clue.id && state.revealed && !state.christmasOff) ? clue.answer : ''
+                question: clue.used || (state.round === index + 1 && state.selectedClueId === clue.id && (!state.christmasOff || state.christmasOff.phase === 'complete')) ? clue.question : '',
+                answer: clue.answerRevealed || (state.round === index + 1 && state.selectedClueId === clue.id && state.revealed && (!state.christmasOff || state.christmasOff.phase === 'complete')) ? clue.answer : ''
             }))
         }))) as JeopardyState['boards'],
         final: {
@@ -416,8 +431,8 @@ function FinalWager({ team, locked, onAction }: {
     </form>;
 }
 
-export function JeopardyBoard({ state, isHost, onAction, playerId }: {
-    state: JeopardyState; isHost: boolean; onAction: (action: unknown) => void; playerId?: string
+export function JeopardyBoard({ state, isHost, onAction, playerId, players = [] }: {
+    state: JeopardyState; isHost: boolean; onAction: (action: unknown) => void; playerId?: string; players?: readonly Player[]
 }): ReactNode {
     const [answer, setAnswer] = useState('');
     const [submitted, setSubmitted] = useState(false);
@@ -481,18 +496,20 @@ export function JeopardyBoard({ state, isHost, onAction, playerId }: {
         </div>}
         {clue && (!state.christmasOff || state.christmasOff.phase === 'complete') && <div className="jeopardy-overlay" role="dialog" aria-modal="true" aria-label="Selected clue">
             {isHost && <button className="jeopardy-close" aria-label="Close clue" onClick={() => { onAction({ type: 'close' }); }}>×</button>}
-            <p className="jeopardy-value">{clue.value}</p><h2>{state.christmasOff ? 'Christmas off complete — host records the result'
-                : isHost && !state.revealed ? <button className="jeopardy-question" onClick={() => { onAction({ type: 'reveal' }); }}>{clue.question}</button> : clue.question}</h2>
-            {!state.christmasOff && (state.revealed ? <p className="jeopardy-answer">{clue.answer}</p> : isHost ? <button onClick={() => { onAction({ type: 'reveal' }); }}>Reveal answer</button> : <p>Waiting for the answer…</p>)}
+            <p className="jeopardy-value">{clue.value}</p>
+            {state.christmasOff && <p>Christmas off winner: {players.find((player) => player.id === state.christmasOff?.winnerId)?.name ?? state.christmasOff.winnerId} ({state.teams.find((team) => team.id === state.christmasOff?.winnerTeamId)?.name}) — 100 points and first answer for double value. Wrong answers lose no points.</p>}
+            <h2>{isHost && !state.revealed ? <button className="jeopardy-question" onClick={() => { onAction({ type: 'reveal' }); }}>{clue.question}</button> : clue.question}</h2>
+            {state.revealed ? <p className="jeopardy-answer">{clue.answer}</p> : isHost ? <button onClick={() => { onAction({ type: 'reveal' }); }}>Reveal answer</button> : <p>Waiting for the answer…</p>}
+            {isHost && state.christmasOff && !state.revealed && <p>Host-only answer: {clue.answer}</p>}
             {isHost && !state.christmasOff && <details>
                 <summary>Edit this question and answer</summary>
                 <ClueTextEditor key={JSON.stringify([clue.id, clue.question, clue.answer])} question={clue.question} answer={clue.answer}
                     onSave={(question, answer) => { onAction({ type: 'edit-clue', clueId: clue.id, question, answer }); }} />
             </details>}
-            {isHost && state.revealed && <div className="jeopardy-awards">{state.teams.map((team) => <div key={team.id}>
+            {isHost && (state.revealed || state.christmasOff?.phase === 'complete') && <div className="jeopardy-awards">{state.teams.map((team) => <div key={team.id}>
                 <strong>{team.name}</strong>
-                <button disabled={!!state.correctTeamId || state.wrongTeamIds.includes(team.id)} onClick={() => { onAction({ type: 'award', teamId: team.id, correct: true }); }}>Correct</button>
-                <button disabled={state.correctTeamId === team.id || state.wrongTeamIds.includes(team.id)} onClick={() => { onAction({ type: 'award', teamId: team.id, correct: false }); }}>Wrong</button>
+                <button disabled={!!state.correctTeamId || state.wrongTeamIds.includes(team.id) || !!(state.christmasOff?.winnerTeamId && team.id !== state.christmasOff.winnerTeamId && !state.wrongTeamIds.includes(state.christmasOff.winnerTeamId))} onClick={() => { onAction({ type: 'award', teamId: team.id, correct: true }); }}>Correct</button>
+                <button disabled={(state.christmasOff ? !!state.correctTeamId : state.correctTeamId === team.id) || state.wrongTeamIds.includes(team.id) || !!(state.christmasOff?.winnerTeamId && team.id !== state.christmasOff.winnerTeamId && !state.wrongTeamIds.includes(state.christmasOff.winnerTeamId))} onClick={() => { onAction({ type: 'award', teamId: team.id, correct: false }); }}>Wrong</button>
             </div>)}</div>}
             {isHost && <details>
                 <summary>Override team scores</summary>

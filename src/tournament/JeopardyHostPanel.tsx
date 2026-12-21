@@ -51,7 +51,7 @@ export function JeopardyHostPanel({ state, players, onAction, onRecall, roundAct
                         .map((clue) => <li key={clue.id}>Round {index + 1}: {category.name} — {clue.value}{clue.used ? ' (played)' : ''}</li>)))}
                 </ul>
                 <CategoryImportEditor state={state} onAction={onAction} />
-                <JeopardyBoard state={state} isHost onAction={onAction} />
+                <JeopardyBoard state={state} players={players} isHost onAction={onAction} />
             </>}
     </section>;
 }

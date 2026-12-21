@@ -364,19 +364,62 @@ describe('Christmas Jeopardy', () => {
         expect(jeopardyAdmin(state, { type: 'close' })).toBe(state);
         expect(jeopardyAdmin(state, { type: 'award', teamId: 'red', correct: true })).toBe(state);
         expect(jeopardyAdmin(state, { type: 'christmas-off-configure', value: { ...state.christmasOff, phase: 'playing', participantIds: [] } })).toBe(state);
+        const participants = state.teams.flatMap((team) => [`${team.id}1`, `${team.id}2`]);
+        for (const team of state.teams) {
+            for (const playerId of [`${team.id}1`, `${team.id}2`]) state = jeopardyAdmin(state, { type: 'set-player-team', playerId, teamId: team.id });
+        }
         state = jeopardyAdmin(state, { type: 'christmas-off-configure', value: {
-            ...state.christmasOff, phase: 'playing', chooserId: 'p1', participantIds: ['p1'], gameId: 'ice-bump'
+            ...state.christmasOff, phase: 'playing', chooserId: participants[0], participantIds: participants, gameId: 'ice-bump'
         } });
-        state = jeopardyAdmin(state, { type: 'christmas-off-complete' });
+        expect(jeopardyAdmin(state, { type: 'christmas-off-complete', winnerId: 'missing' })).toBe(state);
+        state = jeopardyAdmin(state, { type: 'christmas-off-complete', winnerId: 'red1' });
         expect(state.christmasOff?.phase).toBe('complete');
+        expect(state.teams[0]!.score).toBe(100);
+        expect(jeopardyAdmin(state, { type: 'christmas-off-complete', winnerId: 'red1' })).toBe(state);
         const value = state.boards[0].flatMap((category) => category.clues).find((clue) => clue.id === id)!.value;
+        const publicClue = jeopardyPlayerState(state).boards[0].flatMap((category) => category.clues).find((clue) => clue.id === id)!;
+        expect(publicClue.question).toBeTruthy();
+        expect(publicClue.answer).toBe('');
+        expect(jeopardyAdmin(state, { type: 'award', teamId: 'blue', correct: true })).toBe(state);
         state = jeopardyAdmin(state, { type: 'award', teamId: 'red', correct: true });
-        expect(state.teams[0]!.score).toBe(value);
+        expect(state.teams[0]!.score).toBe(100 + value * 2);
         const html = renderToStaticMarkup(<JeopardyBoard state={state} isHost onAction={vi.fn()} />);
-        expect(html).toContain('Christmas off complete');
+        expect(html).toContain('first answer for double value');
         state = jeopardyAdmin(state, { type: 'close' });
         expect(state.christmasOff).toBeNull();
         expect(state.boards[0].flatMap((category) => category.clues).find((clue) => clue.id === id)!.used).toBe(true);
+    });
+
+    it('does not penalize wrong Christmas off answers and lets other teams answer after the winner', () => {
+        let state = createJeopardy();
+        const id = state.christmasOffClueIds[0]!;
+        for (const team of state.teams) {
+            for (const playerId of [`${team.id}1`, `${team.id}2`]) state = jeopardyAdmin(state, { type: 'set-player-team', playerId, teamId: team.id });
+        }
+        const participants = state.teams.flatMap((team) => [`${team.id}1`, `${team.id}2`]);
+        state = jeopardyAdmin(state, { type: 'select', clueId: id });
+        state = jeopardyAdmin(state, { type: 'christmas-off-configure', value: {
+            ...state.christmasOff, phase: 'playing', chooserId: participants[0], participantIds: participants, gameId: 'ice-bump'
+        } });
+        state = jeopardyAdmin(state, { type: 'christmas-off-complete', winnerId: 'red1' });
+        state = jeopardyAdmin(state, { type: 'award', teamId: 'red', correct: false });
+        expect(state.teams[0]!.score).toBe(100);
+        const hiddenClue = jeopardyPlayerState(state).boards[0].flatMap((category) => category.clues).find((clue) => clue.id === id)!;
+        expect(hiddenClue.answer).toBe('');
+        const host = renderToStaticMarkup(<JeopardyBoard state={state} isHost onAction={vi.fn()} />);
+        expect(host).toContain('Host-only answer:');
+        expect(host).toContain('>Correct</button>');
+        const guest = renderToStaticMarkup(<JeopardyBoard state={jeopardyPlayerState(state)} isHost={false} onAction={vi.fn()} />);
+        expect(guest).not.toContain('Host-only answer:');
+        state = jeopardyAdmin(state, { type: 'award', teamId: 'blue', correct: false });
+        expect(state.teams[1]!.score).toBe(0);
+        const value = state.boards[0].flatMap((category) => category.clues).find((clue) => clue.id === id)!.value;
+        state = jeopardyAdmin(state, { type: 'award', teamId: 'green', correct: true });
+        expect(state.teams[2]!.score).toBe(value);
+        expect(jeopardyPlayerState(state).boards[0].flatMap((category) => category.clues).find((clue) => clue.id === id)!.answer).toBe('');
+        state = jeopardyAdmin(state, { type: 'reveal' });
+        expect(jeopardyPlayerState(state).boards[0].flatMap((category) => category.clues).find((clue) => clue.id === id)!.answer).toBeTruthy();
+        expect(jeopardyAdmin(state, { type: 'award', teamId: 'orange', correct: false })).toBe(state);
     });
 
     it('imports an unplayed category without changing clue identities or revealing answers', () => {
