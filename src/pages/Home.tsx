@@ -26,6 +26,7 @@ import { gameActionCoalesceKey } from '@/tournament/actionCoalescing';
 import { createJeopardy, jeopardyAdmin, jeopardyPlayerAction, jeopardyPlayerState, JeopardyBoard } from '@/tournament/jeopardy';
 import { JeopardyHostPanel } from '@/tournament/JeopardyHostPanel';
 import { assignJeopardyTeam } from '@/tournament/jeopardyLobby';
+import { TeamScoreOverride } from '@/tournament/JeopardyEditors';
 import { ChristmasOffPanel, configureChristmasOff } from '@/tournament/christmasOff';
 
 function message(error: unknown): string {
@@ -404,6 +405,10 @@ export default function Home(): React.ReactNode {
 
     function endRound(): void {
         const current = tournament.current;
+        if (current?.briefing) {
+            cancelGameBriefing();
+            return;
+        }
         if (!current?.round) return;
         try {
             commit(endRoundToLobby(current, randomGame().id));
@@ -448,7 +453,8 @@ export default function Home(): React.ReactNode {
 
     function updateJeopardy(action: unknown): void {
         const current = tournament.current;
-        if (!current?.jeopardy || current.round || current.briefing) return;
+        const scoreOverride = typeof action === 'object' && action !== null && 'type' in action && action.type === 'override-team-score';
+        if (!current?.jeopardy || ((current.round || current.briefing) && !scoreOverride)) return;
         try { commit({ ...current, jeopardy: jeopardyAdmin(current.jeopardy, action) }); }
         catch (error) { dispatch(setError(message(error))); }
     }
@@ -618,10 +624,14 @@ export default function Home(): React.ReactNode {
                                 players={state.players} games={games} isHost={lobby.role === 'host'} onStart={startChristmasOff}
                                 onComplete={() => { updateJeopardy({ type: 'christmas-off-complete' }); }}
                                 onCancel={() => { updateJeopardy({ type: 'christmas-off-cancel' }); }} />
+                            {lobby.role === 'host' && <details>
+                                <summary>Override team scores</summary>
+                                {state.jeopardy.teams.map((team) => <TeamScoreOverride key={`${team.id}:${team.score}`} team={team} onAction={updateJeopardy} />)}
+                            </details>}
                         </section>}
-                        {!state.briefing && (lobby.role === 'host'
-                            ? !state.results && <JeopardyHostPanel state={state.jeopardy} players={state.players} onAction={updateJeopardy} onRecall={endRound} roundActive={Boolean(state.round)} />
-                            : !state.round && <JeopardyBoard state={state.jeopardy} isHost={false} onAction={sendJeopardyAction} {...(identity ? { playerId: identity.id } : {})} />)}
+                        {lobby.role === 'host'
+                            ? <JeopardyHostPanel state={state.jeopardy} players={state.players} onAction={updateJeopardy} onRecall={endRound} roundActive={Boolean(state.round || state.briefing)} />
+                            : !state.round && !state.briefing && <JeopardyBoard state={state.jeopardy} isHost={false} onAction={sendJeopardyAction} {...(identity ? { playerId: identity.id } : {})} />}
                     </>}
                     {state && !state.jeopardy && (!state.round || Boolean(state.finalPodium) || (state.round.participantIds && (lobby.role === 'host' || !inRound))) && <NorthPoleLobby players={waitingPlayers} scorePlayers={state.players} positions={state.lobbyPositions ?? {}} snapshotTime={state.lobbyTime}
                         {...(lobby.role === 'player' && localPlayer?.connected && identity && !inRound ? { playerId: identity.id } : {})} send={sendLobbyInput}

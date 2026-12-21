@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react';
-import { createChristmasOff, pickChristmasOffClue, type ChristmasOffState } from './christmasOff';
+import { createChristmasOff, pickChristmasOffClues, type ChristmasOffState } from './christmasOff';
 import { parseJeopardyCategory } from './jeopardyImport';
+import { ClueTextEditor, TeamScoreOverride } from './JeopardyEditors';
 import '../styles/jeopardy.css';
 
 export type JeopardyTeamId = 'red' | 'blue' | 'green' | 'orange';
@@ -29,7 +30,7 @@ export interface JeopardyState {
     revealed: boolean;
     wrongTeamIds: JeopardyTeamId[];
     correctTeamId: JeopardyTeamId | null;
-    christmasOffClueIds: [string, string];
+    christmasOffClueIds: string[];
     christmasOff: ChristmasOffState | null;
     playerTeams: Record<string, JeopardyTeamId>;
     final: {
@@ -152,7 +153,7 @@ export function createJeopardy(): JeopardyState {
     return {
         teams: teamIds.map((id, i) => ({ id, name: shuffled[i]!, score: 0 })),
         round: 1, boards, selectedClueId: null, revealed: false, wrongTeamIds: [], correctTeamId: null,
-        christmasOffClueIds: boards.map((board) => pickChristmasOffClue(board.flatMap((category) => category.clues.map((clue) => clue.id)))) as [string, string],
+        christmasOffClueIds: boards.flatMap((board) => pickChristmasOffClues(board.flatMap((category) => category.clues.map((clue) => clue.id)), 4)),
         christmasOff: null, playerTeams: {},
         final: {
             question: 'What name is given to the twelve-day Christmas season beginning on Christmas Day?',
@@ -174,6 +175,43 @@ function teamId(value: unknown): value is JeopardyTeamId {
 
 export function jeopardyAdmin(state: JeopardyState, action: unknown): JeopardyState {
     if (!record(action)) return state;
+    if (action['type'] === 'set-christmas-off-count') {
+        const round = action['round'], count = action['count'];
+        if ((round !== 1 && round !== 2) || typeof count !== 'number' || !Number.isInteger(count)) throw new Error('Choose a round and a whole-number Christmas off count.');
+        if (state.round > round || (state.round === round && state.selectedClueId)) throw new Error('Change Christmas offs between questions on the current or next board.');
+        const clues = state.boards[round - 1]!.flatMap((category) => category.clues);
+        const played = clues.filter((clue) => clue.used && state.christmasOffClueIds.includes(clue.id)).map((clue) => clue.id);
+        const available = clues.filter((clue) => !clue.used).map((clue) => clue.id);
+        if (count < played.length || count > played.length + available.length) throw new Error(`Choose between ${played.length} and ${played.length + available.length} Christmas offs; played events cannot be removed.`);
+        const retained = state.christmasOffClueIds.filter((id) => available.includes(id)).slice(0, count - played.length);
+        const added = pickChristmasOffClues(available.filter((id) => !retained.includes(id)), count - played.length - retained.length);
+        const boardIds = new Set(clues.map((clue) => clue.id));
+        return { ...state, christmasOffClueIds: [...state.christmasOffClueIds.filter((id) => !boardIds.has(id)), ...played, ...retained, ...added] };
+    }
+    if (action['type'] === 'override-team-score') {
+        const score = action['score'];
+        if (!teamId(action['teamId']) || !state.teams.some((team) => team.id === action['teamId'])
+            || typeof score !== 'number' || !Number.isSafeInteger(score)) throw new Error('Enter a valid team and whole-number score.');
+        return { ...state, teams: state.teams.map((team) => team.id === action['teamId'] ? { ...team, score } : team) };
+    }
+    if (action['type'] === 'edit-clue') {
+        const question = action['question'], answer = action['answer'];
+        if (typeof question !== 'string' || !question.trim() || question.length > 400
+            || typeof answer !== 'string' || !answer.trim() || answer.length > 200) throw new Error('Enter a question (up to 400 characters) and answer (up to 200 characters).');
+        if (action['clueId'] === 'final') return { ...state, final: { ...state.final, question: question.trim(), answer: answer.trim() } };
+        if (!state.boards.some((board) => board.some((category) => category.clues.some((clue) => clue.id === action['clueId'])))) throw new Error('Choose a valid question.');
+        const editBoard = (board: JeopardyCategory[]): JeopardyCategory[] => board.map((category) => ({
+            ...category, clues: category.clues.map((clue) => clue.id === action['clueId'] ? { ...clue, question: question.trim(), answer: answer.trim() } : clue)
+        }));
+        return { ...state, boards: [editBoard(state.boards[0]), editBoard(state.boards[1])] };
+    }
+    if (action['type'] === 'edit-category') {
+        const round = action['round'], category = action['category'], name = action['name'];
+        if ((round !== 1 && round !== 2) || typeof category !== 'number' || !Number.isInteger(category) || category < 0 || category >= 6
+            || typeof name !== 'string' || !name.trim() || name.length > 80) throw new Error('Choose a category and enter a name of up to 80 characters.');
+        const board = state.boards[round - 1]!.map((item, index) => index === category ? { ...item, name: name.trim() } : item);
+        return { ...state, boards: round === 1 ? [board, state.boards[1]] : [state.boards[0], board] };
+    }
     if (action['type'] === 'import-category') {
         const round = action['round'], category = action['category'];
         if ((round !== 1 && round !== 2) || typeof category !== 'number' || !Number.isInteger(category)
@@ -218,7 +256,7 @@ export function jeopardyAdmin(state: JeopardyState, action: unknown): JeopardySt
         const clue = state.boards[state.round - 1]!.flatMap((category) => category.clues).find((item) => item.id === action['clueId'] && !item.used);
         return clue ? {
             ...state, selectedClueId: clue.id, revealed: false, wrongTeamIds: [], correctTeamId: null,
-            christmasOff: clue.id === state.christmasOffClueIds[state.round - 1] ? createChristmasOff(clue.id) : null
+            christmasOff: state.christmasOffClueIds.includes(clue.id) ? createChristmasOff(clue.id) : null
         } : state;
     }
     if (action['type'] === 'reveal') {
@@ -232,6 +270,7 @@ export function jeopardyAdmin(state: JeopardyState, action: unknown): JeopardySt
         const id = action['teamId'];
         const correct = action['correct'];
         const amount = selected(state)!.value * (correct ? 1 : -1);
+        if (!Number.isSafeInteger(state.teams.find((team) => team.id === id)!.score + amount)) throw new Error('Score is outside the supported range.');
         return {
             ...state, teams: state.teams.map((team) => team.id === id ? { ...team, score: team.score + amount } : team),
             wrongTeamIds: correct ? state.wrongTeamIds : [...state.wrongTeamIds, id],
@@ -248,20 +287,30 @@ export function jeopardyAdmin(state: JeopardyState, action: unknown): JeopardySt
     if (action['type'] === 'next-round' && state.round !== 3 && state.selectedClueId === null) {
         return { ...state, round: state.round === 1 ? 2 : 3 };
     }
-    if (action['type'] === 'final-question' && state.round === 3 && state.final.phase === 'wager') {
+    if (action['type'] === 'final-wager' && state.round === 3 && state.final.phase === 'wager'
+        && teamId(action['teamId']) && typeof action['wager'] === 'number' && Number.isSafeInteger(action['wager'])
+        && action['wager'] >= 0) {
+        const team = state.teams.find((item) => item.id === action['teamId']);
+        if (!team || action['wager'] > Math.max(0, team.score) || state.final.wagers.some((item) => item.teamId === team.id)) return state;
+        return { ...state, final: { ...state.final, wagers: [...state.final.wagers, { teamId: team.id, wager: action['wager'] }] } };
+    }
+    if (action['type'] === 'final-question' && state.round === 3 && state.final.phase === 'wager'
+        && state.teams.every((team) => state.final.wagers.some((item) => item.teamId === team.id))) {
         return { ...state, final: { ...state.final, phase: 'collect' } };
     }
     if (action['type'] === 'final-review' && state.round === 3 && state.final.phase === 'review'
         && typeof action['playerId'] === 'string' && typeof action['correct'] === 'boolean') {
         const submission = state.final.submissions.find((item) => item.playerId === action['playerId']);
         const team = state.teams.find((item) => item.id === submission?.teamId);
-        if (!submission || submission.review || !team || submission.wager > Math.max(0, team.score)
+        if (!submission || submission.review || !team
             || (action['teamId'] !== undefined && action['teamId'] !== submission.teamId)
             || state.final.submissions.some((item) => item.review?.teamId === team.id)) return state;
         const review = { teamId: team.id, correct: action['correct'] };
+        const score = team.score + submission.wager * (review.correct ? 1 : -1);
+        if (!Number.isSafeInteger(score)) throw new Error('Score is outside the supported range.');
         return {
             ...state,
-            teams: state.teams.map((item) => item.id === team.id ? { ...item, score: item.score + submission.wager * (review.correct ? 1 : -1) } : item),
+            teams: state.teams.map((item) => item.id === team.id ? { ...item, score } : item),
             final: { ...state.final, submissions: state.final.submissions.map((item) => item === submission ? { ...item, review } : item) }
         };
     }
@@ -277,11 +326,6 @@ export function jeopardyPlayerAction(state: JeopardyState, playerId: string, act
     const id = state.playerTeams[playerId];
     const team = state.teams.find((item) => item.id === id);
     if (!team) return state;
-    if (action['type'] === 'final-wager' && state.final.phase === 'wager'
-        && typeof action['wager'] === 'number' && Number.isSafeInteger(action['wager']) && action['wager'] >= 0
-        && action['wager'] <= Math.max(0, team.score) && !state.final.wagers.some((item) => item.teamId === id)) {
-        return { ...state, final: { ...state.final, wagers: [...state.final.wagers, { teamId: team.id, wager: action['wager'] }] } };
-    }
     const wager = state.final.wagers.find((item) => item.teamId === id);
     if (state.final.phase !== 'collect' || action['type'] !== 'final-submit' || !wager
         || typeof action['answer'] !== 'string' || !action['answer'].trim() || action['answer'].length > 200
@@ -294,7 +338,7 @@ export function jeopardyPlayerAction(state: JeopardyState, playerId: string, act
 export function jeopardyPlayerState(state: JeopardyState): JeopardyState {
     return {
         ...state,
-        christmasOffClueIds: ['', ''],
+        christmasOffClueIds: [],
         christmasOff: state.christmasOff ? { ...state.christmasOff, participantIds: [...state.christmasOff.participantIds] } : null,
         boards: state.boards.map((board, index) => board.map((category) => ({
             ...category, clues: category.clues.map((clue) => ({
@@ -313,11 +357,29 @@ export function jeopardyPlayerState(state: JeopardyState): JeopardyState {
     };
 }
 
+function FinalWager({ team, locked, onAction }: {
+    team: JeopardyTeam;
+    locked: number | undefined;
+    onAction: (action: unknown) => void;
+}): ReactNode {
+    const [wager, setWager] = useState('');
+    if (locked !== undefined) return <p>{team.name}: {locked} locked</p>;
+    return <form onSubmit={(event) => {
+        event.preventDefault();
+        const amount = Number(wager);
+        if (!wager.trim() || !Number.isSafeInteger(amount) || amount < 0 || amount > Math.max(0, team.score)) return;
+        onAction({ type: 'final-wager', teamId: team.id, wager: amount });
+    }}>
+        <label>Wager for {team.name}<input type="number" min="0" max={Math.max(0, team.score)} step="1" value={wager} required
+            onChange={(event) => { setWager(event.target.value); }} /></label>
+        <button type="submit">Lock wager</button>
+    </form>;
+}
+
 export function JeopardyBoard({ state, isHost, onAction, playerId }: {
     state: JeopardyState; isHost: boolean; onAction: (action: unknown) => void; playerId?: string
 }): ReactNode {
     const [answer, setAnswer] = useState('');
-    const [wager, setWager] = useState('0');
     const [submitted, setSubmitted] = useState(false);
     const clue = selected(state);
     const ownTeam = state.teams.find((team) => playerId && state.playerTeams[playerId] === team.id);
@@ -335,22 +397,17 @@ export function JeopardyBoard({ state, isHost, onAction, playerId }: {
                 <h3>{category.name}</h3>
                 {category.clues.map((item) => <button key={item.id} disabled={!isHost || item.used || !!clue}
                     onClick={() => { onAction({ type: 'select', clueId: item.id }); }} aria-label={`${category.name}, ${item.value}`}>
-                    {item.used ? '—' : item.value}{isHost && item.id === state.christmasOffClueIds[state.round - 1] ? ' ★' : ''}
+                    {item.used ? '—' : item.value}{isHost && state.christmasOffClueIds.includes(item.id) ? ' ★' : ''}
                 </button>)}
             </div>)}
         </div> : <div className="jeopardy-final">
-            <h3>{state.final.phase === 'wager' ? 'Lock your team’s wager before the question is revealed.' : state.final.question}</h3>
-            {state.final.phase === 'wager' && !isHost && ownTeam && (wagerLocked ? <p>Your team’s wager is locked.</p> :
-                <form onSubmit={(event) => {
-                    event.preventDefault();
-                    const amount = Number(wager);
-                    if (!Number.isSafeInteger(amount) || amount < 0 || amount > Math.max(0, ownTeam.score)) return;
-                    onAction({ type: 'final-wager', wager: amount });
-                }}>
-                    <label>Wager for {ownTeam.name}<input type="number" min="0" max={Math.max(0, ownTeam.score)} step="1" value={wager} required
-                        onChange={(event) => { setWager(event.target.value); }} /></label><button type="submit">Lock team wager</button>
-                </form>)}
-            {state.final.phase === 'wager' && isHost && <button onClick={() => { onAction({ type: 'final-question' }); }}>Reveal final question</button>}
+            <h3>{state.final.phase === 'wager' ? 'The host locks each team’s wager before the question is revealed.' : state.final.question}</h3>
+            {state.final.phase === 'wager' && !isHost && ownTeam && <p>{wagerLocked ? 'Your team’s wager is locked.' : 'Waiting for the host to lock your team’s wager.'}</p>}
+            {state.final.phase === 'wager' && isHost && <>
+                {state.teams.map((team) => <FinalWager key={team.id} team={team} locked={state.final.wagers.find((item) => item.teamId === team.id)?.wager} onAction={onAction} />)}
+                <button disabled={!state.teams.every((team) => state.final.wagers.some((item) => item.teamId === team.id))}
+                    onClick={() => { onAction({ type: 'final-question' }); }}>Reveal final question</button>
+            </>}
             {state.final.phase === 'collect' && !isHost && ownTeam && wagerLocked && (submitted ? <p>Submission sent. Waiting for the host.</p> :
                 <form onSubmit={(event) => {
                     event.preventDefault();
@@ -383,11 +440,20 @@ export function JeopardyBoard({ state, isHost, onAction, playerId }: {
             <p className="jeopardy-value">{clue.value}</p><h2>{state.christmasOff ? 'Christmas off complete — host records the result'
                 : isHost && !state.revealed ? <button className="jeopardy-question" onClick={() => { onAction({ type: 'reveal' }); }}>{clue.question}</button> : clue.question}</h2>
             {!state.christmasOff && (state.revealed ? <p className="jeopardy-answer">{clue.answer}</p> : isHost ? <button onClick={() => { onAction({ type: 'reveal' }); }}>Reveal answer</button> : <p>Waiting for the answer…</p>)}
+            {isHost && !state.christmasOff && <details>
+                <summary>Edit this question and answer</summary>
+                <ClueTextEditor key={JSON.stringify([clue.id, clue.question, clue.answer])} question={clue.question} answer={clue.answer}
+                    onSave={(question, answer) => { onAction({ type: 'edit-clue', clueId: clue.id, question, answer }); }} />
+            </details>}
             {isHost && state.revealed && <div className="jeopardy-awards">{state.teams.map((team) => <div key={team.id}>
                 <strong>{team.name}</strong>
                 <button disabled={!!state.correctTeamId || state.wrongTeamIds.includes(team.id)} onClick={() => { onAction({ type: 'award', teamId: team.id, correct: true }); }}>Correct</button>
                 <button disabled={state.correctTeamId === team.id || state.wrongTeamIds.includes(team.id)} onClick={() => { onAction({ type: 'award', teamId: team.id, correct: false }); }}>Wrong</button>
             </div>)}</div>}
+            {isHost && <details>
+                <summary>Override team scores</summary>
+                {state.teams.map((team) => <TeamScoreOverride key={`${team.id}:${team.score}`} team={team} onAction={onAction} />)}
+            </details>}
         </div>}
     </section>;
 }

@@ -3,6 +3,7 @@ import { JeopardyBoard } from './jeopardy';
 import type { JeopardyState } from './jeopardy';
 import { parseJeopardyCategory } from './jeopardyImport';
 import type { Player } from './types';
+import { ClueTextEditor, TeamScoreOverride } from './JeopardyEditors';
 
 export function HostRecallControl({ onRecall, roundActive }: {
     onRecall: () => void;
@@ -32,6 +33,7 @@ export function JeopardyHostPanel({ state, players, onAction, onRecall, roundAct
                 return <li key={team.id}>
                     <strong>{team.name}</strong>: {team.score} points
                     {' '}({members.length ? members.map((player) => player.name).join(', ') : 'No players'})
+                    <TeamScoreOverride key={`${team.id}:${team.score}`} team={team} onAction={onAction} />
                 </li>;
             })}
         </ul>
@@ -39,14 +41,13 @@ export function JeopardyHostPanel({ state, players, onAction, onRecall, roundAct
             ? <HostRecallControl onRecall={onRecall} roundActive />
             : <>
                 <p>Select a category and question on the board. Reveal the answer, then award or deduct points for a team before closing the question.</p>
-                <p>Host only: ★ marks the Christmas off on the board.</p>
+                <p>Host only: ★ marks each Christmas off on the board. The default is four per round.</p>
+                {([1, 2] as const).map((round) => <ChristmasOffCount key={`${round}:${state.christmasOffClueIds.join(',')}`}
+                    state={state} round={round} onAction={onAction} />)}
                 <ul aria-label="Christmas off locations">
-                    {state.boards.map((board, index) => {
-                        const clueId = state.christmasOffClueIds[index];
-                        const selected = board.flatMap((item) => item.clues.map((clue) => ({ category: item.name, clue })))
-                            .find((item) => item.clue.id === clueId);
-                        return <li key={index}>Round {index + 1}: {selected ? `${selected.category} — ${selected.clue.value}` : 'Unavailable'}</li>;
-                    })}
+                    {state.boards.flatMap((board, index) => board.flatMap((category) => category.clues
+                        .filter((clue) => state.christmasOffClueIds.includes(clue.id))
+                        .map((clue) => <li key={clue.id}>Round {index + 1}: {category.name} — {clue.value}{clue.used ? ' (played)' : ''}</li>)))}
                 </ul>
                 <CategoryImportEditor state={state} onAction={onAction} />
                 <JeopardyBoard state={state} isHost onAction={onAction} />
@@ -54,15 +55,48 @@ export function JeopardyHostPanel({ state, players, onAction, onRecall, roundAct
     </section>;
 }
 
+function ChristmasOffCount({ state, round, onAction }: {
+    state: JeopardyState;
+    round: 1 | 2;
+    onAction: (action: unknown) => void;
+}): React.ReactNode {
+    const clues = state.boards[round - 1]!.flatMap((category) => category.clues);
+    const played = clues.filter((clue) => clue.used && state.christmasOffClueIds.includes(clue.id)).length;
+    const maximum = played + clues.filter((clue) => !clue.used).length;
+    const [count, setCount] = useState(String(clues.filter((clue) => state.christmasOffClueIds.includes(clue.id)).length));
+    const [error, setError] = useState('');
+    const disabled = state.round > round || (state.round === round && state.selectedClueId !== null);
+    return <form className="jeopardy-editor" onSubmit={(event) => {
+        event.preventDefault();
+        const value = Number(count);
+        if (!count.trim() || !Number.isInteger(value) || value < played || value > maximum) {
+            setError(`Enter a whole number from ${played} to ${maximum}.`);
+            return;
+        }
+        onAction({ type: 'set-christmas-off-count', round, count: value });
+        setError('');
+    }}>
+        <label>Christmas offs in round {round}
+            <input type="number" value={count} min={played} max={maximum} step="1" disabled={disabled} required
+                onChange={(event) => { setCount(event.target.value); }} />
+        </label>
+        <button type="submit" disabled={disabled}>Set round {round} Christmas offs</button>
+        <span>{played} played; change the total between questions.</span>
+        {error && <p role="alert">{error}</p>}
+    </form>;
+}
+
 function CategoryImportEditor({ state, onAction }: { state: JeopardyState; onAction: (action: unknown) => void }): React.ReactNode {
     const [round, setRound] = useState<1 | 2>(1);
     const [category, setCategory] = useState(0);
     const [text, setText] = useState('');
+    const [clueIndex, setClueIndex] = useState(0);
     const [error, setError] = useState('');
     const selectedCategory = state.boards[round - 1]![category]!;
     const editable = state.round <= round && !selectedCategory.clues.some((clue) => clue.used || clue.id === state.selectedClueId);
-    return <details>
-        <summary>Paste a Jeopardy category</summary>
+    const clue = selectedCategory.clues[clueIndex]!;
+    return <section className="jeopardy-content-editor" aria-label="Edit Jeopardy board">
+        <h3>Paste a Jeopardy category</h3>
         <p>Enter the category name on the first line, followed by five lines of <code>question | answer</code>, from lowest to highest value. Blank lines are ignored. Only unplayed categories can be replaced.</p>
         <form onSubmit={(event) => {
             event.preventDefault();
@@ -91,5 +125,36 @@ function CategoryImportEditor({ state, onAction }: { state: JeopardyState; onAct
             {error && <p role="alert">{error}</p>}
             <p><button type="submit" disabled={!editable}>Replace category</button></p>
         </form>
-    </details>;
+        <h3>Edit category, question and answer</h3>
+        <p>These fields edit the selected category and question above, including imported or previously played questions. Text changes do not change scores or replay a question.</p>
+        <CategoryNameEditor key={`${round}:${category}:${selectedCategory.name}`} name={selectedCategory.name}
+            onSave={(name) => { onAction({ type: 'edit-category', round, category, name }); }} />
+        <label htmlFor="jeopardy-edit-clue">Question to edit </label>
+        <select id="jeopardy-edit-clue" value={clueIndex} onChange={(event) => { setClueIndex(Number(event.target.value)); }}>
+            {selectedCategory.clues.map((item, index) => <option key={item.id} value={index}>{item.value}{item.used ? ' (played)' : ''}</option>)}
+        </select>
+        <ClueTextEditor key={JSON.stringify([clue.id, clue.question, clue.answer])} question={clue.question} answer={clue.answer}
+            onSave={(question, answer) => { onAction({ type: 'edit-clue', clueId: clue.id, question, answer }); }} />
+        <h3>Edit Final Jeopardy</h3>
+        <ClueTextEditor key={JSON.stringify(['final', state.final.question, state.final.answer])} question={state.final.question} answer={state.final.answer}
+            onSave={(question, answer) => { onAction({ type: 'edit-clue', clueId: 'final', question, answer }); }} />
+    </section>;
+}
+
+function CategoryNameEditor({ name, onSave }: { name: string; onSave: (name: string) => void }): React.ReactNode {
+    const [value, setValue] = useState(name);
+    const [error, setError] = useState('');
+    return <form className="jeopardy-editor" onSubmit={(event) => {
+        event.preventDefault();
+        if (!value.trim()) {
+            setError('Enter a category name.');
+            return;
+        }
+        onSave(value.trim());
+        setError('');
+    }}>
+        <label>Category name<input value={value} maxLength={80} required onChange={(event) => { setValue(event.target.value); }} /></label>
+        <button type="submit">Save category name</button>
+        {error && <p role="alert">{error}</p>}
+    </form>;
 }

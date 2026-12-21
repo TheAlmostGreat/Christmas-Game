@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
-import { ChristmasOffPanel, configureChristmasOff, createChristmasOff, pickChristmasOffClue } from './christmasOff';
+import { ChristmasOffPanel, configureChristmasOff, createChristmasOff, pickChristmasOffClue, pickChristmasOffClues } from './christmasOff';
 import type { GamePlugin, Player } from './types';
 
 const players: Player[] = Array.from({ length: 10 }, (_, index) => ({
@@ -12,6 +12,15 @@ const configure = (chooser: string, others: string[], game = 'ice-bump') =>
     configureChristmasOff(initial, players, chooser, others, game, games);
 
 describe('Christmas off', () => {
+    it('selects the requested number of distinct clues without replacement', () => {
+        const clues = ['a', 'b', 'c', 'd'];
+        expect(pickChristmasOffClues(clues, 4, () => 0)).toEqual(clues);
+        expect(pickChristmasOffClues(clues, 2, () => 0.999)).toEqual(['d', 'c']);
+        expect(pickChristmasOffClues(clues, 0)).toEqual([]);
+        expect(clues).toEqual(['a', 'b', 'c', 'd']);
+        for (const count of [-1, 5, 1.5, NaN, Infinity]) expect(() => pickChristmasOffClues(clues, count)).toThrow();
+    });
+
     it('chooses every clue at the correct random boundaries and rejects invalid randomness', () => {
         const clues = ['a', 'b', 'c', 'd'];
         for (let index = 0; index < clues.length; index++) {
